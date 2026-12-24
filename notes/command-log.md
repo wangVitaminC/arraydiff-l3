@@ -205,3 +205,130 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fft-m12 \
 
 结果：`RUN_EXIT=0`，`results/pilot_fft_subset_m12/ga_Q9FMYkOO/reports/statistics.csv`：`round=1, time=88.96, max_pop=12, budget=15, test_count=25, invalid_test_count=0`；25 个测试 a/b 共 50 个 `result.txt` 全部为 `1` 且一致，无 `error.txt`/`traceback.txt`、无 `reports/bugs/`；共 10/25 个测试包含 FFT 调用：`np.fft.fft` 7 个测试、`np.fft.ifft` 3 个测试、`np.fft.irfft` 1 个测试（`ch_zXisCkqp`，同时含 `fft`）、`rfft` 本次 0 个（上次 pilot 已出现 1 个）。详见 `notes/fuzzer-mechanics.md` 第 6.4 节。
 
+## 2026-12-24 FFT2/shift/freq API 扩展（2026-12-24）
+
+提交上一轮修改：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+git add -- notes/command-log.md notes/fuzzer-mechanics.md scripts/arraydiff_subset_hook/fft_handlers.py
+git commit -m "Fix irfft length-1 axis case and record expanded FFT pilot"
+```
+
+结果：commit `9543724`；未提交的 `AGENTS_ArrayDiff.md` 保持未跟踪。
+
+签名/行为探测：
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint bash arraydiff-numpy-222-1264:latest -c '
+for env in py_310_numpy_222 py_310_numpy_1264; do
+  /opt/conda/envs/$env/bin/python - <<"PY"
+import numpy as np, inspect
+for name in ["fft2","ifft2","rfft2","irfft2","fftshift","ifftshift","fftfreq","rfftfreq"]:
+    print(name, inspect.signature(getattr(np.fft, name)))
+# 以及若干 shape/参数组合的行为探测
+PY
+done'
+```
+
+结果：两版本签名一致，仅 2.2.2 多 `out`/`device`；`irfft2` 默认 `s=None` 且末变换轴长度为 1 时两版本均报 `ValueError: Invalid number of FFT data points (0) specified`；`rfft2` 对 complex 输入在 2.2.2 抛 TypeError、1.26.4 丢弃虚部并警告（因此 handler 输入继续限制为 Int64/Float64）。
+
+实现：
+
+- `fft_handlers.py` 新增 `Fft2Forward`、`Fft2Inverse`、`Fft2RealForward`、`Fft2RealInverse`、`FftShift`、`FftInverseShift`、`FftFreq`、`FftRealFreq`；`Fft2RealInverse` 在未给 `s` 且末变换轴长度 `< 2` 时自动补 `s` 末项为 2。
+- `sitecustomize.py` 注册全部 12 个 FFT handler，日志更新为 `FFT extension enabled (12 handlers)`。
+
+冒烟与压力检查：
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --entrypoint bash arraydiff-numpy-222-1264:latest -c 'cd /run; /opt/conda/bin/python3 - <<"PY" ... PY'
+```
+
+结果：`Fft` subset 下 25 个 handler（13 创建 + 12 FFT）；无 subset + FFT 为 220 个（208 + 12）；`Poly` + FFT 仍为 19 个且不含 FFT；对 2D/3D 及含长度 1 轴形状各 100 次初始化新 handler 全部无异常；生成示例包括 `np.fft.fft2(a, norm='ortho')`、`np.fft.irfft2(a, ...)`、`np.fft.fftshift(a, axes=(2, 0))`、`np.fft.fftfreq(13, d=2.0)` 等。
+
+扩展 pilot：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+mkdir -p results/pilot_fft_extended_subset
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fft2 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/pilot_fft_extended_subset,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 20 -i 6 -m 16 -r /target > results/pilot_fft_extended_subset_run.log 2>&1
+```
+
+结果：`RUN_EXIT=0`，`results/pilot_fft_extended_subset/ga_1LQhMuP6/reports/statistics.csv`：`round=1, time=207.04, max_pop=16, budget=20, test_count=33, invalid_test_count=0`；33 个测试 a/b 共 66 个 `result.txt` 全部为 `1` 且一致，无错误/回溯文件、无 `reports/bugs/`；各 API 测试数：`fft` 3、`ifft` 1、`rfft` 2、`irfft` 3、`fft2` 2、`ifft2` 2、`rfft2` 4、`irfft2` 2、`fftshift` 9、`ifftshift` 0、`fftfreq` 2、`rfftfreq` 2。详见 `notes/fuzzer-mechanics.md` 第 6.5 节。
+
+## 2026-12-24 N 维 FFT 扩展与 out=/device= 参数差异测试（2026-12-24）
+
+只读探测 `fftn/ifftn/rfftn/irfftn` 两版本签名与行为：
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint bash arraydiff-numpy-222-1264:latest -c '
+for env in py_310_numpy_222 py_310_numpy_1264; do
+  /opt/conda/envs/$env/bin/python - <<"PY"
+import numpy as np, inspect
+for name in ["fftn", "ifftn", "rfftn", "irfftn"]:
+    print(name, inspect.signature(getattr(np.fft, name)))
+# 探测默认 axes/s/输出 shape 以及 irfftn 长度 1 轴边界
+PY
+done'
+```
+
+结果：两版本行为一致，仅 2.2.2 多 `out` 参数；`irfftn((3, 1))` 在默认 `axes=None, s=None` 下会因长度 1 轴导致 `ValueError: Invalid number of FFT data points (0) specified`；`s` 与 `axes` 长度必须一致。
+
+实现：
+
+- `scripts/arraydiff_subset_hook/fft_handlers.py` 新增 `FftNTransformManipulation` 及 `FftNForward`（`np.fft.fftn`）、`FftNInverse`（`np.fft.ifftn`）、`FftNRealForward`（`np.fft.rfftn`）、`FftNRealInverse`（`np.fft.irfftn`）。
+- 输入限制 Float64/Int64、`len(shapes) >= 2`、`0 < size <= 128`；随机选择 `axes` 非空子集、`norm`、`s`（长度等于有效 axes 数）；`irfftn` 未给 `s` 且最后变换轴长度 `< 2` 时自动补齐 `s` 并将 axes 显式写出，避免 NumPy 2.x 的 `DeprecationWarning: axes should not be None if s is not None`。
+- `scripts/arraydiff_subset_hook/sitecustomize.py` 注册 16 个 FFT handler，日志更新为 `FFT extension enabled (16 handlers)`。
+
+冒烟验证：
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=FftN \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --entrypoint bash arraydiff-numpy-222-1264:latest -c 'cd /run; /opt/conda/bin/python3 - <<"PY" ... PY'
+```
+
+结果：`FftN` subset 下 17 个 handler（13 创建 + 4 ND FFT）；`Fft` subset 29 个（13 + 16）；无 subset + FFT 224 个（208 + 16）；`Poly` subset + FFT 仍为 19 个且不含 FFT。对 `(2,3)`、`(2,3,4)`、`(3,1)`、`(3,1,2)`、`(2,3,1)`、`(1,1,1)` 每种 shape 各初始化 100 次（`warnings.simplefilter("error", DeprecationWarning)`）全部无异常，生成代码 eval 的 shape/dtype 与 handler 预测一致。
+
+`out=`/`device=` 参数差异探测：
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint bash \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts,target=/scripts,type=bind,readonly' \
+  arraydiff-numpy-222-1264:latest -c '/opt/conda/envs/py_310_numpy_222/bin/python /scripts/fft_param_diff_probe.py' \
+  > results/fft_param_diff/numpy_222.json
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint bash \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts,target=/scripts,type=bind,readonly' \
+  arraydiff-numpy-222-1264:latest -c '/opt/conda/envs/py_310_numpy_1264/bin/python /scripts/fft_param_diff_probe.py' \
+  > results/fft_param_diff/numpy_1264.json
+```
+
+结果（15 个固定用例）：
+
+- `out=`：2.2.2 的 12 个 FFT 函数（`fft/ifft/rfft/irfft/fft2/ifft2/rfft2/irfft2/fftn/ifftn/rfftn/irfftn`）均接受 `out=`；其中 10 个写入并返回 `out`，但 `ifft2`、`irfft2` 接受 `out=` 后完全忽略它（`returned_is_out=False`、`shares_memory=False`、`out_changed=False`，返回值与不传 `out` 相同）；源码 `numpy/fft/_pocketfft.py` 中 `ifft2` 和 `irfft2` 分别硬编码 `out=None` 传入内部调用。错误形状 `out` 在 2.2.2 抛 `ValueError: output array has wrong shape.`。
+- `out=`：1.26.4 的 12 个 FFT 函数均抛 `TypeError: <func>() got an unexpected keyword argument 'out'`。
+- `device=`：2.2.2 的 `fftfreq(4, d=1.0, device="cpu")` 返回 `(4,) float64 [0.0, 0.25, -0.5, -0.25]`，`rfftfreq` 返回 `(3,) float64 [0.0, 0.25, 0.5]`；1.26.4 两者均抛 `TypeError: <func>() got an unexpected keyword argument 'device'`。
+- Triage 记录（状态均为“待确认”，未宣称已确认新 bug）：`triage/20261224-numpy-222-1264-fft-out-parameter.md`（分类：设计差异）、`triage/20261224-numpy-222-1264-fft-freq-device-parameter.md`（分类：设计差异）、`triage/20261224-numpy-222-ifft2-irfft2-out-ignored.md`（分类：待确认，初步疑似真实 bug）。
+
+N 维 FFT subset pilot：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+mkdir -p results/pilot_fftn_subset
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fftn \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=FftN \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/pilot_fftn_subset,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 20 -i 6 -m 16 -r /target > results/pilot_fftn_subset_run.log 2>&1
+```
+
+结果：`RUN_EXIT=0`，`results/pilot_fftn_subset/ga_0508fqa8/reports/statistics.csv`：`round=1, time=187.24, max_pop=16, budget=20, test_count=33, invalid_test_count=0`；33 个测试 a/b 共 66 个 `result.txt` 全部为 `1` 且一致，无错误/回溯文件、无 `reports/bugs/`；4 个 N 维 API 均被生成：`fftn` 4 个测试、`ifftn` 2 个、`rfftn` 1 个、`irfftn` 5 个，合计 11/33 个测试含 N 维 FFT 调用。详见 `notes/fuzzer-mechanics.md` 第 6.7 节。
+

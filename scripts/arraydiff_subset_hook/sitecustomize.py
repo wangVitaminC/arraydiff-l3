@@ -49,6 +49,9 @@ def _install_hooks():
         return
 
     FftForward = FftInverse = FftRealForward = FftRealInverse = None
+    Fft2Forward = Fft2Inverse = Fft2RealForward = Fft2RealInverse = None
+    FftNForward = FftNInverse = FftNRealForward = FftNRealInverse = None
+    FftShift = FftInverseShift = FftFreq = FftRealFreq = None
     if enable_fft:
         try:
             import fft_handlers
@@ -58,6 +61,18 @@ def _install_hooks():
         FftInverse = fft_handlers.FftInverse
         FftRealForward = fft_handlers.FftRealForward
         FftRealInverse = fft_handlers.FftRealInverse
+        Fft2Forward = fft_handlers.Fft2Forward
+        Fft2Inverse = fft_handlers.Fft2Inverse
+        Fft2RealForward = fft_handlers.Fft2RealForward
+        Fft2RealInverse = fft_handlers.Fft2RealInverse
+        FftNForward = fft_handlers.FftNForward
+        FftNInverse = fft_handlers.FftNInverse
+        FftNRealForward = fft_handlers.FftNRealForward
+        FftNRealInverse = fft_handlers.FftNRealInverse
+        FftShift = fft_handlers.FftShift
+        FftInverseShift = fft_handlers.FftInverseShift
+        FftFreq = fft_handlers.FftFreq
+        FftRealFreq = fft_handlers.FftRealFreq
 
     original = base.AddHandlers
 
@@ -69,6 +84,18 @@ def _install_hooks():
                 lambda: FftInverse(avm),
                 lambda: FftRealForward(avm),
                 lambda: FftRealInverse(avm),
+                lambda: Fft2Forward(avm),
+                lambda: Fft2Inverse(avm),
+                lambda: Fft2RealForward(avm),
+                lambda: Fft2RealInverse(avm),
+                lambda: FftNForward(avm),
+                lambda: FftNInverse(avm),
+                lambda: FftNRealForward(avm),
+                lambda: FftNRealInverse(avm),
+                lambda: FftShift(avm),
+                lambda: FftInverseShift(avm),
+                lambda: FftFreq(),
+                lambda: FftRealFreq(),
             ])
         if tokens is not None:
             matched = []
@@ -89,7 +116,7 @@ def _install_hooks():
 
     base.AddHandlers = hook
     if enable_fft:
-        print("[arraydiff-hook] FFT extension enabled (4 handlers)", file=sys.stderr, flush=True)
+        print("[arraydiff-hook] FFT extension enabled (16 handlers)", file=sys.stderr, flush=True)
     if tokens is not None:
         print(f"[arraydiff-hook] API subset active: {tokens}", file=sys.stderr, flush=True)
 

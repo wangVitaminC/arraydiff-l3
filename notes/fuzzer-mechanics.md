@@ -238,8 +238,83 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fft-m12 \
 - 两次 pilot 合起来四类 FFT handler（`fft`/`ifft`/`rfft`/`irfft`）均已被实际生成；本次确认 `fft` 与 `ifft` 可以生成并执行通过。
 - 单测平均耗时约 3.6 秒（实际 88.96 秒 / 25 测试，预算 15 秒），耗时波动原因仍待确认。
 
-### 6.5 观察与后续
+### 6.5 FFT2/shift/freq 扩展 pilot（2026-12-24）
 
-- 已验证“项目 overlay 新增 handler + subset hook”可以在不修改 artifact 的前提下引入新 API 类别；`ExecTransformManipulation.get_out_shapes` 能正确处理 `n/axis/norm` 及 `irfft` 的输出长度变化。
-- 两次 FFT pilot 均无差异，符合小预算预期；后续需增加测试数量/重复运行以估计方差，并考虑专门构造 `out=`/`device=` 参数差异测试（1.26.4 不支持这些参数，会产生 TypeError 差异，需单独分类），以及扩展到 `fft2/ifft2/fftfreq/rfftfreq` 等 API。
+在 `scripts/arraydiff_subset_hook/fft_handlers.py` 中新增 8 个 handler（总计 12 个 FFT handler）：
+
+- 2D FFT：`Fft2Forward`（`np.fft.fft2`）、`Fft2Inverse`（`np.fft.ifft2`）、`Fft2RealForward`（`np.fft.rfft2`）、`Fft2RealInverse`（`np.fft.irfft2`）。输入限制 Float64/Int64、`len(shapes) >= 2`、`0 < size <= 128`；随机选择 `axes`（三维及以上以 0.6 概率选两个不同轴，否则用默认 `(-2, -1)`）、`norm`、`s`（长度为 2 的随机元组）。前三个返回 `DType.Complex`，`irfft2` 返回 `DType.Float64`。
+- `irfft2` 同样规避 `n=0`：若未显式指定 `s` 且最后变换轴长度 `< 2`，自动构造 `s` 并令最后一个长度为 `2`。
+- 移位：`FftShift`（`np.fft.fftshift`）、`FftInverseShift`（`np.fft.ifftshift`），输入支持 Int64/Float64/Complex，随机选择 `axes` 子集或使用默认全部轴，输出 dtype 保持不变。
+- 频率轴创建：`FftFreq`（`np.fft.fftfreq`）、`FftRealFreq`（`np.fft.rfftfreq`），继承 `CreateArrayBase`，`n` 取 1–16，`d` 取 `0.1/0.5/1.0/2.0`，输出形状分别为 `(n,)` 和 `(n//2+1,)`，dtype 为 Float64。
+- `sitecustomize.py` 在 `ARRAYDIFF_ENABLE_FFT=1` 时注册全部 12 个 FFT handler；冒烟验证：`Fft` subset 下 25 个 handler（13 创建 + 12 FFT），无 subset + FFT 共 220 个（208 + 12），`Poly` subset + FFT 仍为 19 个且不含 FFT；对 `(3,1)`、`(1,3)`、`(1,1)`、`(2,3,1)`、`(2,3)` 等形状各 100 次初始化新 handler 均无异常。
+- 签名探测：NumPy 2.2.2 与 1.26.4 的 `fft2/ifft2/rfft2/irfft2/fftshift/ifftshift/fftfreq/rfftfreq` 签名一致，仅 2.2.2 多 `out`/`device` 可选参数；`irfft2` 在未给 `s` 且末变换轴长度为 1 时两个版本都会报 `ValueError: Invalid number of FFT data points (0) specified`。
+
+Pilot：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+mkdir -p results/pilot_fft_extended_subset
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fft2 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/pilot_fft_extended_subset,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 20 -i 6 -m 16 -r /target > results/pilot_fft_extended_subset_run.log 2>&1
+```
+
+结果：`RUN_EXIT=0`，`results/pilot_fft_extended_subset/ga_1LQhMuP6/reports/statistics.csv`：`round=1, time=207.04, max_pop=16, budget=20, test_count=33, invalid_test_count=0`。
+
+- 33 个测试的 a/b `result.txt` 共 66 个文件全部为 `1` 且一致；无 `error.txt`/`traceback.txt`，无 `reports/bugs/`，无差异。
+- 本次生成的 FFT API 测试覆盖（同一测试可能含多个 API）：
+  - `np.fft.fft` 3 个测试、`np.fft.ifft` 1 个测试、`np.fft.rfft` 2 个测试、`np.fft.irfft` 3 个测试；
+  - `np.fft.fft2` 2 个测试、`np.fft.ifft2` 2 个测试、`np.fft.rfft2` 4 个测试、`np.fft.irfft2` 2 个测试；
+  - `np.fft.fftshift` 9 个测试、`np.fft.ifftshift` 本次 0 个测试（handler 冒烟可生成 `np.fft.ifftshift(a, axes=(2,))`）；
+  - `np.fft.fftfreq` 2 个测试、`np.fft.rfftfreq` 2 个测试。
+- 生成代码示例：`np.fft.fft2(a36, norm='forward')`、`np.fft.ifft2(a49, norm='forward', s=(2, 6))`、`np.fft.rfft2(a13, norm='backward', s=(1, 2))`、`np.fft.irfft2(a13, s=(1, 2))`、`np.fft.fftshift(a18, axes=(1, 2, 0))`、`np.fft.fftfreq(15, d=0.1)`、`np.fft.rfftfreq(11, d=0.1)`。
+- 平均单测耗时约 6.3 秒（实际 207.04 秒 / 33 测试，预算 20 秒），耗时波动原因待确认。
+
+### 6.6 观察与后续
+
+- 已验证“项目 overlay 新增 handler + subset hook”可以在不修改 artifact 的前提下引入新 API 类别；`ExecTransformManipulation.get_out_shapes` 能正确处理 `n/axis/norm/s/axes` 及 `irfft`/`irfft2` 的输出长度变化。
+- 三次 FFT pilot 均无差异，符合小预算预期；后续需增加测试数量/重复运行以估计方差，并考虑专门构造 `out=`/`device=` 参数差异测试（1.26.4 不支持这些参数，会产生 TypeError 差异，需单独分类），以及继续扩展到 `fftn/ifftn/rfftn/irfftn` 等 API。
+
+### 6.7 N 维 FFT API 扩展（2026-12-24）
+
+- 在 `scripts/arraydiff_subset_hook/fft_handlers.py` 新增 `FftNTransformManipulation` 及 4 个 handler：
+  - `FftNForward`（`np.fft.fftn`）、`FftNInverse`（`np.fft.ifftn`）、`FftNRealForward`（`np.fft.rfftn`）、`FftNRealInverse`（`np.fft.irfftn`）。
+  - 输入限定 Float64/Int64、`len(shapes) >= 2`、`0 < size <= 128`；随机选择 `axes`（0.6 概率选 1..ndim 个不同轴）、`norm`、`s`（长度等于有效 axes 数，各值 1..8）。前三个返回 `DType.Complex`，`irfftn` 返回 `DType.Float64`。
+  - 当选择 `s` 但未选择 `axes` 时显式补 `axes=tuple(range(ndim))`，避免 NumPy 2.x 报 `DeprecationWarning: axes should not be None if s is not None`。
+  - `irfftn` 未给 `s` 且最后变换轴长度 `< 2` 时，自动构造 `s`（最后一个长度为 2）并显式写出 `axes`，规避默认 `s=None` 时长度 1 轴产生 `n=0` 的 `ValueError`。
+- `scripts/arraydiff_subset_hook/sitecustomize.py` 注册全部 16 个 FFT handler，日志更新为 `[arraydiff-hook] FFT extension enabled (16 handlers)`。
+- 冒烟：`FftN` subset 17 个 handler（13 创建 + 4 ND FFT）；`Fft` subset 29 个（13 + 16）；无 subset + FFT 224 个（208 + 16）；`Poly` subset + FFT 仍为 19 个且不含 FFT。对 `(2,3)`、`(2,3,4)`、`(3,1)`、`(3,1,2)`、`(2,3,1)`、`(1,1,1)` 各初始化 100 次并 eval 生成代码，全部无异常且 shape/dtype 与预测一致；用 `warnings.simplefilter("error", DeprecationWarning)` 验证无弃用警告。
+- N 维 FFT subset pilot：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+mkdir -p results/pilot_fftn_subset
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fftn \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=FftN \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/pilot_fftn_subset,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 20 -i 6 -m 16 -r /target > results/pilot_fftn_subset_run.log 2>&1
+```
+
+结果：`RUN_EXIT=0`，`results/pilot_fftn_subset/ga_0508fqa8/reports/statistics.csv`：`round=1, time=187.24, max_pop=16, budget=20, test_count=33, invalid_test_count=0`。
+
+- 33 个测试的 a/b `result.txt` 共 66 个文件全部为 `1` 且一致；无 `error.txt`/`traceback.txt`，无 `reports/bugs/`，无差异；run log 中未出现 warning/error/traceback。
+- 目标 API 覆盖（按测试数统计，同一测试可含多个 API）：`np.fft.fftn` 4 个测试、`np.fft.ifftn` 2 个测试、`np.fft.rfftn` 1 个测试、`np.fft.irfftn` 5 个测试；合计 11/33 个测试包含至少一个 N 维 FFT 调用，4 个 N 维 API 均已被实际生成并执行通过。
+- 生成代码示例：`np.fft.fftn(a34, axes=(0,), s=(6,))`、`np.fft.fftn(a16, norm='forward')`、`np.fft.ifftn(a13, axes=(1,), norm='forward')`、`np.fft.rfftn(a23, axes=(0, 1), norm='backward', s=(6, 4))`、`np.fft.irfftn(a44, axes=(1, 0), norm='ortho', s=(7, 4))`、`np.fft.irfftn(a52, norm='backward')`。
+- 平均单测耗时约 5.7 秒（实际 187.24 秒 / 33 测试，预算 20 秒），耗时波动原因待确认。
+
+### 6.8 `out=`/`device=` 参数差异测试与 triage（2026-12-24）
+
+- 新增可复现探测脚本 `scripts/fft_param_diff_probe.py`（15 个固定用例，输出 JSON），分别在两个环境运行：
+  - `results/fft_param_diff/numpy_222.json`（Python 3.10.16，NumPy 2.2.2）
+  - `results/fft_param_diff/numpy_1264.json`（Python 3.10.18，NumPy 1.26.4）
+- `out=` 跨版本差异：2.2.2 的 12 个 FFT 函数全部接受 `out=`；1.26.4 全部抛出 `TypeError: <func>() got an unexpected keyword argument 'out'`。2.2.2 docstring 对 `out` 标注 `.. versionadded:: 2.0.0`，初步分类为设计差异（API 版本演进），待核实。
+- `out=` 同版本异常：2.2.2 的 `ifft2`、`irfft2` 虽然签名接受 `out=`，但实际忽略调用方传入的 `out`（`r is out` 为 `False`、`shares_memory` 为 `False`、`out` 未被修改，返回值与不传 `out` 一致）；源码 `numpy/fft/_pocketfft.py` 中 `ifft2`（约 1257 行）和 `irfft2`（约 1687 行）分别硬编码传入 `out=None`。分类暂记“待确认（疑似真实 bug）”，需对照最新版和已有 issue 核实。
+- `device=` 跨版本差异：2.2.2 的 `fftfreq`/`rfftfreq` 接受 `device="cpu"` 并返回正确频率数组；1.26.4 抛出 `TypeError: <func>() got an unexpected keyword argument 'device'`。初步分类为设计差异，待核实。
+- Triage 记录（状态均为“待确认”，未宣称已确认新 bug，未提交 issue）：
+  - `triage/20261224-numpy-222-1264-fft-out-parameter.md`（分类：设计差异）
+  - `triage/20261224-numpy-222-1264-fft-freq-device-parameter.md`（分类：设计差异）
+  - `triage/20261224-numpy-222-ifft2-irfft2-out-ignored.md`（分类：待确认，疑似真实 bug）
 

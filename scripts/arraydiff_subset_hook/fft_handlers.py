@@ -1,10 +1,27 @@
 import random
 
-from chromosome.basic import DType, get_size_of_array_variable
+from chromosome.basic import CreateArrayBase, DType, get_shapes_str, get_size_of_array_variable
 from chromosome.manipulation_array import ExecTransformManipulation
 
 
 FFT_MAX_INPUT_SIZE = 128
+FFT_NORMS = ["backward", "ortho", "forward"]
+FFT_INPUT_DTYPES = [DType.Int64, DType.Float64]
+FFT_SHIFT_DTYPES = [DType.Int64, DType.Float64, DType.Complex]
+
+
+def _fft_size_allowed(v, min_ndim=1):
+    return (
+        len(v.shapes) >= min_ndim
+        and 0 < get_size_of_array_variable(v) <= FFT_MAX_INPUT_SIZE
+    )
+
+
+def _format_opts(opts):
+    parts = [f"{k}={v!r}" for k, v in opts.items() if v is not None]
+    if not parts:
+        return ""
+    return ", " + ", ".join(parts)
 
 
 class FftTransformManipulation(ExecTransformManipulation):
@@ -13,11 +30,7 @@ class FftTransformManipulation(ExecTransformManipulation):
         self.support_octave = False
 
     def semantic_filter(self, vs):
-        return [
-            v for v in vs
-            if len(v.shapes) >= 1
-            and 0 < get_size_of_array_variable(v) <= FFT_MAX_INPUT_SIZE
-        ]
+        return [v for v in vs if _fft_size_allowed(v, min_ndim=1)]
 
     def on_variable_chosen(self):
         self.opts = {}
@@ -25,15 +38,12 @@ class FftTransformManipulation(ExecTransformManipulation):
         if random.random() < 0.5:
             self.opts["axis"] = random.choice(list(range(-ndim, ndim)))
         if random.random() < 0.5:
-            self.opts["norm"] = random.choice(["backward", "ortho", "forward"])
+            self.opts["norm"] = random.choice(FFT_NORMS)
         if random.random() < 0.35:
             self.opts["n"] = random.randint(1, 8)
 
     def get_opt_str(self):
-        parts = [f"{k}={v!r}" for k, v in self.opts.items() if v is not None]
-        if not parts:
-            return ""
-        return ", " + ", ".join(parts)
+        return _format_opts(self.opts)
 
     def get_output_dtype(self):
         return DType.Complex
@@ -89,3 +99,247 @@ class FftRealInverse(FftTransformManipulation):
     def __copy__(self):
         v = FftRealInverse(self.array_variable_manager.__copy__())
         return self.copy_after(v)
+
+
+class Fft2TransformManipulation(ExecTransformManipulation):
+    def __init__(self, array_variable_manager, name):
+        super().__init__(array_variable_manager, name=name, accept_dtypes=FFT_INPUT_DTYPES)
+        self.support_octave = False
+
+    def semantic_filter(self, vs):
+        return [v for v in vs if _fft_size_allowed(v, min_ndim=2)]
+
+    def on_variable_chosen(self):
+        self.opts = {}
+        ndim = len(self.chosen_variable.shapes)
+        if ndim > 2 and random.random() < 0.6:
+            self.opts["axes"] = tuple(random.sample(range(ndim), 2))
+        if random.random() < 0.5:
+            self.opts["norm"] = random.choice(FFT_NORMS)
+        if random.random() < 0.35:
+            self.opts["s"] = tuple(random.randint(1, 8) for _ in range(2))
+
+    def get_opt_str(self):
+        return _format_opts(self.opts)
+
+    def get_output_dtype(self):
+        return DType.Complex
+
+    def set_out_dtype(self):
+        self.out_dtype = self.get_output_dtype()
+
+    def get_code_octave(self):
+        raise NotImplementedError("FFT extension only supports NumPy")
+
+
+class Fft2Forward(Fft2TransformManipulation):
+    def __init__(self, array_variable_manager):
+        super().__init__(array_variable_manager, "fft.fft2")
+
+    def __copy__(self):
+        v = Fft2Forward(self.array_variable_manager.__copy__())
+        return self.copy_after(v)
+
+
+class Fft2Inverse(Fft2TransformManipulation):
+    def __init__(self, array_variable_manager):
+        super().__init__(array_variable_manager, "fft.ifft2")
+
+    def __copy__(self):
+        v = Fft2Inverse(self.array_variable_manager.__copy__())
+        return self.copy_after(v)
+
+
+class Fft2RealForward(Fft2TransformManipulation):
+    def __init__(self, array_variable_manager):
+        super().__init__(array_variable_manager, "fft.rfft2")
+
+    def __copy__(self):
+        v = Fft2RealForward(self.array_variable_manager.__copy__())
+        return self.copy_after(v)
+
+
+class Fft2RealInverse(Fft2TransformManipulation):
+    def __init__(self, array_variable_manager):
+        super().__init__(array_variable_manager, "fft.irfft2")
+
+    def on_variable_chosen(self):
+        super().on_variable_chosen()
+        if "s" not in self.opts:
+            axes = self.opts.get("axes", (-2, -1))
+            shapes = self.chosen_variable.shapes
+            if shapes[axes[-1]] < 2:
+                self.opts["s"] = tuple([shapes[a] for a in axes[:-1]] + [2])
+
+    def get_output_dtype(self):
+        return DType.Float64
+
+    def __copy__(self):
+        v = Fft2RealInverse(self.array_variable_manager.__copy__())
+        return self.copy_after(v)
+
+
+class FftNTransformManipulation(ExecTransformManipulation):
+    def __init__(self, array_variable_manager, name):
+        super().__init__(array_variable_manager, name=name, accept_dtypes=FFT_INPUT_DTYPES)
+        self.support_octave = False
+
+    def semantic_filter(self, vs):
+        return [v for v in vs if _fft_size_allowed(v, min_ndim=2)]
+
+    def on_variable_chosen(self):
+        self.opts = {}
+        ndim = len(self.chosen_variable.shapes)
+        axes = None
+        if random.random() < 0.6:
+            k = random.randint(1, ndim)
+            axes = tuple(random.sample(range(ndim), k))
+            self.opts["axes"] = axes
+        if random.random() < 0.5:
+            self.opts["norm"] = random.choice(FFT_NORMS)
+        if random.random() < 0.35:
+            if axes is None:
+                axes = tuple(range(ndim))
+                self.opts["axes"] = axes
+            self.opts["s"] = tuple(random.randint(1, 8) for _ in range(len(axes)))
+
+    def get_opt_str(self):
+        return _format_opts(self.opts)
+
+    def get_output_dtype(self):
+        return DType.Complex
+
+    def set_out_dtype(self):
+        self.out_dtype = self.get_output_dtype()
+
+    def get_code_octave(self):
+        raise NotImplementedError("FFT extension only supports NumPy")
+
+
+class FftNForward(FftNTransformManipulation):
+    def __init__(self, array_variable_manager):
+        super().__init__(array_variable_manager, "fft.fftn")
+
+    def __copy__(self):
+        v = FftNForward(self.array_variable_manager.__copy__())
+        return self.copy_after(v)
+
+
+class FftNInverse(FftNTransformManipulation):
+    def __init__(self, array_variable_manager):
+        super().__init__(array_variable_manager, "fft.ifftn")
+
+    def __copy__(self):
+        v = FftNInverse(self.array_variable_manager.__copy__())
+        return self.copy_after(v)
+
+
+class FftNRealForward(FftNTransformManipulation):
+    def __init__(self, array_variable_manager):
+        super().__init__(array_variable_manager, "fft.rfftn")
+
+    def __copy__(self):
+        v = FftNRealForward(self.array_variable_manager.__copy__())
+        return self.copy_after(v)
+
+
+class FftNRealInverse(FftNTransformManipulation):
+    def __init__(self, array_variable_manager):
+        super().__init__(array_variable_manager, "fft.irfftn")
+
+    def on_variable_chosen(self):
+        super().on_variable_chosen()
+        if "s" not in self.opts:
+            axes = self.opts.get("axes")
+            if axes is None:
+                axes = tuple(range(len(self.chosen_variable.shapes)))
+            shapes = self.chosen_variable.shapes
+            if shapes[axes[-1]] < 2:
+                if "axes" not in self.opts:
+                    self.opts["axes"] = axes
+                self.opts["s"] = tuple([shapes[a] for a in axes[:-1]] + [2])
+
+    def get_output_dtype(self):
+        return DType.Float64
+
+    def __copy__(self):
+        v = FftNRealInverse(self.array_variable_manager.__copy__())
+        return self.copy_after(v)
+
+
+class FftShiftTransformManipulation(ExecTransformManipulation):
+    def __init__(self, array_variable_manager, name):
+        super().__init__(array_variable_manager, name=name, accept_dtypes=FFT_SHIFT_DTYPES)
+        self.support_octave = False
+
+    def semantic_filter(self, vs):
+        return [v for v in vs if _fft_size_allowed(v, min_ndim=1)]
+
+    def on_variable_chosen(self):
+        self.opts = {}
+        ndim = len(self.chosen_variable.shapes)
+        if random.random() < 0.5:
+            k = random.randint(1, ndim)
+            self.opts["axes"] = tuple(random.sample(range(ndim), k))
+
+    def get_opt_str(self):
+        return _format_opts(self.opts)
+
+    def get_code_octave(self):
+        raise NotImplementedError("FFT extension only supports NumPy")
+
+
+class FftShift(FftShiftTransformManipulation):
+    def __init__(self, array_variable_manager):
+        super().__init__(array_variable_manager, "fft.fftshift")
+
+    def __copy__(self):
+        v = FftShift(self.array_variable_manager.__copy__())
+        return self.copy_after(v)
+
+
+class FftInverseShift(FftShiftTransformManipulation):
+    def __init__(self, array_variable_manager):
+        super().__init__(array_variable_manager, "fft.ifftshift")
+
+    def __copy__(self):
+        v = FftInverseShift(self.array_variable_manager.__copy__())
+        return self.copy_after(v)
+
+
+class FftFreq(CreateArrayBase):
+    def __init__(self):
+        self.n = random.randint(1, 16)
+        self.d = random.choice([0.1, 0.5, 1.0, 2.0])
+        super().__init__(DType.Float64, self.n)
+
+    def get_create_array_code(self, lib_name):
+        return f"{lib_name}.fft.fftfreq({self.n}, d={self.d!r})  # ({get_shapes_str(self.shapes)})"
+
+    def get_create_array_code_octave(self, need_comment=True):
+        raise NotImplementedError("FFT extension only supports NumPy")
+
+    def __copy__(self):
+        v = FftFreq()
+        v.n = self.n
+        v.d = self.d
+        v.dtype = self.dtype
+        v.shapes = tuple(self.shapes)
+        return v
+
+
+class FftRealFreq(FftFreq):
+    def __init__(self):
+        super().__init__()
+        self.shapes = (self.n // 2 + 1,)
+
+    def get_create_array_code(self, lib_name):
+        return f"{lib_name}.fft.rfftfreq({self.n}, d={self.d!r})  # ({get_shapes_str(self.shapes)})"
+
+    def __copy__(self):
+        v = FftRealFreq()
+        v.n = self.n
+        v.d = self.d
+        v.dtype = self.dtype
+        v.shapes = tuple(self.shapes)
+        return v
