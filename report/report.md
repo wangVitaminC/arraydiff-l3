@@ -1,20 +1,22 @@
 # ArrayDiff L3 复现与扩展报告
 
-> 状态：骨架草稿（2026-12-24）
+> 状态：初稿（2026-12-24）
 >
 > 论文：*LLM-Assisted Input-Requirement-Aware Differential Testing of Array Programming Frameworks*，FSE 2026（PACMSE Vol. 3, pp. 3510–3533），DOI：<https://doi.org/10.1145/3808162>
 >
-> 作者 / 学号 / 日期：[待填写]
+> 作者 / 学号：由使用者填写；日期：2026-12-24
 
 ## 摘要
 
-[待补充：用 200–300 字概括复现对象、L3 扩展选择（NumPy FFT API 类别）、实验规模、主要定量结果、triage 结论和上游 issue #33824。]
+本报告完成 ArrayDiff（FSE 2026）L3 复现与扩展。校验 Zenodo v2 artifact、运行 3 组官方示例并核验 NumPy-27902；为 FFT 类别新增 16 个 handler，在 NumPy 2.2.2 vs 1.26.4 上完成 b100 1 次、b600 3 次实验。b600 均覆盖 16/16 API，测试 152–203 个，候选差异 0/1/1（1 条比较器误报，1 条 `np.inf` NaN 模式差异待确认）。178 个 `out=` 用例确认 #30909 已修复，并提交 numpy/numpy#33824（open，待确认）。
 
 ## 1. 引言与目标
 
 ### 1.1 论文与官方 artifact 简述
 
-[待补充：论文解决的问题、ArrayDiff 流程（LLM 输入需求迁移、IRA-ACG、搜索式测试进化、差分执行、triage）、官方 artifact 范围与论文主要数字。]
+数组编程（array programming, AP）框架（如 NumPy、CuPy、Octave）广泛应用于科学计算，其 API 设计相对稳定，使不同实现（例如不同版本或不同框架）之间的差分测试成为可能。论文指出两个主要障碍：一是 API 具有类型约束和输入语义需求，现有测试生成方法难以持续生成合法输入；二是单元测试通常逐个测试 API，而 AP 框架共享核心的 N 维数组（ndarray）结构，修改一个 API 可能改变数组属性并破坏后续 API 的正确性。为此，作者提出 ArrayDiff：（1）从 216 个 NumPy API 收集输入语义需求，利用 LLM 将需求迁移到其他框架（论文用 5 个开源权重模型将需求迁移到 249 个 Octave API）；（2）提出输入需求感知的 API 调用生成器 IRA-ACG，生成满足语义需求的 API 调用；（3）结合随机（RA）和遗传（GA）搜索迭代进化 API 调用序列，并包含 NaN 语句移除与测试最小化；（4）对生成的测试做差分执行和差异 triage。
+
+论文在 5 个 AP 框架对（两组 CuPy/NumPy、NumPy 2.2.2 vs 1.26.4、NumPy AMD64 vs ARM64、Octave 10.2.0 vs 9.4.0）上以 10 小时预算评估 ArrayDiff 及其消融版本，并与 TitanFuzz、Ghostwriter 对比。论文摘要报告 ArrayDiff 各变体检出 **47 个有效输入差异**和 **39 个无效输入差异**，其中 **23 个被确认为 bug 或文档问题**；语义感知的 RA 变体表现最好，TitanFuzz 检出 26 个有效差异（3 个为 ArrayDiff 未检出）和 40 个无效差异（15 个未检出），Ghostwriter 仅检出 1 个差异。官方 artifact（Zenodo v2）包含原型代码、RQ1/RQ2 原始结果、差异汇总文档、论文 PDF 和预构建的 NumPy 2.2.2/1.26.4 Docker 镜像；压缩包未提供 CuPy、Octave 等框架的运行镜像，也未提供 LLM API 凭据（相关配置需通过环境变量提供）。本报告第 2 节核验了该 artifact 的完整性与最小可运行性。
 
 ### 1.2 本项目 L3 目标与范围
 
@@ -101,7 +103,14 @@ print(np.dot(np.array([[np.nan, np.nan]]), np.array(0.)))
 
 ### 3.1 选择 FFT 的理由
 
-[待补充：论文未覆盖的 API 类别；只依赖 CPU NumPy 环境；参数空间包含 `n/s/axes/norm/out` 等可测试契约。]
+本项目选择 **NumPy FFT API 类别**作为 L3 扩展，原因如下：
+
+1. **补足论文未覆盖的 API 类别**：论文从 216 个 NumPy API 收集需求，内容集中在数组创建、操作和基础数学运算；官方 artifact 的默认 handler 池也没有启用 FFT 家族：`code/chromosome/manipulation_array.py:3312` 虽定义了 `FFT` 类，但 `code/chromosome/base.py:709` 中 `FFT(avm)` 的注册被注释掉，代码中也未定义 `ifft`、`rfft`、`fftn`、`fftfreq` 等 handler。将 FFT 家族作为新的 API 类别，可以在不改动论文框架对（NumPy 2.2.2 vs 1.26.4）的情况下检验 ArrayDiff 的需求感知生成与差分执行流程能否迁移到新 API。
+2. **只依赖 CPU NumPy 环境**：16 个 FFT API 均可直接在官方 Docker 镜像的两个 NumPy 环境中运行，不需要 GPU/CUDA、CuPy 或 Octave，也不必新增框架镜像或 LLM API 调用，适合在本地完成端到端实验与复核。
+3. **参数与契约空间丰富**：FFT API 具有 `n`、`s`、`axes`、`norm`、`out`、`axis` 等参数，涉及实数/复数 dtype、奇数与偶数长度、空输入、`np.inf`/`np.nan` 非有限值、长度为 1 的轴和广播等边界。这些既有适合随机/搜索式测试探索的组合，也有随机测试难以稳定命中的 `out=` 形状、别名、只读和连续性契约，便于同时开展序列级差分测试和固定用例契约探测。
+4. **与论文关注点相呼应**：论文 RQ3 指出 Inf/NaN 等特殊值处理和参数误用是有效差异及已确认 bug 的重要来源；FFT 的非有限值传播和 `out=` 参数契约正好提供了针对这些类型的低成本 triage 样本，也便于将候选差异核实到最新版本和已有上游 issue。
+
+需要说明的是，FFT 是论文 216 个 API 之外的新类别，因此本报告按同一指标口径报告扩展结果（候选、有效、无效差异、耗时、API 覆盖），但不会把 FFT 子集的差异数量与论文全量结果直接比较。
 
 ### 3.2 扩展的 16 个 FFT handler
 
@@ -228,7 +237,23 @@ print(np.dot(np.array([[np.nan, np.nan]]), np.array(0.)))
 
 ### 5.4 与官方基线/论文数字对比
 
-[待补充：与第 2 节 L2 基线及论文原报告结果对比；明确口径差异，不强行对齐数字。]
+表 4 汇总论文、官方 artifact 差异文档与本项目实验的数量，便于区分不同口径。
+
+| 来源 | 范围与预算 | 有效差异 | 无效差异 | 说明 |
+|---|---|---:|---:|---|
+| 论文 RQ2（摘要口径） | 5 个 AP 框架对，10 小时预算，5 次运行；ArrayDiff 各变体 | 47 | 39 | 摘要另报告其中 23 个被确认为 bug 或文档问题 |
+| 官方 artifact 差异文档 | 5 个 AP 框架对，ArrayDiff/TitanFuzz/Ghostwriter 汇总 | 51 | 54 | 有效差异：24 仅 ArrayDiff、23 ArrayDiff 与 TitanFuzz 共同、3 仅 TitanFuzz、1 仅 Ghostwriter；无效差异：14 仅 ArrayDiff、15 仅 TitanFuzz、共同 25（按 RQ2 推得） |
+| 官方示例（NumPy 2.2.2 vs 1.26.4） | 10/60/300 秒，各 1 次，默认 API 池 | 0 | 0 | 测试数 21/42/152；预算远小于论文实验 |
+| 本项目 FFT 子集 b100 | 100 秒，1 次，16 个 FFT API | 0 | 0 | 33 个测试，覆盖 12/16 API |
+| 本项目 FFT 子集 b600 | 600 秒，3 次独立重复，16 个 FFT API | 0/0/1\* | 0/1/0 | 测试数 152/169/203，三次均覆盖 16/16 API；有效差异 1\* 为待确认的跨版本 NaN 模式差异 |
+| 本项目 `out=` 契约探测 | 178 个固定用例 × 3 个 NumPy 版本 | — | — | flagged 用例数 60/36/36；属于补充契约探测，不计入差分执行候选统计 |
+
+口径与差异分析：
+
+- **47/39 与 51/54 不是同一统计口径**。论文摘要/RQ2 的 47 个有效差异和 39 个无效差异是 ArrayDiff 各变体在 5 个框架对上的并集（跨变体、跨框架对去重）；artifact 的 `differences_with_valid_input.md` 则把基线的发现也纳入，因而 51 = 24（仅 ArrayDiff）+ 23（共同）+ 3（仅 TitanFuzz）+ 1（仅 Ghostwriter），其中 47 个来自 ArrayDiff。无效差异文档的 54 是 ArrayDiff 与 TitanFuzz 的并集；按论文 RQ2 的 54、15（仅 TitanFuzz）、14（仅 ArrayDiff）可推得共同 25 条。引用时必须注明来源，不能把 51/54 当作 ArrayDiff 单工具结果，也不能把 47/39 当作所有工具合计。
+- **预算、API 范围和运行次数差异很大，不能直接比较检出能力**。论文使用 10 小时总预算、最多 216 个 NumPy API、5 个框架对，并报告 5 次运行统计；本项目主实验为 100/600 秒、16 个 FFT API、单一框架对，且未固定随机种子。作为量级参考，论文表 4(c) 在 NumPy 2.2.2 vs 1.26.4 这一框架对上报告语义变体与 RA 的有效差异中位数为 6–7 条（GA 为 3、TitanFuzz 为 6、Ghostwriter 为 1），这是 10 小时全量 API 预算下的结果；本项目在 600 秒的 16 个 FFT API 子集上得到 0–1 条候选差异，与预算和范围相符，只能说明扩展流程可运行、600 秒内可覆盖全部 16 个 API，不能据此判断 ArrayDiff 的差异检出率高低。
+- **差异性质与论文发现具有一致性**。论文 RQ3 将复核的 37 条差异分为 19 个已验证 bug、8 个 API 变更和 10 个误报，并指出 Inf/NaN 等特殊值处理复杂、容易触发差异；本项目在 FFT 子集中同样观察到 1 条非有限值跨版本差异和 1 条比较器对复无穷大的误报，且 `out=` 契约探测确认了已在 2.5.0 修复的 #30909、已知空 `axes` 问题族、2.6.0rc1 已修复的次要数值问题以及已提交的 #33824。搜索式测试更容易覆盖 API 序列，而固定契约探测更容易命中 `out=` 形状、广播等结构化边界，两类方法在 FFT 扩展中是互补的。
+- **官方示例的 0 候选结果不代表失败**。三次官方示例预算只有 10–300 秒，远低于论文的 10 小时，且仅运行 3 次；它们的目的是验证 artifact 可加载、可执行及记录最小基线，而不是复现论文的差异检出数量。论文的 47/39/23 是 5 个框架对、长预算汇总的结果，本报告没有运行相应规模的 RQ2 全量实验，因此不对其做完整复现结论。
 
 ## 6. 差异 Triage
 
@@ -293,7 +318,7 @@ r = np.fft.fft(x, axis=-1, out=out)
 - 源码原因：`_raw_fft` 对非空 `out` 仅检查 `len(shape) != a.ndim or shape[axis] != n_out`，随后交给 ufunc 广播；未变换轴输入长度为 1 时错误形状被接受。
 - 版本核实：2.2.2（11/14 API）、2.5.5（14/14）、2.6.0rc1（14/14）均复现；`main` commit `65f89ed8`（2026-12-23）源码仍未变化。
 - 上游状态：`open`，等待维护者确认；分类保持“待确认（疑似真实 bug）”。
-- [待补充：后续维护者反馈与处理结果，如补充复现、标签、修复 PR 等。]
+- 后续维护者反馈与处理结果：截至 2026-12-24，issue 仍为 `open`，没有 labels 或 comments，尚未收到维护者复现确认、补充信息请求或修复 PR。因此本项目保持“已提交、待确认”的状态，不将其表述为“已确认新 bug”；如后续获得维护者反馈或关联 PR，将同步更新本记录、`notes/issue-draft-fft-out-wrong-shape-broadcast.md` 与对应 triage 记录。
 
 ### 7.2 跨版本 `np.inf` 输入下的 FFT 输出差异
 
@@ -316,25 +341,41 @@ r = np.fft.fft(x, axis=-1, out=out)
 
 ### 8.1 与论文工作的关系
 
-[待补充：本扩展如何复用论文框架、补充论文未覆盖的 API 类别，以及发现的契约问题类型与论文报告差异的异同。]
+本扩展复用了官方 artifact 的 Docker 环境、测试执行器、差分比较器、结果目录和统计方式，在此之上新增 FFT handler 与可选的比较器修复；框架对沿用论文表 3 中的 NumPy 2.2.2 vs NumPy 1.26.4。需要明确的是，本项目没有重新运行论文的 LLM 需求迁移步骤（未调用 LLM API），FFT handler 中的类型与形状约束是手工编写的；因此本扩展验证的是论文框架的执行、搜索式生成、差分测试和 triage 流程能否适配新的 API 类别，而不是对 LLM 迁移效果的复现。
+
+与论文工作相比：
+
+- **补充范围**：论文的 216 个 NumPy API 主题集中在创建、操作和基础数学运算，官方默认 handler 池没有系统性的 FFT 家族；本项目加入 16 个 FFT handler，覆盖 1D/2D/N-D 正逆变换、实数变换、shift 和 freq，并在 600 秒内稳定覆盖全部 16 个 API，说明 ArrayDiff 的测试序列框架可以承载新 API 类别。
+- **结果量级**：论文在 5 个框架对、10 小时预算和 5 次运行下报告 47 个有效差异、39 个无效差异，其中 23 个被确认为 bug 或文档问题。本项目是 100/600 秒、单一框架对、16 个 API 的 FFT 子集，b600 三次得到候选差异 0/1/1（有效差异 1\* 条且待确认，无效差异 1 条），不能与之直接比较检出能力；它主要说明扩展流程端到端可运行以及小预算下覆盖稳定。
+- **差异类型**：论文 RQ3 将有效差异归因于程序 bug、API 变更和平台/数值误差，并特别指出 Inf/NaN 等特殊值处理和参数误用容易触发差异；同时其复核的 37 条差异中有 10 条为误报。FFT 扩展中的 1 条跨版本 NaN 模式差异、1 条比较器复无穷大误报，以及系统化 `out=` 探测发现的 #30909（参数被忽略）、空 `axes` 问题族和 #33824（错误形状 `out` 被广播接受），与论文观察到的类型相吻合，同时补充了参数契约/广播边界这一角度。
+- **方法互补**：论文的搜索式测试擅长生成多 API 调用序列，但随机生成难以稳定命中精确的 `out=` 形状、dtype、别名或长度为 1 的未变换轴组合；本项目用 178 个固定用例的契约探测补足了这部分覆盖，并据此发现/核实了上游问题。该探测是手工设计的补充手段，不替代论文的自动测试生成。
 
 ### 8.2 局限与威胁
 
-[待补充，可围绕以下已识别点展开：]
-
-- 只覆盖 NumPy CPU 框架对与 FFT 子集，不能直接外推到其他框架。
-- 三次 b600 无随机种子，轮次和测试数存在波动，API 覆盖方差较大。
-- 预算较小（100/600 秒），候选差异数量少。
-- 契约探测是手工设计的固定用例，不是自动生成全覆盖。
-- #33824 尚未获上游维护者确认，不能宣称“已确认新 bug”。
+- **范围局限**：只覆盖 NumPy 2.2.2 vs 1.26.4 单一 CPU 框架对和 16 个 FFT API，没有复现论文的 CuPy/GPU、Octave 或跨架构框架对，也没有覆盖论文 216 个 NumPy API 的全量实验；因此结果不能直接外推到其他框架、其他 API 类别或论文的总体差异数量。
+- **预算与重复次数有限**：主实验仅 100 秒 1 次和 600 秒 3 次，远小于论文的 10 小时预算和 5 次运行；600 秒下完成轮次 8–11、测试数 152–203，API 覆盖波动较大，候选差异仅 0/1/1 条，无法估计稳定的差异检出率，也不足以做显著性检验。
+- **缺少固定随机种子**：程序未提供/未传入固定随机种子，三次 b600 是独立重复采样；虽然记录了样本标准差，但不能逐测试精确重放，轮次和测试数的波动也主要来自预算检查发生在轮次之间的机制。
+- **生成器与契约探测的覆盖有限**：FFT handler 限制输入数组大小不超过 128，主要使用 `int64`、`float64` 和 `complex128` 等简单 dtype，搜索式生成未必能命中所有 `n/s/axes/norm/out` 组合；178 个固定用例的 `out=` 探测是手工设计的，不是穷尽所有形状、步长、别名、只读、dtype 转换或异常类型的全覆盖，可能遗漏其他契约问题。
+- **比较器与指标口径**：默认仍使用官方 `np.allclose(..., rtol=1e-7, equal_nan=True)`，其复数非有限值行为会在 NumPy 2.2.x 上产生误报；本项目新增的 `ARRAYDIFF_COMPARE_FIX=1` 修复仅在 repeat3 开启，尚未被上游采纳或验证，且“有效差异”包含待确认的环境差异，不等于已确认 bug。
+- **未复现全量 RQ1/RQ2**：未重新运行 5 个 LLM 模型的需求迁移和 5 个框架对的完整实验，也未调用 LLM API；artifact 完整性校验和官方示例只能支持“可加载、可运行、最小基线”的结论，不能支持对论文全量数字的复现结论。
+- **上游状态未定**：#33824 截至 2026-12-24 仍为 open、无维护者反馈，不能宣称“已确认新 bug”；#30909 的确认和空 `axes` 问题族的判断基于截至该日期的上游版本与 issue 状态，未来版本变化可能使状态过期。
 
 ### 8.3 改进方向
 
-[待补充：固定随机种子、增加重复次数、扩展其他 API 类别、为 #33824 准备修复补丁/PR 等。]
+- **固定随机种子并增加重复次数**：在不改变官方基线的前提下，可增加一个只读 hook 记录随机来源/测试生成种子，或为对比实验增加 5–10 次独立重复和预算梯度（如 300/600/1800 秒），报告样本方差和置信区间；同时保留每次运行的完整测试目录以支持回放和去重分析。
+- **扩展到更多 API 类别与框架对**：在 CPU 环境先扩展到 `linalg`、多项式、随机数等论文未系统覆盖或具有复杂输入需求的类别；如硬件和预算允许，再评估 CuPy/GPU 或 Octave 框架对，但需先确认显卡、CUDA 镜像和额外实验成本。
+- **加强 FFT 生成器与契约探测**：在 handler 中增加更多合法 dtype、广播形状、非有限值和参数组合；将固定探测扩展为参数化矩阵（`n/s/axes/norm/out`、别名、非连续 stride、只读、dtype cast、空 `axes`、轴长度 1 等），并把探测结果与搜索式测试结果按 API 和差异类型关联。
+- **改进比较器并推动上游修复**：为本项目已验证的复数非有限值误报补充最小回归测试和更完整的比较器验证，评估其在不同 NumPy 版本上的行为；若上游接受，可提出仅针对非有限值比较语义的测试或文档建议。
+- **跟进 #33824 并准备修复 PR**：监控 issue 的标签、评论和维护者反馈；若获得确认，补充最小复现矩阵和回归测试，针对 `_raw_fft` 的 `out` 形状校验（包括长度 1 未变换轴和广播路径）准备候选补丁与 PR；若维护者认为属于设计行为，则将 triage 分类更新为设计差异并在报告中注明。
+- **完善长期可复现性**：将更多运行参数、环境版本和比较器开关写入统一实验清单，在干净环境按 10.2 节命令重跑核心流程，并把结果目录（不入 git）与仓库中的总结按日期版本化对应。
 
 ## 9. 结论
 
-[待补充：重申 L3 交付是否达成、关键数字、triage 结论和上游提交情况，避免夸大。]
+本项目完成了 L3 的既定目标：在官方 artifact 上核验了文件完整性（2,771,009 个文件与清单匹配，54 个代码文件中 53 个与镜像一致）、Docker 镜像加载、三次官方示例（21/42/152 个测试，候选差异均为 0）和典型差异 NumPy-27902；随后为论文未覆盖的 FFT API 类别新增 16 个 handler 和可选的比较器非有限值修复，在 NumPy 2.2.2 vs 1.26.4 框架对上完成 b100 与三次 b600 主实验，并用 178 个固定用例在三版 NumPy 上系统探测 `out=` 契约。
+
+主要定量结果是：b100 生成 33 个测试、覆盖 12/16 个 API、候选差异 0；三次 b600 分别生成 152/169/203 个测试，均覆盖 16/16 个 API，候选差异为 0/1/1（有效差异 0/0/1*，其中 1* 为 `np.inf` 输入下待确认的跨版本 NaN 模式差异；无效差异 0/1/0，为比较器对复无穷大的误报）。配合 `ARRAYDIFF_COMPARE_FIX=1` 的 repeat3 表明修复比较器后仍能保留真实输出差异。系统化探测确认 #30909（`ifft2`/`irfft2`/`hfft` 忽略 `out`）已在 NumPy 2.5.0 中修复，空 `axes` 行为属于已知上游问题族，2.6.0rc1 已修复多轴 `s` 的次要数值问题，并提交了候选契约缺陷 #33824。
+
+Triage 共形成 7 条记录：1 条已确认（上游 #30909，已修复，未重复提交）、1 条已提交待确认（#33824，截至 2026-12-24 open、无维护者反馈）、1 条非缺陷（比较器误报）、4 条待确认（2 条设计差异、1 条环境差异、1 条已知空 `axes` 上游问题）。本报告没有复现论文 47/39/23 的全量数字，也没有宣称发现或确认新 bug；#33824 的最终分类仍待上游维护者判断。总体而言，FFT 扩展验证了 ArrayDiff 流程适配新 API 类别的可行性，并提供了可复现的定量基线、triage 记录和上游 issue 交付物。
 
 ## 10. 交付物与复现指南
 
@@ -484,18 +525,62 @@ ARRAYDIFF_PROBE_NUMPY_PATH="C:/Users/Len/AppData/Local/Temp/arraydiff-numpy260rc
 
 ## 附录
 
-- 附录 A：完整 triage 记录清单与链接（[待补充]）
-- 附录 B：运行 ID、日志与原始 `reports/` 路径（[待补充]）
-- 附录 C：术语表（候选差异、有效差异、无效差异、triage 状态等）
+### 附录 A：完整 triage 记录清单
+
+记录目录与状态规则见 [triage/README.md](../triage/README.md)，记录模板见 [triage/template.md](../triage/template.md)。共 7 条记录：
+
+| 记录 | 状态 | 分类 | 上游状态与备注 |
+|---|---|---|---|
+| [20261224-numpy-222-ifft2-irfft2-out-ignored.md](../triage/20261224-numpy-222-ifft2-irfft2-out-ignored.md) | 已确认 | 真实 bug | 上游 [numpy/numpy#30909](https://github.com/numpy/numpy/issues/30909)，由 PR #30910 修复，首次进入 2.5.0rc1，稳定版 2.5.0 起；未重复提交 |
+| [20261224-numpy-222-1264-fft-out-parameter.md](../triage/20261224-numpy-222-1264-fft-out-parameter.md) | 待确认 | 设计差异 | NumPy 1.26.4 与 2.2.2 在 FFT `out` 参数支持上的差异；未提交 |
+| [20261224-numpy-222-1264-fft-freq-device-parameter.md](../triage/20261224-numpy-222-1264-fft-freq-device-parameter.md) | 待确认 | 设计差异 | FFT `freq`/`device` 参数差异；未提交 |
+| [20261224-numpy-222-1264-fftn-inf-allclose-false-positive.md](../triage/20261224-numpy-222-1264-fftn-inf-allclose-false-positive.md) | 非缺陷 | 无效输入或测试问题 | 官方比较器对复数 `inf + finite*j` 的误报，不是 FFT 功能缺陷；未提交 |
+| [20261224-numpy-222-1264-fft-inf-nan-pattern.md](../triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md) | 待确认 | 环境差异 | `np.inf` 输入下跨版本 NaN 模式差异；2.5.5 仍复现；未提交 |
+| [20261224-numpy-222-255-fft-empty-axes-out.md](../triage/20261224-numpy-222-255-fft-empty-axes-out.md) | 待确认 | 真实 bug（已知上游问题） | 关联 #28890、#32973、#33654；不重复提交 |
+| [20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md](../triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md) | 已提交 | 待确认（疑似真实 bug） | 已提交 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)；截至 2026-12-24 open，无 labels/comments |
+
+### 附录 B：运行 ID、日志与原始 `reports/` 路径
+
+所有运行结果位于仓库本地 `results/`，该目录已被 `.gitignore` 忽略、不进入 git。下表列出官方示例与 FFT 主实验的运行 ID 和关键路径：
+
+| 实验 | 运行 ID | 日志 | 原始 `reports/` 路径 |
+|---|---|---|---|
+| 官方示例 `-b 10 -i 5 -m 10` | `ga_YT6EIzf4` | [example_numpy_222_1264_run.log](../results/example_numpy_222_1264_run.log) | [statistics.csv](../results/example_numpy_222_1264/ga_YT6EIzf4/reports/statistics.csv) |
+| 官方示例 `-b 60 -i 10 -m 20` | `ga_98aVWuOj` | [example_numpy_222_1264_b60_run.log](../results/example_numpy_222_1264_b60_run.log) | [statistics.csv](../results/example_numpy_222_1264_b60/ga_98aVWuOj/reports/statistics.csv) |
+| 官方示例 `-b 300 -i 10 -m 20` | `ga_nb08qvb5` | [example_numpy_222_1264_b300_run.log](../results/example_numpy_222_1264_b300_run.log) | [statistics.csv](../results/example_numpy_222_1264_b300/ga_nb08qvb5/reports/statistics.csv) |
+| FFT b100 | `ga_EUlA3o5t` | [main_fft_subset_b100_run.log](../results/main_fft_subset_b100_run.log) | [statistics.csv](../results/main_fft_subset_b100/ga_EUlA3o5t/reports/statistics.csv) |
+| FFT b600 | `ga_Csvz9Isu` | [main_fft_subset_b600_run.log](../results/main_fft_subset_b600_run.log) | [statistics.csv](../results/main_fft_subset_b600/ga_Csvz9Isu/reports/statistics.csv) |
+| FFT b600 repeat2 | `ga_C2a61p9L` | [main_fft_subset_b600_repeat2_run.log](../results/main_fft_subset_b600_repeat2_run.log) | [statistics.csv](../results/main_fft_subset_b600_repeat2/ga_C2a61p9L/reports/statistics.csv)；[bugs.csv](../results/main_fft_subset_b600_repeat2/ga_C2a61p9L/reports/bugs/bugs.csv) 及 `bugs/ch_11VNJCsU`、`bugs/ch_11VNJCsU_minimal` |
+| FFT b600 repeat3 | `ga_u7dVPgSK` | [main_fft_subset_b600_repeat3_run.log](../results/main_fft_subset_b600_repeat3_run.log) | [statistics.csv](../results/main_fft_subset_b600_repeat3/ga_u7dVPgSK/reports/statistics.csv)；[bugs.csv](../results/main_fft_subset_b600_repeat3/ga_u7dVPgSK/reports/bugs/bugs.csv) 及 `bugs/ch_kX5u4nQU`、`bugs/ch_kX5u4nQU_minimal` |
+
+说明：b100、b600 未生成 `reports/bugs/`；官方示例三次运行也均未生成 `reports/bugs/`。除上表外，前期 pilot 日志位于 `results/pilot_*_run.log`，`out=` 契约探测与参数差异探测结果见 [10.3 结果文件索引](#103-结果文件索引)；完整命令与输出摘要见 [notes/command-log.md](../notes/command-log.md)。
+
+### 附录 C：术语表
+
+| 术语 | 含义 |
+|---|---|
+| AP（array programming）框架 | 以 N 维数组为核心数据结构的数组编程框架，如 NumPy、CuPy、Octave。 |
+| ArrayDiff | 论文提出的 LLM 辅助、输入需求感知的数组编程框架差分测试工具。 |
+| IRA-ACG | Input-Requirement-Aware API Call Generator，输入需求感知的 API 调用生成器。 |
+| handler | ArrayDiff 中封装一个 API 的参数生成、调用代码和输出类型等逻辑的类；本项目为 FFT 家族新增 16 个 handler。 |
+| 候选差异（candidate difference） | 差分执行后进入 `reports/bugs/bugs.csv` 的差异，需人工 triage 后才能确定性质。 |
+| 有效差异（valid-input difference） | 输入合法且经核实两版本存在真实数组输出差异的结果；本项目将待确认的环境差异也计入“有效差异”，但不等于已确认 bug。 |
+| 无效差异（invalid-input difference） | 由无效输入、测试自身问题或比较器误报造成的候选差异，不是框架功能缺陷。 |
+| triage | 人工复核候选差异，核对版本、文档、上游 issue 和最小复现后记录分类与状态的过程。 |
+| 待确认 | 尚未对照最新版本和已有上游 issue 完成核实，不能宣称是已确认 bug 的状态。 |
+| 已确认 | 已完成最新版本/文档/上游 issue 核实的状态；可以是已有上游 issue 已确认并修复，不表示本项目新发现。 |
+| 已提交 | 已实际向上游提交 issue 或 PR 并附链接的状态；不等于已被维护者确认。 |
+| 非缺陷 | 本项目用于标记比较器误报、测试自身问题等不构成框架缺陷的记录状态（对应分类“无效输入或测试问题”）。 |
+| `out=` 契约探测 | 用固定用例检查 FFT API 对 `out` 参数形状、dtype、别名、只读、连续性等契约的行为，不依赖随机测试生成。 |
 
 ## 写作待办
 
-- [ ] 补写摘要、引言、结论。
+- [x] 补写摘要、引言、结论。
 - [x] 核对并补写第 2 节官方 artifact 基线结果。
 - [x] 补写第 4.3 节与第 10.2 节复现命令。
-- [ ] 补写第 3.1 节选型理由。
+- [x] 补写第 3.1 节选型理由。
 - [x] 补入表 3 并分析 API 覆盖方差。
 - [x] 补写各 triage 小节和两个次要案例。
-- [ ] 补写与论文对比、局限与改进方向。
-- [ ] 整理附录 A/B/C。
-- [ ] 通读检查所有链接、版本号和状态表述，确保未把“待确认”写成“已确认”。
+- [x] 补写与论文对比、局限与改进方向。
+- [x] 整理附录 A/B/C。
+- [x] 通读检查所有链接、版本号和状态表述，确保未把“待确认”写成“已确认”。
