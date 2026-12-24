@@ -1,6 +1,6 @@
 # ArrayDiff L3 复现与扩展报告
 
-> 状态：初稿（2026-12-24）
+> 状态：定稿（2026-12-24）
 >
 > 论文：*LLM-Assisted Input-Requirement-Aware Differential Testing of Array Programming Frameworks*，FSE 2026（PACMSE Vol. 3, pp. 3510–3533），DOI：<https://doi.org/10.1145/3808162>
 >
