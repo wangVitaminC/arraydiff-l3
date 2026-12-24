@@ -373,5 +373,12 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fftn \
 - API 覆盖（只统计 a-side 测试，同一测试可含多个 API）：183/203 个测试包含至少一个 `np.fft` 调用；各 API 为 `fft` 82、`fft2` 40、`fftfreq` 82、`fftn` 97、`fftshift` 46、`ifft` 82、`ifft2` 95、`ifftn` 49、`ifftshift` 111、`irfft` 85、`irfft2` 64、`irfftn` 48、`rfft` 84、`rfft2` 53、`rfftfreq` 94、`rfftn` 70。
 - 结论：开启比较器修复后的第三次 b600 重复实验仍覆盖全部 16 个 FFT API，产生 1 条候选差异；核实为含 `np.inf` 输入时跨版本 FFT 输出 NaN 模式差异，不是比较器误报，也尚不能确认为上游 bug。
 
+### 6.14 FFT 扩展实验定量汇总与 NumPy 2.5.5 复核（2026-12-24）
+
+- 新增 `notes/fft-experiment-summary.md`，汇总 b100 与三次 b600 的测试数、轮次、耗时、API 覆盖、候选/有效/无效差异及重复方差。
+- 三次 b600 核心指标：轮次 8/9/11（均值 9.33 ± 1.53）；测试数 152/169/203（174.67 ± 25.97）；耗时 605.20/644.71/641.06 秒（630.32 ± 21.83）；含 FFT 测试数 146/152/183（160.33 ± 19.86）；每次均覆盖 16/16 个 API；候选差异合计 2 条（repeat2 比较器 false positive 1 条，repeat3 跨版本非有限 FFT 输出差异 1 条待确认）。
+- 在隔离目录 `C:/Users/Len/AppData/Local/Temp/arraydiff-numpy255` 实际安装并运行 NumPy 2.5.5（Python 3.12）：最小复现输出与 2.2.x 一致；用保存的 `a157` 计算 `np.fft.fft(a157, norm="forward")` 与 2.2.2 侧保存的 `a377` 逐元素完全一致，与 1.26.4 侧仍差 4 个实部位置（NaN 6 vs 10，Inf 22 vs 22）。
+- `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md` 已补充 2.5.5 证据和提交判断：最新稳定版仍复现，但不建议直接作为 bug issue 提交，因为 `inf` 输入的 FFT 输出模式未被文档保证、数学上也未定义；当前不提交 issue。
+
 
 

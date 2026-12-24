@@ -495,3 +495,48 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-main-fft-b600-repeat3 \
 
 Triage 记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`（状态：待确认；分类：环境差异；未提交 issue）。详见 `notes/fuzzer-mechanics.md` 第 6.13 节。
 
+## 2026-12-24 FFT 实验汇总与 NumPy 2.5.5 复核
+
+汇总 b100 与三次 b600（只统计 a-side 测试并排除 `reports/` 副本）：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+/d/Python312/python.exe -I - <<'PY'
+# 读取四组 runs 的 statistics.csv、bugs.csv、result.txt、a-side test_*.py
+# 统计轮次/测试数/耗时/API 覆盖/差异，并计算 b600 三次样本方差（ddof=1）
+PY
+```
+
+结果：
+
+- b100：`round=1, time=154.79, test_count=33, invalid=0, fft_tests=27, apis=12/16, bugs=0`。
+- b600：`round=8, time=605.2, test_count=152, invalid=0, fft_tests=146, apis=16/16, bugs=0`。
+- b600 repeat2：`round=9, time=644.71, test_count=169, invalid=0, fft_tests=152, apis=16/16, bugs=1`（比较器 false positive）。
+- b600 repeat3：`round=11, time=641.06, test_count=203, invalid=0, fft_tests=183, apis=16/16, bugs=1`（跨版本非有限 FFT 输出差异，待确认）。
+- 三次 b600 样本统计：轮次 `9.33 ± 1.53`（方差 2.33）；测试数 `174.67 ± 25.97`（方差 674.33）；耗时 `630.32 ± 21.83` s（方差 476.72）；含 FFT 测试数 `160.33 ± 19.86`（方差 394.33）；覆盖 API 数均为 `16/16`。
+
+安装并实跑 NumPy 2.5.5（隔离目录，未改宿主环境）：
+
+```bash
+/d/Python312/python.exe -m pip install --no-deps --only-binary=:all: --disable-pip-version-check \
+  --target "C:/Users/Len/AppData/Local/Temp/arraydiff-numpy255" "numpy==2.5.5"
+
+/d/Python312/python.exe -I - <<'PY'
+import sys
+sys.path.insert(0, r"C:/Users/Len/AppData/Local/Temp/arraydiff-numpy255")
+sys.path.insert(0, r"D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook")
+import numpy as np
+from array_compare import non_finite_allclose
+# 1) 最小复现 np.fft.fft([0,0,0,0,0,0,np.inf,0])
+# 2) 加载 repeat3 保存数组 a157/a377，重新计算并与 2.2.2 侧和 1.26.4 侧比较
+PY
+```
+
+结果：下载 wheel 12.6 MB，安装成功；`np.__version__ == '2.5.5'`，`np.__file__` 指向隔离目录。最小复现输出 `[(inf+0j), infj, (-inf+0j), -infj, (inf+0j), infj, (-inf+0j), -infj]`，与 2.2.x 一致；对 `a157` 重新计算 `np.fft.fft(a157, norm="forward")` 与保存的 2.2.2 侧 `a377` `np.array_equal(..., equal_nan=True)=True`，与 1.26.4 侧 `non_finite_allclose(..., rtol=1e-7, atol=0, equal_nan=True)=False`，NaN 数 6 vs 10、Inf 数 22 vs 22、`real_close=False`、`imag_close=True`。
+
+更新文件：
+
+- 新增 `notes/fft-experiment-summary.md`（报告用表 1–3 与复核结论）。
+- 更新 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`：补充 NumPy 2.5.5 实跑证据；仍为“待确认/环境差异”，不建议作为 bug issue 提交，未提交 issue。
+- 更新 `notes/fuzzer-mechanics.md` 第 6.14 节。
+

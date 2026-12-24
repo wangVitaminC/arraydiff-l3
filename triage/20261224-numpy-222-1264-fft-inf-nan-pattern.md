@@ -15,7 +15,7 @@
 - Docker 镜像（名称:tag / 镜像 ID）：`arraydiff-numpy-222-1264:latest` / `sha256:3c6611a3032d7ba0b3b0e26096a6c32332d8550a1c857a3c273f2c546037c338`
 - 框架 A：NumPy 2.2.2（Python 3.10.16）
 - 框架 B：NumPy 1.26.4（Python 3.10.18）
-- Python / 其他依赖版本：两个评测环境均为 Python 3.10，无额外依赖；artifact 比较器主进程为 `/opt/conda/bin/python3`（NumPy 2.2.6）
+- Python / 其他依赖版本：两个评测环境均为 Python 3.10，无额外依赖；artifact 比较器主进程为 `/opt/conda/bin/python3`（NumPy 2.2.6）；补充复核使用本机 Python 3.12 与隔离目录中的 NumPy 2.5.5（`C:/Users/Len/AppData/Local/Temp/arraydiff-numpy255`）
 - 运行参数（预算、轮次、种子等）：`arraydiff -b 600 -i 6 -m 16 -r /target`；无随机种子参数；同时启用 `ARRAYDIFF_ENABLE_FFT=1`、`ARRAYDIFF_API_SUBSET=Fft`、`ARRAYDIFF_COMPARE_FIX=1`；该差异在 round 7 生成，`bugs.csv` 记录时间 `459.75` 秒；本次总计 `round=11, time=641.06, test_count=203, invalid_test_count=0`
 
 ## 输入
@@ -78,7 +78,10 @@ done
 ```text
 2.2.2 ['(inf+0j)', 'infj', '(-inf+0j)', '-infj', '(inf+0j)', 'infj', '(-inf+0j)', '-infj']
 1.26.4 ['(inf+0j)', '(nan+infj)', '(-inf+0j)', '(nan-infj)', '(inf+0j)', '(nan+infj)', '(-inf+0j)', '(nan-infj)']
+2.5.5 ['(inf+0j)', 'infj', '(-inf+0j)', '-infj', '(inf+0j)', 'infj', '(-inf+0j)', '-infj']
 ```
+
+补充：2.5.5 使用隔离目录安装并实跑；用同一 `a157` 计算 `np.fft.fft(a157, norm="forward")`，结果与保存的 2.2.2 侧 `a377` 在 `np.array_equal(..., equal_nan=True)` 下逐元素完全一致，与 1.26.4 侧 `a377` 仍有 4 个实部位置不同（NaN 数 6 vs 10，Inf 数 22 vs 22，`real_close=False`、`imag_close=True`）。
 
 - 完整用例复现：
 
@@ -107,8 +110,8 @@ real_close False imag_close True
 
 ## 核实与提交
 
-- 最新版本是否仍可复现：是（NumPy 2.5.1 本机实跑与 2.2.x 一致；PyPI 最新稳定版 2.5.5 未在本地安装实跑，但源码核对显示 2.0–2.5.5 使用相同 pocketfft submodule）
+- 最新版本是否仍可复现：是（已在隔离目录实跑 PyPI 最新稳定版 NumPy 2.5.5：最小复现输出与 2.2.2/2.2.6/2.5.1 一致；对保存的 `a157` 重新计算与 2.2.2 侧 `a377` 逐元素完全一致，与 1.26.4 侧 `a377` 仍存在 4 个实部位置的差异。2.5.1 与 2.2.x 此前也已实跑一致；源码核对显示 2.0–2.5.5 使用相同 pocketfft submodule）
 - 已检索的相关 issue/PR：NumPy PR `numpy/numpy#25536`（2.0 pocketfft gufunc 重构，相关背景但并非直接报告本行为）；未找到 NumPy 上游直接对应此非有限输入 NaN/Inf 模式差异的 issue。另检索到 Sagebrush issues `#3270`、`#3658` 讨论 NumPy 2.5.1 非有限 FFT 输出的实现顺序依赖（旁证，非 NumPy 上游，未作为已确认依据）。
 - 是否已提交 issue：否
 - 提交日期与编号：
-- 备注（待确认点、限制、后续动作）：当前仅能确认“含 `np.inf` 时 NumPy 2.2.2 与 1.26.4 的 `np.fft.fft` 输出 NaN 模式不同”，且 2.5.1 仍复现；尚未确认文档是否有意保证该模式的稳定性，也未确认该差异是否属于 NumPy 上游接受的 bug。因此状态保守写为“待确认”、分类暂记“环境差异”，不宣称新 bug，不提交 issue。若后续需要，可将此记录作为“非有限输入下 pocketfft 跨大版本行为变化”的兼容性问题向 NumPy 上游询问；当前建议保留为已分析的有效数组差异记录。
+- 备注（待确认点、限制、后续动作）：当前仅能确认“含 `np.inf` 时 NumPy 2.2.x（含 2.2.2/2.2.6）、2.5.1、2.5.5 与 NumPy 1.26.4 的 `np.fft.fft` 输出 NaN 模式不同”，且最新稳定版 2.5.5 仍复现。尚未确认文档是否有意保证该模式的稳定性，也未确认该差异是否属于 NumPy 上游接受的 bug。因此状态保守写为“待确认”、分类暂记“环境差异”，不宣称新 bug，不提交 issue。已评估上游提交价值：不建议直接作为 bug issue 提交，因为输入含 `np.inf` 时 FFT 结果在数学上未定义，文档也未承诺 NaN/Inf 传播模式，维护者很可能视为实现细节；若后续确需反馈，只适合考虑低优先级的文档/兼容性询问，且需先说明 2.2.x–2.5.5 一致而 1.26.4 不同。当前建议保留为已分析的有效数组差异记录。
