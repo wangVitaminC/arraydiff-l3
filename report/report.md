@@ -144,7 +144,26 @@ print(np.dot(np.array([[np.nan, np.nan]]), np.array(0.)))
 
 ### 4.3 可复现性
 
-[待补充：完整命令行、镜像挂载、日志路径、重复次数说明；参考 `notes/command-log.md`。]
+- 运行环境：Git Bash（Windows 11）+ Docker Desktop；所有命令在仓库根目录 `D:/paper reproduction/arraydiff-l3` 下执行，镜像为 `arraydiff-numpy-222-1264:latest`。
+- Git Bash 路径处理：所有 Docker 命令前加 `MSYS_NO_PATHCONV=1`，并将 `--mount` 的 `src` 写为绝对路径，避免 `-r /target` 被 MSYS 自动转换。
+- Hook 挂载方式：只读挂载 `scripts/arraydiff_subset_hook` 到容器 `/hook`，通过环境变量启用：
+  - `PYTHONPATH=/hook`
+  - `ARRAYDIFF_ENABLE_FFT=1`
+  - `ARRAYDIFF_API_SUBSET=Fft`
+  - repeat3 额外设置 `ARRAYDIFF_COMPARE_FIX=1`（b100、b600、repeat2 不设置，保持官方比较器行为）
+- 四次主实验使用相同参数 `-i 6 -m 16 -r /target`，仅预算、输出目录、运行名称和比较器开关不同：
+
+| 运行 | 输出目录 | 预算参数 | 比较器修复 | 日志 | 运行 ID |
+|---|---|---:|---|---|---|
+| b100 | `results/main_fft_subset_b100` | `-b 100` | 关闭 | `results/main_fft_subset_b100_run.log` | `ga_EUlA3o5t` |
+| b600 | `results/main_fft_subset_b600` | `-b 600` | 关闭 | `results/main_fft_subset_b600_run.log` | `ga_Csvz9Isu` |
+| b600 repeat2 | `results/main_fft_subset_b600_repeat2` | `-b 600` | 关闭 | `results/main_fft_subset_b600_repeat2_run.log` | `ga_C2a61p9L` |
+| b600 repeat3 | `results/main_fft_subset_b600_repeat3` | `-b 600` | 开启 | `results/main_fft_subset_b600_repeat3_run.log` | `ga_u7dVPgSK` |
+
+- 重复方式：b600 共独立运行 3 次（b600、repeat2、repeat3）；由于程序未提供/未传入随机种子参数，三次运行并非固定种子重复，而是同一配置的独立重复采样，因此按样本标准差（`ddof=1`）报告波动。
+- 结果保存：每次运行的日志写入 `results/*_run.log`，完整输出目录包含 `reports/statistics.csv`、生成的测试和 `reports/bugs/`（如有）；`results/` 已被 `.gitignore` 忽略，不进入 git。
+- 探测与复核：`scripts/fft_param_diff_probe.py` 与 `scripts/fft_out_contract_probe.py` 使用固定输入、无随机种子；NumPy 2.5.5 与 2.6.0rc1 安装在宿主临时目录并通过 `ARRAYDIFF_PROBE_NUMPY_PATH` 注入，不修改宿主 NumPy 环境。
+- 完整可执行命令见 [10.2 核心复现命令](#102-核心复现命令)；所有命令、输出摘要和文件路径记录在 `notes/command-log.md`。
 
 ## 5. 实验结果
 
@@ -177,11 +196,35 @@ print(np.dot(np.array([[np.nan, np.nan]]), np.array(0.)))
 | 无效差异 | 0, 1, 0 | — | — | 0–1 |
 
 - b600 三次合计 524 个测试，均覆盖全部 16 个 FFT API；总候选差异 2 条（有效 1 条待确认、无效 1 条）。
-- [待补充：方差原因分析，可引用 `notes/fft-experiment-summary.md` 第 3 节。]
+- 方差原因：三次 b600 的实际耗时较稳定（605.20–644.71 秒，样本标准差 21.83 秒），但完成轮次（8–11）和测试数（152–203）波动明显。日志显示每次运行第 0 轮生成 33 个测试，后续每轮生成 17 个测试，因此测试数差异主要来自预算检查发生在轮次之间：单轮耗时波动会使一次运行比另一次多完成 1–2 轮。
+- 程序未传入固定随机种子，生成的测试内容与执行耗时存在不确定性；小预算下轮次差异被放大，API 覆盖数也随轮次变化。由于候选差异仅 0/1/1 条，本实验不足以估计稳定的差异检出率，但足以说明 FFT 子集在 600 秒预算下可覆盖全部 16 个 API。
 
 ### 5.3 各 FFT API 覆盖情况
 
-[待补充：从 `notes/fft-experiment-summary.md` 表 3 复制 16 个 API 的覆盖数表，并分析覆盖波动。]
+表 3：各 FFT API 的测试覆盖数（每格为包含该 API 调用的测试数；同一测试可含多个 API）
+
+| API | b100 | b600 | b600 repeat2 | b600 repeat3 | b600 三次均值 ± 样本标准差 |
+|---|---:|---:|---:|---:|---:|
+| `fft` | 0 | 35 | 55 | 82 | 57.33 ± 23.59 |
+| `fft2` | 3 | 28 | 26 | 40 | 31.33 ± 7.57 |
+| `fftfreq` | 7 | 50 | 74 | 82 | 68.67 ± 16.65 |
+| `fftn` | 6 | 31 | 52 | 97 | 60.00 ± 33.72 |
+| `fftshift` | 6 | 19 | 67 | 46 | 44.00 ± 24.06 |
+| `ifft` | 2 | 28 | 51 | 82 | 53.67 ± 27.10 |
+| `ifft2` | 4 | 33 | 8 | 95 | 45.33 ± 44.79 |
+| `ifftn` | 0 | 64 | 50 | 49 | 54.33 ± 8.39 |
+| `ifftshift` | 0 | 55 | 17 | 111 | 61.00 ± 47.29 |
+| `irfft` | 3 | 49 | 45 | 85 | 59.67 ± 22.03 |
+| `irfft2` | 0 | 45 | 36 | 64 | 48.33 ± 14.29 |
+| `irfftn` | 2 | 69 | 17 | 48 | 44.67 ± 26.16 |
+| `rfft` | 3 | 28 | 40 | 84 | 50.67 ± 29.48 |
+| `rfft2` | 5 | 16 | 54 | 53 | 41.00 ± 21.66 |
+| `rfftfreq` | 1 | 50 | 74 | 94 | 72.67 ± 22.03 |
+| `rfftn` | 3 | 61 | 24 | 70 | 51.67 ± 24.38 |
+
+- b100 未生成 `fft`、`ifftn`、`irfft2`、`ifftshift`（覆盖 12/16）；三次 b600 均覆盖全部 16 个 API（16/16）。
+- 三次 b600 中单 API 覆盖波动较大的有 `ifft2`（8–95）、`ifftshift`（17–111）、`irfftn`（17–69）；`fftfreq`、`rfftfreq`、`fft` 等覆盖相对较高。
+- 波动原因与 5.2 节一致：每轮仅生成约 17 个测试，API 由随机/搜索式生成过程选择，不同运行完成的轮次不同，因此单个 API 的覆盖数对运行轮次和执行顺序较敏感。
 
 ### 5.4 与官方基线/论文数字对比
 
@@ -205,15 +248,30 @@ print(np.dot(np.array([[np.nan, np.nan]]), np.array(0.)))
 
 ### 6.2 repeat2 候选差异（比较器 false positive）
 
-[待补充：测试 `ch_11VNJCsU`，`np.fft.fftn(a372, axes=(2, 1), s=(5, 6))`，比较器差异原因，以及为何判为无效差异。参考 `triage/20261224-numpy-222-1264-fftn-inf-allclose-false-positive.md`。]
+- 来源：b600 repeat2，运行 `ga_C2a61p9L`，round 7 测试 `7/ch_11VNJCsU`。
+- 最小测试保留 `np.fft.fftn(a372, axes=(2, 1), s=(5, 6))`，其中 `a372` 为形状 `(3, 5, 3)` 的 `float64` 数组，含 5 个 `np.inf`。
+- 两版本输出 `a374` 形状均为 `(3, 6, 5)`、dtype 为 `complex128`，NaN 数均为 29、Inf 数均为 35。差异来自 16 个元素不满足逐元素相等：15 个有限复数差异最大绝对值约 `1.60e-14`；另 1 个元素 `(1, 5, 0)` 为 `inf + 0.8664813575272332j` 与 `inf + 0.866481357527233j`，仅虚部相差 1 ULP。
+- 根因是 artifact 比较器 `np.allclose(..., rtol=1e-7, equal_nan=True)`：对复数 `inf + finite*j`，NumPy 2.2.x（比较器主进程 NumPy 2.2.6，以及 2.2.2）因实部 `inf - inf` 产生 NaN 而判为 False，NumPy 1.26.4 对同一对数组判为 True。单元素复现：`np.allclose(np.array([np.inf+0.8664813575272332j]), np.array([np.inf+0.866481357527233j]), rtol=1e-7, equal_nan=True)` 在 2.2.2/2.2.6 为 `False`，在 1.26.4 为 `True`。
+- 结论：属于比较器对含无穷大复数的误报，不是 `np.fft.fftn` 的功能缺陷；分类为“无效输入或测试问题”，未提交上游 issue。该发现促成了可选的 `ARRAYDIFF_COMPARE_FIX=1` 比较器修复（见 7.3 节）。记录：`triage/20261224-numpy-222-1264-fftn-inf-allclose-false-positive.md`。
 
 ### 6.3 repeat3 候选差异（跨版本非有限值模式）
 
-[待补充：测试 `ch_kX5u4nQU`，`np.fft.fft(a157, norm='forward')`；2.2.2 vs 1.26.4 的 NaN/Inf 差异、NumPy 2.5.5 复核结果、不提交 issue 的判断。参考 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`。]
+- 来源：b600 repeat3，运行 `ga_u7dVPgSK`，round 7 测试 `7/ch_kX5u4nQU`，已开启 `ARRAYDIFF_COMPARE_FIX=1`。
+- 输入 `a157` 为形状 `(3, 8)` 的 `float64` 数组，含 5 个 `np.inf`；调用 `np.fft.fft(a157, norm="forward")`。两版本输出 `a377` 形状均为 `(3, 8)`、dtype 为 `complex128`，Inf 总数均为 22，虚部分量比较一致；但 NaN 总数不同：NumPy 2.2.2 为 6，NumPy 1.26.4 为 10。第 0 行索引 `1/3/5/7` 在 2.2.2 中为有限/零实部 + ±inf 虚部，在 1.26.4 中实部为 `nan`、虚部仍为 ±inf。
+- 最小复现：`np.fft.fft([0, 0, 0, 0, 0, 0, np.inf, 0])`。NumPy 2.2.2/2.2.6/2.5.1/2.5.5 输出有限/零实部 + ±inf 虚部；NumPy 1.26.4 输出 `nan` 实部 + ±inf 虚部；`norm=None/forward/backward/ortho` 均存在同类差异。
+- 最新稳定版复核：在隔离目录实际安装 NumPy 2.5.5 后，用同一 `a157` 重新计算的结果与保存的 2.2.2 侧 `a377` 在 `np.array_equal(..., equal_nan=True)` 下逐元素完全一致，与 1.26.4 侧仍存在 4 个实部位置差异（NaN 数 6 vs 10）。因此该差异不是旧版本已修复问题，最新稳定版 2.5.5 仍复现。
+- 可能来源：NumPy 2.0 的 pocketfft gufunc 重构（PR `numpy/numpy#25536`），但尚未做源码级逐调用验证，标记为待确认。
+- 提交判断：输入含 `np.inf` 时 FFT 结果在数学上未定义，NumPy 文档未承诺 NaN/Inf 传播模式，维护者可能视为实现细节。因此分类为“环境差异（待确认）”，不宣称新 bug，不提交 issue。记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`。
 
 ### 6.4 系统化 `out=` 契约探测发现
 
-[待补充：178 用例 × 3 版本结果；#30909 已修复确认；空 `axes=()` 已知上游问题；#33824 主发现；同源 `nontrivial_s_size1_axis_out` 在 2.6.0rc1 已修复。参考 `notes/fft-experiment-summary.md` 第 5.3 节与三份相关 triage。]
+- 固定 probe 覆盖 14 个支持 `out=` 的 FFT API，每个版本 178 个用例，分别在 NumPy 2.2.2、2.5.5、2.6.0rc1 上运行；机械 flagged 用例数分别为 60、36、36。主要结论如下：
+
+1. **#30909 已修复确认（`ifft2`/`irfft2`/`hfft` 忽略 `out`）**：2.2.2 接受 `out=` 但实际忽略，返回新数组且不修改 `out`；2.5.5 上 14/14 个 API 的基础有效 `out` 用例均返回 `out`、共享内存且数值与不传 `out` 一致。上游 issue `#30909` 由 PR `#30910` 修复，首次进入 2.5.0rc1，首个稳定版为 2.5.0。记录：`triage/20261224-numpy-222-ifft2-irfft2-out-ignored.md`（状态：已确认）。
+2. **空 `axes=()` 已知上游问题**：2.2.2 与 2.5.5 行为一致，`fft2/ifft2/fftn/ifftn` 返回输入本身并忽略 `out`；`rfft2/rfftn` 抛 `IndexError: list index out of range`；`irfft2/irfftn` 抛 `IndexError: tuple index out of range`。相关上游记录为 `#28890`（closed，由 PR `#32973` 解决）、`#32973`（merged 到 `main`，但晚于 2.5.5 发布）和 `#33654`（open，继续处理空 axes 返回 copy/尊重 `out` 与异常类型）；本项目未重复提交。记录：`triage/20261224-numpy-222-255-fft-empty-axes-out.md`。
+3. **待上游确认的候选契约缺陷（已提交 #33824）**：当未变换轴输入长度为 1 时，错误形状的 `out` 会被 ufunc 广播接受并写入错误形状。例如 `x` 形状 `(1, 3)`、`out` 形状 `(4, 3)`、`np.fft.fft(x, axis=-1, out=out)` 返回 `out` 且 `out.shape == (4, 3)`，无 `ValueError`。2.5.5 与 2.6.0rc1 均 14/14 API 复现，2.2.2 为 11/14（另 3 个受 #30909 忽略 `out` 影响）。源码原因是 `_raw_fft` 仅检查 `len(shape) != a.ndim or shape[axis] != n_out`，其余轴交给 ufunc 广播；`main` commit `65f89ed8`（2026-12-23）仍保持该逻辑。已记录 `triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`（状态：已提交，分类：待确认/疑似真实 bug），上游 issue 为 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)。
+4. **同源次要数值错误（2.6.0rc1 已修复）**：多轴 `s` 且输入存在长度为 1 的未变换轴时，`out` 形状匹配期望但数值与不传 `out` 不同（如 `x` 形状 `(1, 3)`、`s=(4, 5), axes=(0, 1)`、`fftn`，`max_abs_diff=18.0`）。2.5.5 与 2.2.2 受影响，`irfft2/irfftn` 正确；2.6.0rc1 实跑 `max_abs_diff == 0.0`，确认 PR `#32973` 已修复该路径。
+- 其他观察：非连续步长 2 的 `out` 在 2.5.5 全部正常；只读 `out` 在 2.5.5 全部抛 `ValueError`，2.2.2 的 #30909 三个函数因忽略 `out` 而接受；别名 `out=x` 在 2.5.5 的 6 个 complex 输入函数原地正常；实数输出函数接受 complex128 `out` 属于 safe cast，窄 dtype 转换产生精度损失，未作为缺陷提交。
 
 ## 7. 案例研究
 
@@ -239,11 +297,20 @@ r = np.fft.fft(x, axis=-1, out=out)
 
 ### 7.2 跨版本 `np.inf` 输入下的 FFT 输出差异
 
-[待补充：最小复现已保存；讨论为何作为环境差异而非 bug 提交。]
+- 场景：repeat3 中 `np.fft.fft(a157, norm="forward")` 的输入 `a157` 含 5 个 `np.inf`，两版本输出在 NaN 模式上不同（2.2.2 的 NaN 数为 6，1.26.4 为 10；Inf 总数均为 22）。
+- 最小复现：`np.fft.fft([0, 0, 0, 0, 0, 0, np.inf, 0])`。NumPy 2.2.2/2.2.6/2.5.1/2.5.5 输出有限/零实部 + ±inf 虚部；NumPy 1.26.4 输出 `nan` 实部 + ±inf 虚部。该差异对 `norm=None/forward/backward/ortho` 均存在。
+- 版本核实：隔离安装的 NumPy 2.5.5 与 2.2.2 结果逐元素一致（`equal_nan=True`），与 1.26.4 仍有 4 个实部位置差异。可能来源是 NumPy 2.0 的 pocketfft gufunc 重构（PR `numpy/numpy#25536`），但未做源码级逐调用验证，标记为待确认。
+- 为何不作为 bug 提交：输入含 `np.inf` 时 FFT 结果数学上未定义，文档未承诺 NaN/Inf 传播模式，上游可能将其视为实现细节；因此本项目仅将其记录为“跨版本真实输出差异 / 环境差异（待确认）”，作为有效差异保留，不提交 issue。记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`。
 
 ### 7.3 比较器非有限值误报与修复
 
-[待补充：对比官方比较器和 `ARRAYDIFF_COMPARE_FIX=1` 的行为、对结果统计的影响。]
+- 官方比较器使用 `np.allclose(a, b, rtol=1e-7, equal_nan=True)`（`artifact/extracted/array_diff_artifact/code/chromosome/runner.py:612`）。对于复数 `inf + finite*j`，NumPy 2.2.x 会因实部 `inf - inf` 产生 NaN 而判为不接近，即使两个版本 Inf 位置一致且有限值误差远小于容差；NumPy 1.26.4 对同一对数组判为接近。这导致 repeat2 产生一条比较器误报（见 6.2 节）。
+- 项目新增可选修复：设置 `ARRAYDIFF_COMPARE_FIX=1` 时，hook 将 `chromosome.runner` 使用的 `np` 替换为 `NumpyProxy`，由 `non_finite_allclose` 分别处理 shape、NaN 掩码、Inf 掩码/符号以及实部/虚部的有限值容差比较。实现文件：`scripts/arraydiff_subset_hook/array_compare.py`、`scripts/arraydiff_subset_hook/sitecustomize.py`；验证脚本：`scripts/arraydiff_compare_probe.py`。
+- 验证结果：
+  - 比较器 probe 对 repeat2 的 `ch_11VNJCsU`：开关关闭时原 `np.allclose` 返回 `False`；开关开启时输出 `[arraydiff-hook] non-finite array comparison fix enabled`，实际 `a374` 数组比较返回 `True`，修复了误报。
+  - 短 pilot（`-b 20 -i 6 -m 4`，开启修复）生成 8 个测试，两版本结果一致，无错误、无候选差异。
+  - repeat3 主实验开启修复后仍检出了 `ch_kX5u4nQU` 的真实跨版本输出差异（见 6.3 节），说明修复只消除复无穷大误报，没有掩盖真实差异。
+- 对统计的影响：b100、b600、repeat2 保持官方比较器行为（默认关闭修复），repeat2 的 1 条候选差异判为无效；repeat3 开启修复后候选差异 1 条、有效差异 1 条（跨版本 NaN 模式差异，待确认）。默认关闭修复以保持官方基线可复现。记录：`triage/20261224-numpy-222-1264-fftn-inf-allclose-false-positive.md`。
 
 ## 8. 讨论
 
@@ -285,7 +352,123 @@ r = np.fft.fft(x, axis=-1, out=out)
 
 ### 10.2 核心复现命令
 
-[待补充：从 `notes/command-log.md` 整理 Docker 运行命令、FFT 子集配置、隔离 NumPy 2.5.5/2.6.0rc1 安装与 probe 命令。]
+以下命令在仓库根目录 `D:/paper reproduction/arraydiff-l3` 下执行；若仓库路径或宿主 Python 路径不同，请相应修改路径（本机宿主 Python 为 `/d/Python312/python.exe`）。所有 Docker 命令均加 `MSYS_NO_PATHCONV=1`。
+
+#### 10.2.1 安装并加载镜像
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3/artifact/extracted/array_diff_artifact"
+docker load --input arraydiff.tar
+cd "D:/paper reproduction/arraydiff-l3"
+```
+
+#### 10.2.2 FFT 子集主实验
+
+b100（100 秒预算，实际约 155 秒）：
+
+```bash
+mkdir -p results/main_fft_subset_b100
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-main-fft-b100 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/main_fft_subset_b100,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 100 -i 6 -m 16 -r /target > results/main_fft_subset_b100_run.log 2>&1
+```
+
+b600 第 1 次：
+
+```bash
+mkdir -p results/main_fft_subset_b600
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-main-fft-b600 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/main_fft_subset_b600,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 600 -i 6 -m 16 -r /target > results/main_fft_subset_b600_run.log 2>&1
+```
+
+b600 第 2 次（repeat2，官方比较器）：
+
+```bash
+mkdir -p results/main_fft_subset_b600_repeat2
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-main-fft-b600-repeat2 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/main_fft_subset_b600_repeat2,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 600 -i 6 -m 16 -r /target > results/main_fft_subset_b600_repeat2_run.log 2>&1
+```
+
+b600 第 3 次（repeat3，开启非有限数组比较器修复）：
+
+```bash
+mkdir -p results/main_fft_subset_b600_repeat3
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-main-fft-b600-repeat3 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft -e ARRAYDIFF_COMPARE_FIX=1 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/main_fft_subset_b600_repeat3,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 600 -i 6 -m 16 -r /target > results/main_fft_subset_b600_repeat3_run.log 2>&1
+```
+
+#### 10.2.3 比较器修复验证（可选）
+
+对 repeat2 的候选差异测试运行比较器 probe；去掉 `-e ARRAYDIFF_COMPARE_FIX=1` 即对比官方比较器行为：
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/bin/python3 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_COMPARE_FIX=1 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts,target=/scripts,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/main_fft_subset_b600_repeat2/ga_C2a61p9L/7/ch_11VNJCsU,target=/case,type=bind,readonly' \
+  arraydiff-numpy-222-1264:latest /scripts/arraydiff_compare_probe.py /case
+```
+
+#### 10.2.4 FFT 参数差异与 `out=` 契约探测
+
+`out=` / `device=` 参数探测（Docker 内 2.2.2 与 1.26.4）：
+
+```bash
+mkdir -p results/fft_param_diff
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint bash \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts,target=/scripts,type=bind,readonly' \
+  arraydiff-numpy-222-1264:latest -c '/opt/conda/envs/py_310_numpy_222/bin/python /scripts/fft_param_diff_probe.py' \
+  > results/fft_param_diff/numpy_222.json
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint bash \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts,target=/scripts,type=bind,readonly' \
+  arraydiff-numpy-222-1264:latest -c '/opt/conda/envs/py_310_numpy_1264/bin/python /scripts/fft_param_diff_probe.py' \
+  > results/fft_param_diff/numpy_1264.json
+```
+
+178 用例 `out=` 契约探测（Docker 内 NumPy 2.2.2）：
+
+```bash
+mkdir -p results/fft_out_contract
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint bash \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts,target=/scripts,type=bind,readonly' \
+  arraydiff-numpy-222-1264:latest -c \
+  '/opt/conda/envs/py_310_numpy_222/bin/python /scripts/fft_out_contract_probe.py' \
+  > results/fft_out_contract/numpy_222.json
+```
+
+隔离安装并探测 NumPy 2.5.5 与 2.6.0rc1（不修改宿主 NumPy 环境）：
+
+```bash
+/d/Python312/python.exe -m pip install --no-deps --only-binary=:all: --disable-pip-version-check \
+  --target "C:/Users/Len/AppData/Local/Temp/arraydiff-numpy255" "numpy==2.5.5"
+/d/Python312/python.exe -m pip install --no-deps --only-binary=:all: --disable-pip-version-check \
+  --target "C:/Users/Len/AppData/Local/Temp/arraydiff-numpy260rc1" "numpy==2.6.0rc1"
+
+ARRAYDIFF_PROBE_NUMPY_PATH="C:/Users/Len/AppData/Local/Temp/arraydiff-numpy255" \
+  /d/Python312/python.exe -I scripts/fft_out_contract_probe.py \
+  > results/fft_out_contract/numpy_255.json
+ARRAYDIFF_PROBE_NUMPY_PATH="C:/Users/Len/AppData/Local/Temp/arraydiff-numpy260rc1" \
+  /d/Python312/python.exe -I scripts/fft_out_contract_probe.py \
+  > results/fft_out_contract/numpy_260rc1.json
+```
+
+#### 10.2.5 结果检查
+
+- 主实验：查看各输出目录下的 `reports/statistics.csv` 与 `reports/bugs/bugs.csv`（如有）；日志位于 `results/main_fft_subset_*_run.log`。
+- 契约探测：检查 `results/fft_out_contract/numpy_222.json`、`numpy_255.json`、`numpy_260rc1.json` 中的 `case_count` 与 `flagged_cases`。
+- 完整命令、输出和路径说明见 `notes/command-log.md`；相关机制说明见 `notes/fuzzer-mechanics.md`。
 
 ### 10.3 结果文件索引
 
@@ -309,10 +492,10 @@ r = np.fft.fft(x, axis=-1, out=out)
 
 - [ ] 补写摘要、引言、结论。
 - [x] 核对并补写第 2 节官方 artifact 基线结果。
-
-- [ ] 补写第 3.1 节选型理由与第 4.3 节复现命令。
-- [ ] 补入表 3 并分析 API 覆盖方差。
-- [ ] 补写各 triage 小节和两个次要案例。
+- [x] 补写第 4.3 节与第 10.2 节复现命令。
+- [ ] 补写第 3.1 节选型理由。
+- [x] 补入表 3 并分析 API 覆盖方差。
+- [x] 补写各 triage 小节和两个次要案例。
 - [ ] 补写与论文对比、局限与改进方向。
 - [ ] 整理附录 A/B/C。
 - [ ] 通读检查所有链接、版本号和状态表述，确保未把“待确认”写成“已确认”。
