@@ -63,6 +63,21 @@ irfftn empty_axes_with_out: status=error error_type=IndexError error_message=tup
 - 差异摘要：在 2.2.2 和 2.5.5 上，`fftn/ifftn/fft2/ifft2` 在 `axes=()` 时直接返回原始输入对象（不复制、不转 complex、也不写 `out`）；`rfftn/rfft2/irfftn/irfft2` 则直接抛 `IndexError`。这与 docstring 的 `out` 写入约定不一致。
 - 是否已有文档/行为约定说明：有；`out` docstring 写明结果写入该数组。上游已有明确记录和修复尝试。
 
+## 最小复现
+
+```python
+import numpy as np
+
+x = np.ones((2, 3), dtype=np.float64)
+out = np.full((2, 3), -99.0, dtype=np.complex128)
+r = np.fft.fftn(x, axes=(), out=out)
+print(np.__version__, r is x, r is out, r.dtype, r.shape, bool(np.all(out == -99.0)))
+```
+
+- 2.2.2 / 2.5.5 实际输出：`r is x` 为 `True`、`r is out` 为 `False`、`r.dtype` 为 `float64`、`r.shape == (2, 3)`、`np.all(out == -99.0)` 为 `True`。
+- 最小化步骤：只保留一个 N-D FFT 调用，传入空 `axes=()` 和形状匹配的 `out`；无需额外参数或随机种子。
+- 复现稳定性：固定输入下结果确定；已在 NumPy 2.2.2（Docker）与 2.5.5（隔离安装）实跑复现。
+
 ## 源码位置与上游核实结果（2026-12-24）
 
 - 2.5.5 隔离安装源码 `numpy/fft/_pocketfft.py`：

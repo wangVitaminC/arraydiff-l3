@@ -417,7 +417,7 @@ r = np.fft.fft(x, axis=-1, out=out)
 - 源码原因：`_raw_fft` 对非空 `out` 仅检查 `len(shape) != a.ndim or shape[axis] != n_out`，随后交给 ufunc 广播；未变换轴输入长度为 1 时错误形状被接受。
 - 版本核实：2.2.2（11/14 API）、2.5.5（14/14）、2.6.0rc1（14/14）均复现；`main` commit `65f89ed8`（2026-12-23）源码仍未变化。
 - 上游状态：`open`，等待维护者确认；分类保持“待确认（疑似真实 bug）”。
-- 后续维护者反馈与处理结果：截至 2026-12-24，issue 仍为 `open`，没有 labels 或 comments，尚未收到维护者复现确认、补充信息请求或修复 PR。因此本项目保持“已提交、待确认”的状态，不将其表述为“已确认新 bug”；如后续获得维护者反馈或关联 PR，将同步更新本记录、`notes/issue-draft-fft-out-wrong-shape-broadcast.md` 与对应 triage 记录。
+- 后续维护者反馈与处理结果：截至 2026-12-24，issue 仍为 `open`，没有 labels 或 comments，尚未收到维护者在 issue 下的直接回复、复现确认或补充信息请求。同日出现关联 PR [numpy/numpy#33826](https://github.com/numpy/numpy/pull/33826)（“BUG: Validate full output shape in numpy.fft”，作者 `ege-arhan`），正文写明 `Fixes #33824`；AI Disclosure 说明补丁和测试由 Codex 生成、尚未经人工审核。GitHub bot 添加 label `00 - Bug` 后，numpy member `jorenham` 评论引用 “They have not yet been reviewed by a human” 并提示阅读 [NumPy AI policy](https://numpy.org/devdocs/dev/ai_policy.html)，同日关闭该 PR（state=CLOSED，未合并）。该 PR 未关闭 issue，因此本项目保持“已提交、待确认”的状态，不将其表述为“已确认新 bug”；后续仅在维护者要求补充信息时响应，不重复提交 AI 生成 PR。相关记录已同步至 `notes/issue-draft-fft-out-wrong-shape-broadcast.md` 与 triage 记录。
 
 ### 7.2 跨版本 `np.inf` 输入下的 FFT 输出差异
 
@@ -459,7 +459,7 @@ r = np.fft.fft(x, axis=-1, out=out)
 - **生成器与契约探测的覆盖有限**：FFT handler 限制输入数组大小不超过 128，主要使用 `int64`、`float64` 和 `complex128` 等简单 dtype，搜索式生成未必能命中所有 `n/s/axes/norm/out` 组合；178 个固定用例的 `out=` 探测是手工设计的，不是穷尽所有形状、步长、别名、只读、dtype 转换或异常类型的全覆盖，可能遗漏其他契约问题。
 - **比较器与指标口径**：默认仍使用官方 `np.allclose(..., rtol=1e-7, equal_nan=True)`，其复数非有限值行为会在 NumPy 2.2.x 上产生误报；本项目新增的 `ARRAYDIFF_COMPARE_FIX=1` 修复在 b600 repeat3 与整个 L3+ 批次（r2–r5、b1800、LinAlg b600）开启，原始 b100/b600/repeat2 保持官方基线，该修复尚未被上游采纳或验证；“有效差异”包含待确认的环境差异，不等于已确认 bug。
 - **未复现全量 RQ1/RQ2**：未重新运行 5 个 LLM 模型的需求迁移和 5 个框架对的完整实验，也未调用 LLM API；artifact 完整性校验和官方示例只能支持“可加载、可运行、最小基线”的结论，不能支持对论文全量数字的复现结论。
-- **上游状态未定**：#33824 截至 2026-12-24 仍为 open、无维护者反馈，不能宣称“已确认新 bug”；#30909 的确认和空 `axes` 问题族的判断基于截至该日期的上游版本与 issue 状态，未来版本变化可能使状态过期。
+- **上游状态未定**：#33824 截至 2026-12-24 仍为 open、无维护者直接反馈，不能宣称“已确认新 bug”；关联 PR #33826 由第三方用 Codex 生成并被 numpy member 依据 AI policy 关闭（未合并）。#30909 的确认和空 `axes` 问题族的判断基于截至该日期的上游版本与 issue 状态，未来版本变化可能使状态过期。
 
 ### 8.3 改进方向
 
@@ -467,7 +467,7 @@ r = np.fft.fft(x, axis=-1, out=out)
 - **扩展到更多 API 类别与框架对**：在 CPU 环境先扩展到 `linalg`、多项式、随机数等论文未系统覆盖或具有复杂输入需求的类别；如硬件和预算允许，再评估 CuPy/GPU 或 Octave 框架对，但需先确认显卡、CUDA 镜像和额外实验成本。
 - **加强 FFT 生成器与契约探测**：在 handler 中增加更多合法 dtype、广播形状、非有限值和参数组合；将固定探测扩展为参数化矩阵（`n/s/axes/norm/out`、别名、非连续 stride、只读、dtype cast、空 `axes`、轴长度 1 等），并把探测结果与搜索式测试结果按 API 和差异类型关联。
 - **改进比较器并推动上游修复**：为本项目已验证的复数非有限值误报补充最小回归测试和更完整的比较器验证，评估其在不同 NumPy 版本上的行为；若上游接受，可提出仅针对非有限值比较语义的测试或文档建议。
-- **跟进 #33824 并准备修复 PR**：监控 issue 的标签、评论和维护者反馈；若获得确认，补充最小复现矩阵和回归测试，针对 `_raw_fft` 的 `out` 形状校验（包括长度 1 未变换轴和广播路径）准备候选补丁与 PR；若维护者认为属于设计行为，则将 triage 分类更新为设计差异并在报告中注明。
+- **跟进 #33824 并准备修复 PR**：监控 issue 的标签、评论和维护者反馈；若获得确认，补充最小复现矩阵和回归测试，针对 `_raw_fft` 的 `out` 形状校验（包括长度 1 未变换轴和广播路径）准备候选补丁与 PR；后续 PR 需由人工撰写并遵守 NumPy AI policy，避免重演第三方 AI PR #33826 被关闭的情况；若维护者认为属于设计行为，则将 triage 分类更新为设计差异并在报告中注明。
 - **完善长期可复现性**：将更多运行参数、环境版本和比较器开关写入统一实验清单，在干净环境按 10.2 节命令重跑核心流程，并把结果目录（不入 git）与仓库中的总结按日期版本化对应。
 
 ## 9. 结论
@@ -694,7 +694,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-l3plus-linalg-b600 \
 | [20261224-numpy-222-1264-fftn-inf-allclose-false-positive.md](../triage/20261224-numpy-222-1264-fftn-inf-allclose-false-positive.md) | 非缺陷 | 无效输入或测试问题 | 官方比较器对复数 `inf + finite*j` 的误报，不是 FFT 功能缺陷；未提交 |
 | [20261224-numpy-222-1264-fft-inf-nan-pattern.md](../triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md) | 待确认 | 环境差异 | `np.inf` 输入下跨版本 NaN/Inf 模式差异；含 L3+ 7 条与干净环境 2 条，共 10 条同类候选；2.5.5 与 2.2.2 一致；未提交 |
 | [20261224-numpy-222-255-fft-empty-axes-out.md](../triage/20261224-numpy-222-255-fft-empty-axes-out.md) | 待确认 | 真实 bug（已知上游问题） | 关联 #28890、#32973、#33654；不重复提交 |
-| [20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md](../triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md) | 已提交 | 待确认（疑似真实 bug） | 已提交 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)；截至 2026-12-24 open，无 labels/comments |
+| [20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md](../triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md) | 已提交 | 待确认（疑似真实 bug） | 已提交 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)；截至 2026-12-24 open，无 labels/comments；关联 PR [#33826](https://github.com/numpy/numpy/pull/33826) 因 AI policy 被关闭未合并 |
 
 ### 附录 B：运行 ID、日志与原始 `reports/` 路径
 

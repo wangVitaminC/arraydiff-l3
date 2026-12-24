@@ -13,7 +13,7 @@
 - 完成 1 次 b100、3 次独立 b600 主实验；三次 b600 均覆盖 16/16 个 FFT API。
 - 完成 L3+ 增强实验：统一比较器 b600 ×5（含 repeat3）、b1800 FFT 和 LinAlg b600 对照；L3+ 新增 7 条候选全部复核为同类 `np.inf` 非有限值模式差异。
 - 用 178 个固定用例在 NumPy 2.2.2、2.5.5、2.6.0rc1 上探测 `out=` 契约。
-- 形成 7 条 triage 记录，并向 NumPy 上游提交 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)（当前 open，待维护者确认）。
+- 形成 7 条 triage 记录，并向 NumPy 上游提交 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)（当前 open，待维护者确认；关联 PR #33826 因 AI policy 被关闭未合并）。
 
 ## 环境与版本
 
@@ -78,7 +78,7 @@
 Triage 记录共 7 条，状态规则见 [triage/README.md](triage/README.md)：
 
 - **已确认（1 条）**：`ifft2`/`irfft2` 忽略 `out` 参数，对应上游已有 issue [#30909](https://github.com/numpy/numpy/issues/30909)，已在 NumPy 2.5.0 中修复，未重复提交。
-- **已提交（1 条）**：`numpy/numpy#33824` 报告 FFT 函数在长度为 1 的未变换轴上接受错误形状的 `out` 并静默广播；截至 2026-12-24 状态为 `open`，无 labels、无 comments，分类保持“待确认（疑似真实 bug）”。
+- **已提交（1 条）**：`numpy/numpy#33824` 报告 FFT 函数在长度为 1 的未变换轴上接受错误形状的 `out` 并静默广播；截至 2026-12-24 状态为 `open`，无 labels、无 comments；同日关联 PR [#33826](https://github.com/numpy/numpy/pull/33826)（第三方 AI 生成）因 NumPy AI policy 被关闭未合并。分类保持“待确认（疑似真实 bug）”。
 - **非缺陷（1 条）**：复数 `inf + finite*j` 场景下的比较器误报，分类为“无效输入或测试问题”。
 - **待确认（4 条）**：2 条设计差异（`out` 参数、`freq`/`device` 参数）、1 条环境差异（`np.inf` 输入下跨版本 NaN/Inf 模式，记录包含原始 repeat3、干净环境与 L3+ 共 10 条同类候选）、1 条已知空 `axes` 上游问题族（#28890、#32973、#33654）。
 
@@ -133,4 +133,5 @@ bash scripts/run_l3plus_experiments.sh > results/l3plus_batch_stdout.log 2>&1
 - 运行机制笔记：[notes/fuzzer-mechanics.md](notes/fuzzer-mechanics.md)
 - Issue 草稿与状态：[notes/issue-draft-fft-out-wrong-shape-broadcast.md](notes/issue-draft-fft-out-wrong-shape-broadcast.md)
 - 上游 issue：<https://github.com/numpy/numpy/issues/33824>
+- 关联 PR（已关闭未合并）：<https://github.com/numpy/numpy/pull/33826>
 - 官方 artifact：<https://zenodo.org/records/19312972>
