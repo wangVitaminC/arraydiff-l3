@@ -143,3 +143,48 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-linalg \
 结果：
 - Poly pilot `RUN_EXIT=0`，`ga_91D52px9/reports/statistics.csv`：`round=1, time=77.72, max_pop=8, budget=30, test_count=16, invalid_test_count=0`；16 个测试 a/b 结果全部一致（`1`），无差异；只生成创建类 API，未出现 Poly API。
 - LinAlg pilot `RUN_EXIT=0`，`ga_f7z3icR8/reports/statistics.csv`：`round=1, time=54.45, max_pop=6, budget=15, test_count=12, invalid_test_count=0`；12 个测试 a/b 结果全部一致（`1`），无差异；出现 1 个目标 API 调用 `np.linalg.matrix_rank`（`0/ch_U9tYbjHJ` a/b），其余为创建类 API，无非 LinAlg 操作 API。详见 `notes/fuzzer-mechanics.md` 第 5 节。
+
+## 2026-12-24 FFT API 扩展 pilot（`scripts/arraydiff_subset_hook/fft_handlers.py`）
+
+先探测两个 NumPy 版本中 FFT 签名与行为：
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint bash arraydiff-numpy-222-1264:latest -lc '
+for env in py_310_numpy_222 py_310_numpy_1264; do
+  PY=/opt/conda/envs/$env/bin/python
+  $PY -c "import numpy as np, inspect; ..."
+done'
+```
+
+结果：2.2.2 的 `fft/ifft/rfft/irfft/fft2/hfft/ihfft` 比 1.26.4 多 `out=None`，`fftfreq/rfftfreq` 多 `device=None`；`fft/ifft/rfft/irfft` 在 `n=None/1/2/4`、`axis=None/0/-1` 下各 shape/dtype 行为一致。
+
+实现：
+
+- 新增 `scripts/arraydiff_subset_hook/fft_handlers.py`：`FftForward`、`FftInverse`、`FftRealForward`、`FftRealInverse`，基于 `ExecTransformManipulation`，输入 Float64/Int64、`len(shapes)>=1`、`0 < size <= 128`，随机参数 `axis/norm/n`；`fft/ifft/rfft` 返回 `DType.Complex`，`irfft` 返回 `DType.Float64`。
+- 修改 `scripts/arraydiff_subset_hook/sitecustomize.py`：`ARRAYDIFF_ENABLE_FFT=1` 时追加 4 个 FFT handler；保留 `ARRAYDIFF_API_SUBSET` 过滤并纳入 `co_freevars`；hook 日志改写到 stderr。
+
+冒烟与兼容性检查：
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --entrypoint bash arraydiff-numpy-222-1264:latest -c 'cd /run; python3 - <<"PY" ... PY'
+```
+
+结果：`Fft` subset 下 17 个 handler（13 创建 + 4 FFT）；生成示例 `np.fft.rfft(a, axis=1, norm='forward')`、`np.fft.irfft(b, norm='forward')`，返回 dtype 分别为 `Complex`/`Float64`；无 subset + FFT 共 212 个 handler；`Poly` subset + FFT 仍为 19 个且不含 FFT。
+
+Pilot：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+mkdir -p results/pilot_fft_subset
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fft \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/pilot_fft_subset,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 10 -i 5 -m 4 -r /target > results/pilot_fft_subset_run.log 2>&1
+```
+
+结果：`RUN_EXIT=0`，`results/pilot_fft_subset/ga_tg3vgtsj/reports/statistics.csv`：`round=1, time=62.3, max_pop=4, budget=10, test_count=8, invalid_test_count=0`；8 个测试 a/b `result.txt` 全部为 `1` 且一致，无错误文件、无 `reports/bugs/`；3/8 个测试包含 FFT 调用（`np.fft.irfft` 2 个、`np.fft.rfft` 1 个），未出现 `fft/ifft`；`result_arrays.npz` 中 `rfft` 输出 `complex128`、`irfft` 输出 `float64`。详见 `notes/fuzzer-mechanics.md` 第 6 节。
+

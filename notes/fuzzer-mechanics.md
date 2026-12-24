@@ -154,3 +154,61 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-linalg \
 - 通过只读挂载 + `sitecustomize.py` 钩子，已证明可以在不修改镜像/artifact 的前提下把 fuzzer handler 池限制到指定 API 子集，并实际产出目标 API 的测试（LinAlg pilot 的 `np.linalg.matrix_rank`）。
 - 对语义前置条件苛刻的 API 子集（如 Poly），小预算 pilot 可能采不到目标调用；后续需增加预算/初始长度，或检查/放宽语义条件，或专门构造能触发该 API 的输入。
 - 后续真正的 L3 新 API 类别扩展需要为 `manipulation_array.py` 中缺失的 API 增加 handler，并注意 `get_code`/返回类型/语义过滤等；本 pilot 尚未修改 artifact 代码。
+
+## 6. FFT API 扩展 pilot（2026-12-24）
+
+### 6.1 背景与实现
+
+- 现有 208 个 handler 中 FFT 类 handler 为 0。镜像 `/run/chromosome/manipulation_array.py:3312` 虽然存在一个 `FFT` 类，但 `chromosome/base.py:709` 中的注册已被注释掉，而且该类会生成 `np.fft(...)`（错误路径）并把返回类型写成 `Float64`（实际为 `complex128`），不能直接注册。
+- 在项目自有 overlay `scripts/arraydiff_subset_hook/` 中新增：
+  - `fft_handlers.py`：实现 `FftForward`（`np.fft.fft`）、`FftInverse`（`np.fft.ifft`）、`FftRealForward`（`np.fft.rfft`）、`FftRealInverse`（`np.fft.irfft`），继承 `ExecTransformManipulation`；输入限定为 Float64/Int64、`len(shapes) >= 1`、`0 < size <= 128`；随机选择可选参数 `axis`、`norm`、`n`；前三个返回 `Complex`，`irfft` 返回 `Float64`。
+  - `sitecustomize.py`：`ARRAYDIFF_ENABLE_FFT=1` 时将 4 个 FFT lambda 追加到 `base.AddHandlers`；保留原有 `ARRAYDIFF_API_SUBSET` 过滤（按 handler `co_names | co_freevars` 匹配）；日志改为输出到 stderr（避免 bash/conda 启动脚本 eval stdout 时被日志行干扰）。
+- 未修改镜像或 artifact 代码。
+
+### 6.2 冒烟验证
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+MSYS_NO_PATHCONV=1 docker run --rm \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --entrypoint bash arraydiff-numpy-222-1264:latest -c '
+cd /run
+python3 - <<"PY"
+# 统计 handler 数量并检查 FFT handler 生成代码与返回 dtype
+PY
+'
+```
+
+结果：
+
+- `ARRAYDIFF_ENABLE_FFT=1 ARRAYDIFF_API_SUBSET=Fft`：过滤后 17 个 handler（13 个创建 + 4 个 FFT：`FftForward`、`FftInverse`、`FftRealForward`、`FftRealInverse`）。
+- 生成代码示例：`np.fft.rfft(a, axis=1, norm='forward')`、`np.fft.irfft(b, norm='forward')` 等；返回 dtype 分别为 `DType.Complex` / `DType.Float64`，输出 shape 由 `ExecTransformManipulation.get_out_shapes` 实测得到。
+- 兼容性：`ARRAYDIFF_ENABLE_FFT=1` 无 subset 时 212 个 handler（208 + 4）；`ARRAYDIFF_API_SUBSET=Poly` 且启用 FFT 时仍为 19 个且不含 FFT。
+- NumPy 2.2.2 与 1.26.4 对 `fft/ifft/rfft/irfft` 在 `n=None/1/2/4`、`axis=None/0/-1` 下的输出 shape 和 dtype 探测结果一致（见 command-log）。
+
+### 6.3 FFT subset pilot
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+mkdir -p results/pilot_fft_subset
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fft \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/pilot_fft_subset,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 10 -i 5 -m 4 -r /target > results/pilot_fft_subset_run.log 2>&1
+```
+
+结果：`RUN_EXIT=0`，`results/pilot_fft_subset/ga_tg3vgtsj/reports/statistics.csv`：`round=1, time=62.3, max_pop=4, budget=10, test_count=8, invalid_test_count=0`。
+
+- 8 个测试（`0/ch_*`）的 a/b `result.txt` 全部为 `1` 且一致，无 `error.txt`/`traceback.txt`，无 `reports/bugs/`。
+- 3/8 个测试包含 FFT 调用：`np.fft.irfft` 2 个测试、`np.fft.rfft` 1 个测试（a/b 两侧各一份）；本次小样本未出现 `fft`/`ifft` 调用，原因待确认。
+- `result_arrays.npz` 检查：`rfft` 输出 `complex128`，例如 `ch_8CgU3258` 中 `a14` 为 `complex128 (7,)`；`irfft` 输出 `float64`，例如 `ch_37dg4GZO` 中 `a17` 为 `float64 (22,)`。
+- 除 `np.savez` 和创建类 API 外，没有生成其他操作 API。
+- pilot 实际耗时 62.3 秒（预算 10 秒，8 个测试），单测耗时偏高，原因待确认（可能与 Docker/Windows bind mount I/O 波动或首轮初始化开销有关）。
+
+### 6.4 观察与后续
+
+- 已验证“项目 overlay 新增 handler + subset hook”可以在不修改 artifact 的前提下引入新 API 类别；`ExecTransformManipulation.get_out_shapes` 能正确处理 `n/axis/norm` 及 `irfft` 的输出长度变化。
+- 本次 pilot 无差异，符合小预算预期；后续需增加测试数量以覆盖 `fft/ifft`，并考虑专门构造 `out=`/`device=` 参数差异测试（1.26.4 不支持这些参数，会产生 TypeError 差异，需单独分类）。
+

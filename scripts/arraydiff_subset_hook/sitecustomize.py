@@ -26,39 +26,72 @@ def _subset_tokens():
     return [token.strip() for token in raw.split(",") if token.strip()]
 
 
-def _install_subset_filter():
+def _handler_names(handler_factory):
+    code = getattr(handler_factory, "__code__", None)
+    if code is None:
+        return set()
+    return set(code.co_names) | set(code.co_freevars)
+
+
+def _install_hooks():
     tokens = _subset_tokens()
-    if tokens is None:
+    enable_fft = os.environ.get("ARRAYDIFF_ENABLE_FFT", "").strip() == "1"
+    if tokens is None and not enable_fft:
         return
 
     cwd = os.getcwd()
     if cwd not in sys.path and os.path.isdir(os.path.join(cwd, "chromosome")):
         sys.path.insert(0, cwd)
 
-    import chromosome.base as base
+    try:
+        import chromosome.base as base
+    except ImportError:
+        return
+
+    FftForward = FftInverse = FftRealForward = FftRealInverse = None
+    if enable_fft:
+        try:
+            import fft_handlers
+        except ImportError:
+            return
+        FftForward = fft_handlers.FftForward
+        FftInverse = fft_handlers.FftInverse
+        FftRealForward = fft_handlers.FftRealForward
+        FftRealInverse = fft_handlers.FftRealInverse
 
     original = base.AddHandlers
 
-    def filtered(dtype, shapes, avm, return_lambda=False):
-        handlers = original(dtype, shapes, avm, True)
-        matched = []
-        for handler_factory in handlers:
-            code = getattr(handler_factory, "__code__", None)
-            names = set(code.co_names) if code is not None else set()
-            is_create = bool(names & _CREATE_HANDLERS)
-            is_target = any(
-                name == token or name.startswith(token)
-                for name in names
-                for token in tokens
-            )
-            if is_create or is_target:
-                matched.append(handler_factory)
+    def hook(dtype, shapes, avm, return_lambda=False):
+        handlers = list(original(dtype, shapes, avm, True))
+        if enable_fft:
+            handlers.extend([
+                lambda: FftForward(avm),
+                lambda: FftInverse(avm),
+                lambda: FftRealForward(avm),
+                lambda: FftRealInverse(avm),
+            ])
+        if tokens is not None:
+            matched = []
+            for handler_factory in handlers:
+                names = _handler_names(handler_factory)
+                is_create = bool(names & _CREATE_HANDLERS)
+                is_target = any(
+                    name == token or name.startswith(token)
+                    for name in names
+                    for token in tokens
+                )
+                if is_create or is_target:
+                    matched.append(handler_factory)
+            handlers = matched
         if return_lambda:
-            return matched
-        return [factory() for factory in matched]
+            return handlers
+        return [factory() for factory in handlers]
 
-    base.AddHandlers = filtered
-    print(f"[arraydiff-subset-hook] API subset active: {tokens}", flush=True)
+    base.AddHandlers = hook
+    if enable_fft:
+        print("[arraydiff-hook] FFT extension enabled (4 handlers)", file=sys.stderr, flush=True)
+    if tokens is not None:
+        print(f"[arraydiff-hook] API subset active: {tokens}", file=sys.stderr, flush=True)
 
 
-_install_subset_filter()
+_install_hooks()
