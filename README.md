@@ -8,6 +8,7 @@
 
 - 校验官方 Zenodo v2 artifact：2,771,009 个文件与清单匹配，54 个代码文件中 53 个与 Docker 镜像一致。
 - 加载并运行官方预构建镜像 `arraydiff-numpy-222-1264:latest`，完成 3 组官方示例和典型差异 NumPy-27902 核验。
+- 在全新容器、全新输出目录完成干净环境复现检查：官方示例和 FFT b10 冒烟均通过，FFT 检查发现 2 条与既有记录同类的待确认 `fft2(np.inf)` 候选差异。
 - 新增 16 个 FFT handler（1D/2D/N-D 正逆变换、实数变换、shift、freq）及可选的非有限值比较器修复。
 - 完成 1 次 b100、3 次独立 b600 主实验；三次 b600 均覆盖 16/16 个 FFT API。
 - 用 178 个固定用例在 NumPy 2.2.2、2.5.5、2.6.0rc1 上探测 `out=` 契约。
@@ -88,6 +89,17 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-main-fft-b600 \
 ```
 
 运行开启比较器修复的重复实验，在命令中加入 `-e ARRAYDIFF_COMPARE_FIX=1`（完整命令见 [report/report.md](report/report.md) 第 10.2.2 节）。`out=` 契约探测、NumPy 2.5.5/2.6.0rc1 隔离安装和结果检查命令见报告 10.2.3–10.2.5 节；完整实验命令与输出摘要记录在 [notes/command-log.md](notes/command-log.md)。
+
+## 干净环境复现检查
+
+2026-12-24 在全新容器和全新输出目录中运行了官方示例与 FFT 子集 b10 冒烟（不覆盖既有主实验结果）：
+
+| 检查 | 参数 | 运行 ID | `statistics.csv` time | 测试数 | 无效测试数 | 候选差异 |
+|---|---|---|---:|---:|---:|---:|
+| 官方示例 | `-b 10 -i 5 -m 10` | `ga_5S5fa6zl` | 61.63 | 21 | 0 | 0 |
+| FFT 子集冒烟 | `-b 10 -i 5 -m 10` | `ga_5AdkG5CK` | 52.42 | 21 | 0 | 2 |
+
+两次运行退出码均为 0，21 个测试的两版本 `result.txt` 共 42 个全部为 `1`，无 error/traceback；FFT 运行生成 11 个 FFT API（b10 不代表 16 个全覆盖）。2 条候选差异均为 `np.fft.fft2(a47, norm='forward')`（`a47` 含 `np.inf`），与 [triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md](triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md) 中记录属于同类跨版本非有限值模式差异，仍为“待确认 / 环境差异”，不视为新 bug。完整命令与输出见报告 4.4、10.2.6 节和 [notes/command-log.md](notes/command-log.md)。
 
 ## 相关文档
 

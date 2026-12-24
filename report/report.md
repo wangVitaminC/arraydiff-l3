@@ -174,6 +174,20 @@ print(np.dot(np.array([[np.nan, np.nan]]), np.array(0.)))
 - 探测与复核：`scripts/fft_param_diff_probe.py` 与 `scripts/fft_out_contract_probe.py` 使用固定输入、无随机种子；NumPy 2.5.5 与 2.6.0rc1 安装在宿主临时目录并通过 `ARRAYDIFF_PROBE_NUMPY_PATH` 注入，不修改宿主 NumPy 环境。
 - 完整可执行命令见 [10.2 核心复现命令](#102-核心复现命令)；所有命令、输出摘要和文件路径记录在 `notes/command-log.md`。
 
+### 4.4 干净环境复现检查
+
+为确认复现流程不依赖既有输出目录，2026-12-24 在全新 Docker 容器、全新输出目录中运行了两项小预算检查。该检查不覆盖既有主实验结果，也不计入表 1 和 b600 重复统计。
+
+| 检查 | 参数 | 运行 ID | `statistics.csv` time | 测试数 | 无效测试数 | 候选差异 |
+|---|---|---|---:|---:|---:|---:|
+| 官方示例 | `-b 10 -i 5 -m 10` | `ga_5S5fa6zl` | 61.63 | 21 | 0 | 0 |
+| FFT 子集冒烟 | `-b 10 -i 5 -m 10` | `ga_5AdkG5CK` | 52.42 | 21 | 0 | 2 |
+
+- 两次运行退出码均为 0，日志分别保存为 `results/clean_env_check_20261224/example_b10_run.log` 与 `results/clean_env_check_20261224/fft_b10_run.log`；21 个测试的两版本 `result.txt` 共 42 个全部为 `1`，无 error/traceback。官方示例未生成 `reports/bugs/`；FFT 冒烟日志含 `[arraydiff-hook] FFT extension enabled (16 handlers)`。
+- FFT 冒烟生成的 API 为 `fft2, fftfreq, fftn, fftshift, ifftn, ifftshift, irfft2, irfftn, rfft, rfft2, rfftn`（11 个；b10 冒烟不代表 16 个 API 全覆盖）。
+- FFT 冒烟的 2 条候选差异来自 `ch_33qOnnOD` 与 `ch_X9qn2tYF`，测试均为 `np.fft.fft2(a47, norm='forward')`，输入 `a47` 为形状 `(8, 5)`、含 `np.inf` 的 `float64` 数组。两版本输出 `a49` 形状均为 `(8, 5)`、dtype 均为 `complex128`；NumPy 2.2.2 侧 NaN 37 个 / Inf 11 个，NumPy 1.26.4 侧 NaN 39 个 / Inf 11 个；位置 `[3,0]` 为 `inf-infj` vs `nan-infj`，位置 `[5,0]` 为 `inf+infj` vs `nan+infj`，`np.allclose(..., rtol=1e-7, equal_nan=True)` 返回 `False`。该差异与 6.3 节属于同一类跨版本非有限值输出模式差异，不是比较器 `inf+finite*j` 误报；状态仍为“待确认”，分类为环境差异，不视为新 bug，也不提交上游 issue。记录已补充至 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`。
+- 检查命令见 [10.2.6 干净环境复现检查](#1026-干净环境复现检查)，完整命令与输出摘要见 `notes/command-log.md`。
+
 ## 5. 实验结果
 
 ### 5.1 主结果
@@ -287,6 +301,7 @@ print(np.dot(np.array([[np.nan, np.nan]]), np.array(0.)))
 - 最新稳定版复核：在隔离目录实际安装 NumPy 2.5.5 后，用同一 `a157` 重新计算的结果与保存的 2.2.2 侧 `a377` 在 `np.array_equal(..., equal_nan=True)` 下逐元素完全一致，与 1.26.4 侧仍存在 4 个实部位置差异（NaN 数 6 vs 10）。因此该差异不是旧版本已修复问题，最新稳定版 2.5.5 仍复现。
 - 可能来源：NumPy 2.0 的 pocketfft gufunc 重构（PR `numpy/numpy#25536`），但尚未做源码级逐调用验证，标记为待确认。
 - 提交判断：输入含 `np.inf` 时 FFT 结果在数学上未定义，NumPy 文档未承诺 NaN/Inf 传播模式，维护者可能视为实现细节。因此分类为“环境差异（待确认）”，不宣称新 bug，不提交 issue。记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`。
+- 干净环境补充：4.4 节 FFT b10 冒烟中，`np.fft.fft2(a47, norm='forward')`（`a47` 含 `np.inf`、形状 `(8, 5)`）也出现同类跨版本非有限值模式差异：2.2.2 侧 NaN 37 个 / Inf 11 个，1.26.4 侧 NaN 39 个 / Inf 11 个，位置 `[3,0]` 与 `[5,0]` 为 `inf±infj` vs `nan±infj`。已补充至同一 triage 记录，状态仍为待确认/环境差异。
 
 ### 6.4 系统化 `out=` 契约探测发现
 
@@ -326,6 +341,7 @@ r = np.fft.fft(x, axis=-1, out=out)
 - 最小复现：`np.fft.fft([0, 0, 0, 0, 0, 0, np.inf, 0])`。NumPy 2.2.2/2.2.6/2.5.1/2.5.5 输出有限/零实部 + ±inf 虚部；NumPy 1.26.4 输出 `nan` 实部 + ±inf 虚部。该差异对 `norm=None/forward/backward/ortho` 均存在。
 - 版本核实：隔离安装的 NumPy 2.5.5 与 2.2.2 结果逐元素一致（`equal_nan=True`），与 1.26.4 仍有 4 个实部位置差异。可能来源是 NumPy 2.0 的 pocketfft gufunc 重构（PR `numpy/numpy#25536`），但未做源码级逐调用验证，标记为待确认。
 - 为何不作为 bug 提交：输入含 `np.inf` 时 FFT 结果数学上未定义，文档未承诺 NaN/Inf 传播模式，上游可能将其视为实现细节；因此本项目仅将其记录为“跨版本真实输出差异 / 环境差异（待确认）”，作为有效差异保留，不提交 issue。记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`。
+- 干净环境补充：4.4 节 FFT b10 冒烟中 `np.fft.fft2` 对含 `np.inf` 输入也出现同类跨版本非有限值模式差异（2 条候选），已记录到同一 triage 记录，仍为待确认/环境差异。
 
 ### 7.3 比较器非有限值误报与修复
 
@@ -509,7 +525,30 @@ ARRAYDIFF_PROBE_NUMPY_PATH="C:/Users/Len/AppData/Local/Temp/arraydiff-numpy260rc
 
 - 主实验：查看各输出目录下的 `reports/statistics.csv` 与 `reports/bugs/bugs.csv`（如有）；日志位于 `results/main_fft_subset_*_run.log`。
 - 契约探测：检查 `results/fft_out_contract/numpy_222.json`、`numpy_255.json`、`numpy_260rc1.json` 中的 `case_count` 与 `flagged_cases`。
+- 干净环境检查：查看 `results/clean_env_check_20261224/example_b10/ga_5S5fa6zl/reports/statistics.csv`、`results/clean_env_check_20261224/fft_b10/ga_5AdkG5CK/reports/statistics.csv` 及 `.../fft_b10/ga_5AdkG5CK/reports/bugs/bugs.csv`。
 - 完整命令、输出和路径说明见 `notes/command-log.md`；相关机制说明见 `notes/fuzzer-mechanics.md`。
+
+#### 10.2.6 干净环境复现检查
+
+在全新容器和全新输出目录中运行官方示例和 FFT 子集冒烟（不覆盖主实验结果）：
+
+```bash
+mkdir -p results/clean_env_check_20261224/example_b10
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-clean-example-b10 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/clean_env_check_20261224/example_b10',target=/target,type=bind \
+  arraydiff-numpy-222-1264 -b 10 -i 5 -m 10 -r /target \
+  > results/clean_env_check_20261224/example_b10_run.log 2>&1
+
+mkdir -p results/clean_env_check_20261224/fft_b10
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-clean-fft-b10 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook',target=/hook,type=bind,readonly \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/clean_env_check_20261224/fft_b10',target=/target,type=bind \
+  arraydiff-numpy-222-1264 -b 10 -i 5 -m 10 -r /target \
+  > results/clean_env_check_20261224/fft_b10_run.log 2>&1
+```
+
+本次运行结果：两次退出码均为 0；`statistics.csv` 中 `test_count=21`、`invalid_test_count=0`；FFT 运行日志含 `[arraydiff-hook] FFT extension enabled (16 handlers)`，生成 11 个 FFT API；`reports/bugs/` 含 2 条与 `np.inf` 输入相关的待确认非有限值模式候选（见 4.4 节）。
 
 ### 10.3 结果文件索引
 
@@ -522,6 +561,8 @@ ARRAYDIFF_PROBE_NUMPY_PATH="C:/Users/Len/AppData/Local/Temp/arraydiff-numpy260rc
 | `results/main_fft_subset_b600_run.log` | b600 第 1 次日志 |
 | `results/main_fft_subset_b600_repeat2_run.log` | b600 第 2 次日志 |
 | `results/main_fft_subset_b600_repeat3_run.log` | b600 第 3 次日志 |
+| `results/clean_env_check_20261224/example_b10_run.log` | 干净环境官方示例日志（4.4 节） |
+| `results/clean_env_check_20261224/fft_b10_run.log` | 干净环境 FFT 子集冒烟日志（4.4 节） |
 
 ## 附录
 
@@ -541,7 +582,7 @@ ARRAYDIFF_PROBE_NUMPY_PATH="C:/Users/Len/AppData/Local/Temp/arraydiff-numpy260rc
 
 ### 附录 B：运行 ID、日志与原始 `reports/` 路径
 
-所有运行结果位于仓库本地 `results/`，该目录已被 `.gitignore` 忽略、不进入 git。下表列出官方示例与 FFT 主实验的运行 ID 和关键路径：
+所有运行结果位于仓库本地 `results/`，该目录已被 `.gitignore` 忽略、不进入 git。下表列出官方示例、FFT 主实验与干净环境复现检查的运行 ID 和关键路径：
 
 | 实验 | 运行 ID | 日志 | 原始 `reports/` 路径 |
 |---|---|---|---|
@@ -552,8 +593,10 @@ ARRAYDIFF_PROBE_NUMPY_PATH="C:/Users/Len/AppData/Local/Temp/arraydiff-numpy260rc
 | FFT b600 | `ga_Csvz9Isu` | [main_fft_subset_b600_run.log](../results/main_fft_subset_b600_run.log) | [statistics.csv](../results/main_fft_subset_b600/ga_Csvz9Isu/reports/statistics.csv) |
 | FFT b600 repeat2 | `ga_C2a61p9L` | [main_fft_subset_b600_repeat2_run.log](../results/main_fft_subset_b600_repeat2_run.log) | [statistics.csv](../results/main_fft_subset_b600_repeat2/ga_C2a61p9L/reports/statistics.csv)；[bugs.csv](../results/main_fft_subset_b600_repeat2/ga_C2a61p9L/reports/bugs/bugs.csv) 及 `bugs/ch_11VNJCsU`、`bugs/ch_11VNJCsU_minimal` |
 | FFT b600 repeat3 | `ga_u7dVPgSK` | [main_fft_subset_b600_repeat3_run.log](../results/main_fft_subset_b600_repeat3_run.log) | [statistics.csv](../results/main_fft_subset_b600_repeat3/ga_u7dVPgSK/reports/statistics.csv)；[bugs.csv](../results/main_fft_subset_b600_repeat3/ga_u7dVPgSK/reports/bugs/bugs.csv) 及 `bugs/ch_kX5u4nQU`、`bugs/ch_kX5u4nQU_minimal` |
+| 干净环境官方示例 | `ga_5S5fa6zl` | [example_b10_run.log](../results/clean_env_check_20261224/example_b10_run.log) | [statistics.csv](../results/clean_env_check_20261224/example_b10/ga_5S5fa6zl/reports/statistics.csv) |
+| 干净环境 FFT b10 冒烟 | `ga_5AdkG5CK` | [fft_b10_run.log](../results/clean_env_check_20261224/fft_b10_run.log) | [statistics.csv](../results/clean_env_check_20261224/fft_b10/ga_5AdkG5CK/reports/statistics.csv)；[bugs.csv](../results/clean_env_check_20261224/fft_b10/ga_5AdkG5CK/reports/bugs/bugs.csv) 及 `bugs/ch_33qOnnOD`、`bugs/ch_33qOnnOD_minimal`、`bugs/ch_X9qn2tYF`、`bugs/ch_X9qn2tYF_minimal` |
 
-说明：b100、b600 未生成 `reports/bugs/`；官方示例三次运行也均未生成 `reports/bugs/`。除上表外，前期 pilot 日志位于 `results/pilot_*_run.log`，`out=` 契约探测与参数差异探测结果见 [10.3 结果文件索引](#103-结果文件索引)；完整命令与输出摘要见 [notes/command-log.md](../notes/command-log.md)。
+说明：b100、b600 未生成 `reports/bugs/`；官方示例三次运行也均未生成 `reports/bugs/`；干净环境官方示例未生成 `reports/bugs/`，干净环境 FFT 冒烟生成 2 条候选差异（见 4.4 节）。除上表外，前期 pilot 日志位于 `results/pilot_*_run.log`，`out=` 契约探测与参数差异探测结果见 [10.3 结果文件索引](#103-结果文件索引)；完整命令与输出摘要见 [notes/command-log.md](../notes/command-log.md)。
 
 ### 附录 C：术语表
 
