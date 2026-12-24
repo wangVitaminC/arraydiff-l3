@@ -4,7 +4,7 @@
 >
 > 论文：*LLM-Assisted Input-Requirement-Aware Differential Testing of Array Programming Frameworks*，FSE 2026（PACMSE Vol. 3, pp. 3510–3533），DOI：<https://doi.org/10.1145/3808162>
 >
-> 作者 / 学号：由使用者填写；日期：2026-12-24
+> 作者：WangVitaminC；日期：2026-12-24
 
 ## 摘要
 
