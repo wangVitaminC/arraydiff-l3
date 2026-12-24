@@ -24,7 +24,19 @@
 
 ## 2. 官方 artifact 复现
 
-### 2.1 环境与版本
+### 2.1 Artifact 来源与结构检查
+
+- 来源：Zenodo v2（<https://zenodo.org/records/19312972>），本地文件 `artifact/array_diff_artifact.zip`，大小 3,645,757,574 字节（约 3.6 GB），MD5 `bf975a01133e36e0f06d929b131e3144`，与 Zenodo 元数据一致。
+- 解压位置：`artifact/extracted/array_diff_artifact/`（`artifact/` 不提交 git）。解压后共 2,771,009 个文件，与 zip 文件清单逐项比对全部匹配；最长路径 184 字符，无路径截断问题。
+- 顶层内容包括 `README.md`、`INSTALL.md`、`REQUIREMENTS.md`、`STATUS.md`、`paper.pdf`、`code/`、`rq1/`、`rq2/`、`differences/`、`differences_with_valid_input.md`、`differences_with_invalid_input.md` 和 Docker 镜像 tar `arraydiff.tar`（约 1.98 GB）。
+- 官方文档说明：
+  - `differences_with_valid_input.md` 汇总 51 条有效输入差异，`differences_with_invalid_input.md` 汇总 54 条无效输入差异。
+  - 官方原型通过 Docker 运行；官方 INSTALL 的示例命令使用 NumPy 2.2.2 vs NumPy 1.26.4，不涉及 GPU。
+  - 运行 ArrayDiff 原型本身不需要 LLM API；LLM 仅用于 RQ1 的 API 映射（相关入口 `api_matcher.py` 位于 Docker 镜像 `/run` 内，artifact 压缩包的 `code/` 中不包含，且未提供 API key 配置）。
+  - artifact 压缩包未提供 Dockerfile，只包含预构建的 `arraydiff-numpy-222-1264:latest` 镜像；CuPy、Octave、跨架构等其他框架对的运行镜像未随 artifact 提供。
+- 代码一致性检查：artifact `code/` 与镜像 `/run` 的 54 个文件中有 53 个 SHA-256 一致，仅 `__main__.py` 因 argparse 帮助文本不同而不一致；镜像 `/run` 是一个 git 仓库，HEAD 为 `50ad4ca`（2025-08-28，`fix`）。
+
+### 2.2 环境与版本
 
 | 项目 | 值 |
 |---|---|
@@ -32,16 +44,58 @@
 | 镜像 ID | `sha256:3c6611a3032d7ba0b3b0e26096a6c32332d8550a1c857a3c273f2c546037c338` |
 | 框架 A | NumPy 2.2.2（`/opt/conda/envs/py_310_numpy_222`，Python 3.10.16） |
 | 框架 B | NumPy 1.26.4（`/opt/conda/envs/py_310_numpy_1264`，Python 3.10.18） |
+| 镜像内主进程环境 | `/opt/conda/bin/python`，Python 3.12.8，NumPy 2.2.6 |
+| 镜像工作目录 | `/run` |
 | 宿主复核环境 | Python 3.12.9；隔离安装 NumPy 2.5.5、2.6.0rc1 |
 | artifact 目录 | `artifact/`（不提交 git） |
 
-### 2.2 官方示例与基线结果
+### 2.3 镜像加载与官方示例运行
 
-[待补充：按 `notes/artifact-readme-notes.md` 与 `notes/command-log.md` 整理官方示例运行命令、输出和 L2 基线对照；不要填写未核实的数字。已有示例日志位于 `results/example_numpy_222_1264*.log`。]
+加载镜像：
 
-### 2.3 复现过程中遇到的问题
+```bash
+cd "D:/paper reproduction/arraydiff-l3/artifact/extracted/array_diff_artifact"
+docker load --input arraydiff.tar
+```
 
-[待补充：环境、依赖、命令参数或 artifact 结构相关问题；参考 `notes/artifact-readme-notes.md`。]
+结果：加载成功，退出码 0，耗时约 21 秒，镜像 `arraydiff-numpy-222-1264:latest` 占用 4.09 GB（镜像 ID `3c6611a3032d`）。
+
+在 Git Bash 下首次运行官方示例失败：MSYS 将 `-r /target` 自动转换为 Windows 路径 `D:/LeStoreDownload/Git/target`，容器内报 `FileNotFoundError`。统一在命令前加 `MSYS_NO_PATHCONV=1`，并将 `--mount` 的 `src` 指定为绝对路径后运行成功。三次官方示例运行结果如下：
+
+| 运行参数 | 输出运行 ID | 实际耗时 | `statistics.csv` 轮次 / time | 测试数 | 无效测试数 | 候选差异 |
+|---|---|---:|---:|---:|---:|---:|
+| `-b 10 -i 5 -m 10` | `ga_YT6EIzf4` | 约 57 秒 | `round=1` / `time=56.94` | 21 | 0 | 0 |
+| `-b 60 -i 10 -m 20` | `ga_98aVWuOj` | 约 82 秒 | `round=1` / `time=78.35` | 42 | 0 | 0 |
+| `-b 300 -i 10 -m 20` | `ga_nb08qvb5` | 约 324 秒 | `round=6` / `time=322.26` | 152 | 1 | 0 |
+
+结果说明：
+
+- 三次运行退出码均为 0，日志分别保存为 `results/example_numpy_222_1264_run.log`、`results/example_numpy_222_1264_b60_run.log`、`results/example_numpy_222_1264_b300_run.log`。
+- `-b 10` 与 `-b 60` 仅完成第 0 轮：第 0 轮初始种群执行时间（56.94 秒、78.35 秒）已超过预算，未进入后续演化；`-b 300` 完成了第 0–5 共 6 轮。
+- 三次运行为 21、42、152 个测试生成的两版本 `result.txt` 全部一致，`reports/bugs/` 均未生成，候选差异为 0。
+- `-b 300` 中唯一无效测试为 `4/ch_rSUTy1yn`，两个版本均触发 `Singular matrix`（`np.linalg.tensorinv`），属于无效输入而非框架差异。
+- 镜像内 `running_mark.md` 记录的论文实验参数为 `-b 86400 -i 50 -m 200` 量级，远大于上述 5 分钟级运行。因此上述结果用于验证 artifact 可运行及作为小预算基线，不能据此判断 ArrayDiff 的差异检测能力或与论文数字直接对比。
+
+### 2.4 典型差异 NumPy-27902 核验
+
+- artifact 中没有以 27902 命名的独立示例脚本；NumPy-27902 是 `differences_with_valid_input.md` 第 6 条差异（`numpy.dot` 在含 `nan` 输入下随输入 shape 改变结果）。
+- 在镜像的两个 NumPy 环境分别执行 artifact 给出的复现片段：
+
+```python
+import numpy as np
+print(np.dot(np.array([[np.nan]]), np.array(0.)))
+print(np.dot(np.array([[np.nan, np.nan]]), np.array(0.)))
+```
+
+- 结果：NumPy 2.2.2 与 NumPy 1.26.4 均输出 `[[nan]]` 和 `[[0. 0.]]`，与 artifact 记录的 Output 一致。
+- 该条差异状态为 `Fixed`，两个版本行为已经相同，因此不能仅用这两个环境复现“跨版本差异”；复现修复前行为需要更早版本或上游 issue 历史（`numpy/numpy#27902`）。
+
+### 2.5 本节复现范围与未覆盖内容
+
+- 本节已完成：artifact 解压与完整性校验、镜像加载、官方示例三次运行（b10/b60/b300）、典型差异 NumPy-27902 核验、artifact 代码与镜像内代码一致性检查。
+- 本节未覆盖：论文 RQ1 的 5 个模型 API 映射完整重跑、RQ2 全量实验与 5 个框架对复现、CuPy/GPU 与 Octave/跨架构环境搭建、`-b 86400` 量级长时间运行。
+- 复现中发现 artifact 文档的小不一致：README 称 RQ2 为 “four experimental testing pairs”，但实际列出并存在 5 项（含 `numpy_archs`）；`rq2/` 还包含 README 未提及的两个 `run_results_*` 目录。
+- 详细记录见 `notes/artifact-readme-notes.md`、`notes/command-log.md` 与 `notes/fuzzer-mechanics.md`。
 
 ## 3. FFT API 扩展设计
 
@@ -254,7 +308,8 @@ r = np.fft.fft(x, axis=-1, out=out)
 ## 写作待办
 
 - [ ] 补写摘要、引言、结论。
-- [ ] 核对并补写第 2 节官方 artifact 基线结果。
+- [x] 核对并补写第 2 节官方 artifact 基线结果。
+
 - [ ] 补写第 3.1 节选型理由与第 4.3 节复现命令。
 - [ ] 补入表 3 并分析 API 覆盖方差。
 - [ ] 补写各 triage 小节和两个次要案例。
