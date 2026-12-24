@@ -642,3 +642,50 @@ comments: 0
   - `triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`：状态改为“已提交”，记录 issue 编号、链接、创建时间；分类保持“待确认（疑似真实 bug，等待上游确认）”。
   - `notes/issue-draft-fft-out-wrong-shape-broadcast.md`：标记已提交并附链接。
   - `notes/fft-experiment-summary.md` 第 5.3 节与 `notes/fuzzer-mechanics.md` 第 6.15 节同步状态。
+
+## 2026-12-24 干净环境复现检查（官方示例 + FFT 小预算冒烟）
+
+- 目的：在全新容器、全新输出目录中确认官方示例和 FFT hook 小预算运行可完成，不覆盖既有主实验结果。
+- 开始前只读检查：
+
+```bash
+git status --short
+docker images --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}'
+ls -d results/clean_env_check* 2>/dev/null || echo "no existing clean_env_check dirs"
+```
+
+结果：工作区仅有既有的 `?? AGENTS_ArrayDiff.md`；本地镜像 `arraydiff-numpy-222-1264:latest 3c6611a3032d 4.09GB` 可用；无既有 `clean_env_check*` 目录。
+
+- 干净官方示例（新容器、新输出目录，退出码 0）：
+
+```bash
+mkdir -p results/clean_env_check_20261224/example_b10
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-clean-example-b10 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/clean_env_check_20261224/example_b10',target=/target,type=bind \
+  arraydiff-numpy-222-1264 -b 10 -i 5 -m 10 -r /target \
+  > results/clean_env_check_20261224/example_b10_run.log 2>&1
+```
+
+结果：运行目录 `results/clean_env_check_20261224/example_b10/ga_5S5fa6zl`；`reports/statistics.csv` 为 `round=1, time=61.63, max_pop=10, budget=10, test_count=21, invalid_test_count=0`；21 个测试、42 个 `result.txt` 全部为 `1`，日志无 error/traceback，无 `reports/bugs/`。
+
+- 干净 FFT 子集冒烟（新容器、新输出目录，README 中的 hook 挂载和子集环境变量，退出码 0）：
+
+```bash
+mkdir -p results/clean_env_check_20261224/fft_b10
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-clean-fft-b10 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook',target=/hook,type=bind,readonly \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/clean_env_check_20261224/fft_b10',target=/target,type=bind \
+  arraydiff-numpy-222-1264 -b 10 -i 5 -m 10 -r /target \
+  > results/clean_env_check_20261224/fft_b10_run.log 2>&1
+```
+
+结果：运行目录 `results/clean_env_check_20261224/fft_b10/ga_5AdkG5CK`；日志含 `[arraydiff-hook] FFT extension enabled (16 handlers)`；`reports/statistics.csv` 为 `round=1, time=52.42, max_pop=10, budget=10, test_count=21, invalid_test_count=0`；21 个测试、42 个 `result.txt` 全部为 `1`，无 error/traceback。本次生成的 FFT API 为 `fft2, fftfreq, fftn, fftshift, ifftn, ifftshift, irfft2, irfftn, rfft, rfft2, rfftn`（11 个，b10 冒烟不代表 16 个全部覆盖）。
+
+- 候选差异：本次冒烟生成 `reports/bugs/`，`bugs.csv` 有 2 条候选：
+  - `ch_33qOnnOD,array_data,"np.fft.fft2(a47, norm='forward')","",52.11`
+  - `ch_X9qn2tYF,array_data,"np.fft.fft2(a47, norm='forward')","",52.37`
+  两者输入 `a47` 为含 `np.inf` 的 `(8, 5)` `float64` 数组；输出 `a49` 两版本均为 `(8, 5)` `complex128`，NumPy 2.2.2 侧 NaN 37 个/Inf 11 个，NumPy 1.26.4 侧 NaN 39 个/Inf 11 个，位置 `[3,0]` 为 `inf-infj` vs `nan-infj`、位置 `[5,0]` 为 `inf+infj` vs `nan+infj`；`np.allclose(..., equal_nan=True)` 为 `False`。属于既有 `fft-inf-nan-pattern` 同类跨版本非有限值输出模式差异，不是比较器 `inf+finite*j` 误报；仍“待确认/环境差异”。
+- 新增/更新记录：
+  - 新增 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md` 的干净环境补充章节（记录 `fft2` 同类差异，状态仍待确认）。
+  - 干净检查输出目录 `results/clean_env_check_20261224/` 及日志位于被 `.gitignore` 忽略的 `results/` 下，未改动既有主实验结果，未提交。
