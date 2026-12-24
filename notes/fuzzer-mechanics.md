@@ -359,5 +359,19 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fftn \
 - 短 pilot：`-b 20 -i 6 -m 4`，结果目录 `results/pilot_fft_compare_fix_b20_m4/ga_975QFAv8`，`statistics.csv`：`round=1, time=34.03, max_pop=4, budget=20, test_count=8, invalid_test_count=0`；8 个测试的 a/b 共 16 个 `result.txt` 全部为 `1`，无 `error.txt`/`traceback.txt`，无 `reports/bugs/`；run log 同时出现 `non-finite array comparison fix enabled` 与 `FFT extension enabled (16 handlers)`。该短 pilot 仅用于验证修复开关不影响 fuzzer 流程，不作为扩大实验样本。
 - 基准行为保持不变：未设置 `ARRAYDIFF_COMPARE_FIX=1` 时仍使用官方 artifact 原始 `np.allclose` 行为；后续正式实验使用该开关时应统一记录在命令和结果说明中。
 
+### 6.13 `Fft` 主实验重复（b600 repeat3，开启比较器修复，2026-12-24）
+
+- 运行命令：见 `notes/command-log.md` 对应记录；使用 `-b 600 -i 6 -m 16 -r /target`，并开启 `ARRAYDIFF_COMPARE_FIX=1`；结果目录 `results/main_fft_subset_b600_repeat3`，运行目录 `results/main_fft_subset_b600_repeat3/ga_u7dVPgSK`，run log `results/main_fft_subset_b600_repeat3_run.log`。
+- 统计：`reports/statistics.csv`：`round=11, time=641.06, max_pop=16, budget=600, test_count=203, invalid_test_count=0`。
+- 轮次明细：完成 round 0–10 共 11 轮；round 0 为 33 个测试，round 1–10 每轮 17 个，合计 203 个；三次 b600 的测试总数分别为 152、169、203（方差来源包含运行时预算只在轮间检查、无随机种子等）。
+- 差异与错误：203 个测试的 a/b 共 406 个 `result.txt` 全部为 `1` 且一致；无 `error.txt`/`traceback.txt`；`reports/bugs/bugs.csv` 记录 1 条候选差异：`ch_kX5u4nQU,array_data,"np.fft.fft(a157, norm='forward')","",459.75`。
+- 候选差异核实：原始测试位于 `results/main_fft_subset_b600_repeat3/ga_u7dVPgSK/7/ch_kX5u4nQU`，最小测试位于 `reports/bugs/ch_kX5u4nQU_minimal/`。`a157` 为形状 `(3,8)` 的 `float64` 数组，含 5 个 `np.inf`；输出 `a377` 形状 `(3,8)`、`complex128`。NumPy 2.2.2 的 `a377` 有 6 个 NaN、22 个 Inf，NumPy 1.26.4 有 10 个 NaN、22 个 Inf；`real_close=False`、`imag_close=True`，第 0 行索引 1/3/5/7 在 2.2.2 为有限实部 + ±inf 虚部，在 1.26.4 为 `nan` 实部 + ±inf 虚部。原始 `np.allclose` 与修复后的 `non_finite_allclose` 均返回 False，确认不是比较器 false positive。
+- 最小复现：`x = np.array([0,0,0,0,0,0,np.inf,0], dtype=float)` 调用 `np.fft.fft(x)`，NumPy 2.2.2/2.2.6/2.5.1 输出 `['(inf+0j)', 'infj', '(-inf+0j)', '-infj', '(inf+0j)', 'infj', '(-inf+0j)', '-infj']`，NumPy 1.26.4 输出 `['(inf+0j)', '(nan+infj)', '(-inf+0j)', '(nan-infj)', '(inf+0j)', '(nan+infj)', '(-inf+0j)', '(nan-infj)']`；对 `a157` 的 `norm=None/forward/backward/ortho` 均存在同类差异，仅缩放不同。
+- 上游核查：NumPy 2.0 的 pocketfft gufunc 重构 PR `numpy/numpy#25536`（2024-01-19 合并）可能相关；2.0–2.5.5 使用相同 pocketfft submodule commit `33ae5dc94c9cdc7f1c78346504a85de87cadaa12`，1.26.4 使用旧实现。未找到 NumPy 上游直接对应此 NaN/Inf 模式差异的 issue；Sagebrush issues #3270/#3658 有非有限 FFT 输出顺序依赖的旁证。未提交 issue。
+- Triage 记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`（状态：待确认；分类：环境差异；不宣称新 bug）。
+- 日志确认 `non-finite array comparison fix enabled`、`FFT extension enabled (16 handlers)`、API subset 为 `Fft`。
+- API 覆盖（只统计 a-side 测试，同一测试可含多个 API）：183/203 个测试包含至少一个 `np.fft` 调用；各 API 为 `fft` 82、`fft2` 40、`fftfreq` 82、`fftn` 97、`fftshift` 46、`ifft` 82、`ifft2` 95、`ifftn` 49、`ifftshift` 111、`irfft` 85、`irfft2` 64、`irfftn` 48、`rfft` 84、`rfft2` 53、`rfftfreq` 94、`rfftn` 70。
+- 结论：开启比较器修复后的第三次 b600 重复实验仍覆盖全部 16 个 FFT API，产生 1 条候选差异；核实为含 `np.inf` 输入时跨版本 FFT 输出 NaN 模式差异，不是比较器误报，也尚不能确认为上游 bug。
+
 
 

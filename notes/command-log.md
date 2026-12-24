@@ -471,3 +471,27 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fft-compare-fix \
 
 结果：`RUN_EXIT=0`；`results/pilot_fft_compare_fix_b20_m4/ga_975QFAv8/reports/statistics.csv`：`round=1, time=34.03, max_pop=4, budget=20, test_count=8, invalid_test_count=0`；8 个测试 a/b 共 16 个 `result.txt` 全部为 `1`，无 `error.txt`/`traceback.txt`，无 `reports/bugs/`；日志同时显示比较器修复与 FFT hook 已启用。详见 `notes/fuzzer-mechanics.md` 第 6.12 节。
 
+## 2026-12-24 b600 Fft 主实验重复（repeat3，开启比较器修复）
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+mkdir -p results/main_fft_subset_b600_repeat3
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-main-fft-b600-repeat3 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft -e ARRAYDIFF_COMPARE_FIX=1 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/main_fft_subset_b600_repeat3,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 600 -i 6 -m 16 -r /target > results/main_fft_subset_b600_repeat3_run.log 2>&1
+```
+
+结果：`RUN_EXIT=0`；`results/main_fft_subset_b600_repeat3/ga_u7dVPgSK/reports/statistics.csv`：`round=11, time=641.06, max_pop=16, budget=600, test_count=203, invalid_test_count=0`；完成 round 0–10（round 0 为 33 个测试，round 1–10 每轮 17 个，合计 203 个）；203 个测试 a/b 共 406 个 `result.txt` 全部为 `1` 且一致，无 `error.txt`/`traceback.txt`；`reports/bugs/bugs.csv` 记录 1 条候选差异 `ch_kX5u4nQU,array_data,"np.fft.fft(a157, norm='forward')","",459.75`。
+
+候选差异核实：
+
+- 原始测试 `results/main_fft_subset_b600_repeat3/ga_u7dVPgSK/7/ch_kX5u4nQU`，最小测试 `reports/bugs/ch_kX5u4nQU_minimal/`。
+- 输入 `a157` 为 `(3, 8)` `float64` 数组，含 5 个 `np.inf`；输出 `a377` 为 `(3, 8)` `complex128`。
+- 在比较器主进程 NumPy 2.2.6 中加载保存数组：`nan` 数量 2.2.2 侧 6、1.26.4 侧 10，`inf` 两侧均为 22；`real_close=False`、`imag_close=True`；第 0 行索引 1/3/5/7 在 2.2.2 为 `2.5274793588603677±infj` / `-10.609979358860368±infj`，在 1.26.4 为 `nan±infj`。原始 `np.allclose` 与修复后 `non_finite_allclose` 均返回 `False`。
+- 最小复现 `np.fft.fft([0,0,0,0,0,0,np.inf,0])`：NumPy 2.2.2/2.2.6/2.5.1 输出有限/零实部 + ±inf 虚部；NumPy 1.26.4 输出 `nan` 实部 + ±inf 虚部。对 `norm=None/forward/backward/ortho` 均存在同类差异。
+- API 覆盖（只统计 a-side 测试）：183/203 个测试包含至少一个 `np.fft` 调用；`fft` 82、`fft2` 40、`fftfreq` 82、`fftn` 97、`fftshift` 46、`ifft` 82、`ifft2` 95、`ifftn` 49、`ifftshift` 111、`irfft` 85、`irfft2` 64、`irfftn` 48、`rfft` 84、`rfft2` 53、`rfftfreq` 94、`rfftn` 70。
+
+Triage 记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`（状态：待确认；分类：环境差异；未提交 issue）。详见 `notes/fuzzer-mechanics.md` 第 6.13 节。
+
