@@ -318,3 +318,13 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fftn \
   - `triage/20261224-numpy-222-1264-fft-freq-device-parameter.md`（状态：待确认；分类：设计差异）
   - `triage/20261224-numpy-222-ifft2-irfft2-out-ignored.md`（状态：已确认；分类：真实 bug，上游 #30909 已确认、#30910 已修复，2.5.0 起）
 
+### 6.9 `Fft` 主实验（b100，2026-12-24）
+
+- 运行命令：见 `notes/command-log.md` 对应记录；使用 `-b 100 -i 6 -m 16 -r /target`，结果目录 `results/main_fft_subset_b100`，run log `results/main_fft_subset_b100_run.log`。
+- 统计：`results/main_fft_subset_b100/ga_EUlA3o5t/reports/statistics.csv`：`round=1, time=154.79, max_pop=16, budget=100, test_count=33, invalid_test_count=0`。
+- 差异与错误：33 个测试的 a/b 共 66 个 `result.txt` 全部为 `1` 且一致；无 `error.txt`/`traceback.txt`，无 `reports/bugs/`；未发现差异。
+- 日志确认 `FFT extension enabled (16 handlers)`，API subset 为 `Fft`。
+- API 覆盖（按测试数统计，同一测试可含多个 API）：27/33 个测试包含至少一个 `np.fft` 调用；生成到的 API 为 `fftfreq` 7、`fftn` 6、`fftshift` 6、`rfft2` 5、`ifft2` 4、`fft2` 3、`irfft` 3、`rfft` 3、`rfftn` 3、`ifft` 2、`irfftn` 2、`rfftfreq` 1。未生成 `fft`、`ifftn`、`irfft2`、`ifftshift`（0 个测试）。
+- 观察：本轮仍为 `round=1`、`test_count=33`，与 b20 扩展 pilot 相同；若后续要扩大测试样本量，需要调整种群/轮次配置或重复多次运行，而不是只提高 `-b`。
+
+

@@ -379,3 +379,17 @@ done
 - `triage/20261224-numpy-222-ifft2-irfft2-out-ignored.md`：状态改为“已确认（上游已有 issue #30909，修复 PR #30910，NumPy 2.5.0 起）”，分类为真实 bug（已在上游确认并修复），补充 issue/PR/版本证据。
 - `notes/fuzzer-mechanics.md` 第 6.8 节同步核实结论。
 
+## 2026-12-24 b100 Fft 主实验
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+mkdir -p results/main_fft_subset_b100
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-main-fft-b100 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/main_fft_subset_b100,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 100 -i 6 -m 16 -r /target > results/main_fft_subset_b100_run.log 2>&1
+```
+
+结果：`RUN_EXIT=0`；`results/main_fft_subset_b100/ga_EUlA3o5t/reports/statistics.csv`：`round=1, time=154.79, max_pop=16, budget=100, test_count=33, invalid_test_count=0`；33 个测试 a/b 共 66 个 `result.txt` 全部为 `1` 且一致，无 `error.txt`/`traceback.txt`，无 `reports/bugs/`；日志显示 `FFT extension enabled (16 handlers)`。覆盖 12 个 API（`fftfreq` 7、`fftn` 6、`fftshift` 6、`rfft2` 5、`ifft2` 4、`fft2` 3、`irfft` 3、`rfft` 3、`rfftn` 3、`ifft` 2、`irfftn` 2、`rfftfreq` 1 个测试），27/33 个测试含至少一个 `np.fft` 调用；未生成 `fft`、`ifftn`、`irfft2`、`ifftshift`。详见 `notes/fuzzer-mechanics.md` 第 6.9 节。
+
