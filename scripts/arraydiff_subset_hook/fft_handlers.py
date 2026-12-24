@@ -76,6 +76,13 @@ class FftRealInverse(FftTransformManipulation):
     def __init__(self, array_variable_manager):
         super().__init__(array_variable_manager, "fft.irfft")
 
+    def on_variable_chosen(self):
+        super().on_variable_chosen()
+        if "n" not in self.opts:
+            axis = self.opts.get("axis", -1)
+            if self.chosen_variable.shapes[axis] < 2:
+                self.opts["n"] = 2
+
     def get_output_dtype(self):
         return DType.Float64
 

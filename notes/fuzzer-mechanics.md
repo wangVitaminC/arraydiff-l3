@@ -207,8 +207,39 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fft \
 - 除 `np.savez` 和创建类 API 外，没有生成其他操作 API。
 - pilot 实际耗时 62.3 秒（预算 10 秒，8 个测试），单测耗时偏高，原因待确认（可能与 Docker/Windows bind mount I/O 波动或首轮初始化开销有关）。
 
-### 6.4 观察与后续
+### 6.4 扩大 FFT subset pilot（验证 `fft`/`ifft` 生成）
+
+第一次用 `-b 15 -i 5 -m 12` 运行时在初始化阶段崩溃（日志保留在 `results/pilot_fft_subset_m12_crash.log`）：
+
+- 报错：`ValueError: Invalid number of FFT data points (0) specified.`，发生在 `FftRealInverse.get_out_shapes` 的 `eval` 中。
+- 原因：NumPy 2.2.6 的 `irfft` 在 `n=None` 时按 `n = (a.shape[axis] - 1) * 2` 计算；输入变量 shape 为 `(1,)` 或所选轴长度为 1 时得到 `n=0`，而原 `semantic_filter` 只限制总元素数 `> 0`，未排除该情况。
+- 修复：在 `FftRealInverse.on_variable_chosen` 中，若未显式指定 `n` 且所选轴长度 `< 2`，自动补 `opts["n"] = 2`（未修改 artifact/镜像）。
+
+修复后重跑：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fft-m12 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/pilot_fft_subset_m12,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 15 -i 5 -m 12 -r /target > results/pilot_fft_subset_m12_run.log 2>&1
+```
+
+结果：`RUN_EXIT=0`，`results/pilot_fft_subset_m12/ga_Q9FMYkOO/reports/statistics.csv`：`round=1, time=88.96, max_pop=12, budget=15, test_count=25, invalid_test_count=0`。
+
+- 25 个测试的 a/b `result.txt` 共 50 个文件全部为 `1` 且一致；无 `error.txt`/`traceback.txt`，无 `reports/bugs/`，无差异。
+- 目标 API 覆盖（按测试数统计）：
+  - `np.fft.fft`：7 个测试（如 `ch_UYuUpm8V` 中 `a19 = np.fft.fft(a18, axis=-1)`）。
+  - `np.fft.ifft`：3 个测试（如 `ch_7KDsUj3p` 中 `a56 = np.fft.ifft(a55, n=1)`）。
+  - `np.fft.irfft`：1 个测试（`ch_zXisCkqp` 中 `a39 = np.fft.irfft(a35, norm='forward', n=2)`，其中 `a35 = np.atleast_1d(1)`，恰好验证了上述长度 1 轴修复）。
+  - `np.fft.rfft`：本次 0 个测试（上一次 pilot 已出现 1 个测试）。
+  - 合计 10/25 个测试包含至少一个 FFT 调用（`fft` 7 + `ifft` 3；`irfft` 所在测试同时含 `fft`）。
+- 两次 pilot 合起来四类 FFT handler（`fft`/`ifft`/`rfft`/`irfft`）均已被实际生成；本次确认 `fft` 与 `ifft` 可以生成并执行通过。
+- 单测平均耗时约 3.6 秒（实际 88.96 秒 / 25 测试，预算 15 秒），耗时波动原因仍待确认。
+
+### 6.5 观察与后续
 
 - 已验证“项目 overlay 新增 handler + subset hook”可以在不修改 artifact 的前提下引入新 API 类别；`ExecTransformManipulation.get_out_shapes` 能正确处理 `n/axis/norm` 及 `irfft` 的输出长度变化。
-- 本次 pilot 无差异，符合小预算预期；后续需增加测试数量以覆盖 `fft/ifft`，并考虑专门构造 `out=`/`device=` 参数差异测试（1.26.4 不支持这些参数，会产生 TypeError 差异，需单独分类）。
+- 两次 FFT pilot 均无差异，符合小预算预期；后续需增加测试数量/重复运行以估计方差，并考虑专门构造 `out=`/`device=` 参数差异测试（1.26.4 不支持这些参数，会产生 TypeError 差异，需单独分类），以及扩展到 `fft2/ifft2/fftfreq/rfftfreq` 等 API。
 

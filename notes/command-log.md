@@ -188,3 +188,20 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fft \
 
 结果：`RUN_EXIT=0`，`results/pilot_fft_subset/ga_tg3vgtsj/reports/statistics.csv`：`round=1, time=62.3, max_pop=4, budget=10, test_count=8, invalid_test_count=0`；8 个测试 a/b `result.txt` 全部为 `1` 且一致，无错误文件、无 `reports/bugs/`；3/8 个测试包含 FFT 调用（`np.fft.irfft` 2 个、`np.fft.rfft` 1 个），未出现 `fft/ifft`；`result_arrays.npz` 中 `rfft` 输出 `complex128`、`irfft` 输出 `float64`。详见 `notes/fuzzer-mechanics.md` 第 6 节。
 
+扩大 pilot（`-b 15 -i 5 -m 12`，验证 `fft`/`ifft` 生成）：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+# 第一次运行在 FftRealInverse.get_out_shapes 崩溃：irfft 对长度 1 的轴默认 n=0
+# 保留失败日志 results/pilot_fft_subset_m12_crash.log，并在 fft_handlers.py 中修复：
+# FftRealInverse.on_variable_chosen 在未指定 n 且所选轴长度 < 2 时自动设 n=2
+mv results/pilot_fft_subset_m12_run.log results/pilot_fft_subset_m12_crash.log
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fft-m12 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/pilot_fft_subset_m12,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 15 -i 5 -m 12 -r /target > results/pilot_fft_subset_m12_run.log 2>&1
+```
+
+结果：`RUN_EXIT=0`，`results/pilot_fft_subset_m12/ga_Q9FMYkOO/reports/statistics.csv`：`round=1, time=88.96, max_pop=12, budget=15, test_count=25, invalid_test_count=0`；25 个测试 a/b 共 50 个 `result.txt` 全部为 `1` 且一致，无 `error.txt`/`traceback.txt`、无 `reports/bugs/`；共 10/25 个测试包含 FFT 调用：`np.fft.fft` 7 个测试、`np.fft.ifft` 3 个测试、`np.fft.irfft` 1 个测试（`ch_zXisCkqp`，同时含 `fft`）、`rfft` 本次 0 个（上次 pilot 已出现 1 个）。详见 `notes/fuzzer-mechanics.md` 第 6.4 节。
+
