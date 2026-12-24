@@ -393,3 +393,17 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-main-fft-b100 \
 
 结果：`RUN_EXIT=0`；`results/main_fft_subset_b100/ga_EUlA3o5t/reports/statistics.csv`：`round=1, time=154.79, max_pop=16, budget=100, test_count=33, invalid_test_count=0`；33 个测试 a/b 共 66 个 `result.txt` 全部为 `1` 且一致，无 `error.txt`/`traceback.txt`，无 `reports/bugs/`；日志显示 `FFT extension enabled (16 handlers)`。覆盖 12 个 API（`fftfreq` 7、`fftn` 6、`fftshift` 6、`rfft2` 5、`ifft2` 4、`fft2` 3、`irfft` 3、`rfft` 3、`rfftn` 3、`ifft` 2、`irfftn` 2、`rfftfreq` 1 个测试），27/33 个测试含至少一个 `np.fft` 调用；未生成 `fft`、`ifftn`、`irfft2`、`ifftshift`。详见 `notes/fuzzer-mechanics.md` 第 6.9 节。
 
+## 2026-12-24 b600 Fft 主实验
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+mkdir -p results/main_fft_subset_b600
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-main-fft-b600 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/main_fft_subset_b600,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 600 -i 6 -m 16 -r /target > results/main_fft_subset_b600_run.log 2>&1
+```
+
+结果：`RUN_EXIT=0`；`results/main_fft_subset_b600/ga_Csvz9Isu/reports/statistics.csv`：`round=8, time=605.2, max_pop=16, budget=600, test_count=152, invalid_test_count=0`；完成 round 0–7 共 8 轮（round 0 为 33 个测试，round 1–7 每轮 17 个，合计 152 个）；152 个测试 a/b 共 304 个 `result.txt` 全部为 `1` 且一致，无 `error.txt`/`traceback.txt`，无 `reports/bugs/`；日志显示 `FFT extension enabled (16 handlers)`。146/152 个测试含至少一个 `np.fft` 调用，全部 16 个 FFT API 均被生成：`irfftn` 69、`ifftn` 64、`rfftn` 61、`ifftshift` 55、`fftfreq` 50、`rfftfreq` 50、`irfft` 49、`irfft2` 45、`fft` 35、`ifft2` 33、`fftn` 31、`fft2` 28、`ifft` 28、`rfft` 28、`fftshift` 19、`rfft2` 16。详见 `notes/fuzzer-mechanics.md` 第 6.10 节。
+
