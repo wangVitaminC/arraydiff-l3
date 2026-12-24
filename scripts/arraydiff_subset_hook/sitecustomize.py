@@ -36,7 +36,8 @@ def _handler_names(handler_factory):
 def _install_hooks():
     tokens = _subset_tokens()
     enable_fft = os.environ.get("ARRAYDIFF_ENABLE_FFT", "").strip() == "1"
-    if tokens is None and not enable_fft:
+    fix_compare = os.environ.get("ARRAYDIFF_COMPARE_FIX", "").strip() == "1"
+    if tokens is None and not enable_fft and not fix_compare:
         return
 
     cwd = os.getcwd()
@@ -47,6 +48,13 @@ def _install_hooks():
         import chromosome.base as base
     except ImportError:
         return
+
+    if fix_compare:
+        import array_compare
+        import chromosome.runner as runner
+
+        runner.np = array_compare.NumpyProxy(runner.np)
+        print("[arraydiff-hook] non-finite array comparison fix enabled", file=sys.stderr, flush=True)
 
     FftForward = FftInverse = FftRealForward = FftRealInverse = None
     Fft2Forward = Fft2Inverse = Fft2RealForward = Fft2RealInverse = None

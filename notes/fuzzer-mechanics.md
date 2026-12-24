@@ -347,5 +347,17 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fftn \
 - API 覆盖（按测试数统计，同一测试可含多个 API；排除 `reports/` 下副本）：152/169 个测试包含至少一个 `np.fft` 调用；各 API 为 `fftfreq` 74、`rfftfreq` 74、`fftshift` 67、`fft` 55、`fft2` 26、`fftn` 52、`ifft` 51、`ifft2` 8、`ifftn` 50、`ifftshift` 17、`irfft` 45、`irfft2` 36、`irfftn` 17、`rfft` 40、`rfft2` 54、`rfftn` 24。
 - 结论：本次重复实验覆盖了全部 16 个 FFT API，产生 1 条候选差异但核实为非缺陷 false positive；当前 `Fft` 扩展实验未确认新的真实框架 bug。
 
+### 6.12 非有限数组比较器修复（2026-12-24）
+
+- 新增 `scripts/arraydiff_subset_hook/array_compare.py`：提供 `non_finite_allclose` 与 `NumpyProxy`。先检查形状，再用原始 `np.allclose` 处理普通数组（保持原有有限数组行为）；仅当原比较失败且数组包含 `NaN`/`Inf` 时，按实数/虚部分量分别比较 NaN 掩码、Inf 掩码及正负号、有限值（保持 `rtol`/`atol`）。用于消除 `inf + finite*j` 虚部 1 ULP 差异导致的 false positive，同时保留 Inf/NaN 位置或符号不一致时的真实差异判定。
+- 扩展 `scripts/arraydiff_subset_hook/sitecustomize.py`：新增 `ARRAYDIFF_COMPARE_FIX=1` 开关（默认关闭）。开启时仅替换 `chromosome.runner` 模块中的 `np` 为代理对象，使 `runner.py:612` 与 `runner.py:1022` 的数组比较使用修复逻辑；不修改 artifact 原件，不改变 FFT handler。
+- 新增固定探测脚本 `scripts/arraydiff_compare_probe.py`，覆盖 13 组合成用例（复数 `inf + finite*j` 1 ULP、Inf 符号/位置不一致、NaN 位置一致/不一致、复分量交换、有限值容差内外、整数、形状不一致）及本次候选 `a374` 保存数组。
+- Probe 结果（默认 `/opt/conda/bin/python3`，NumPy 2.2.6）：
+  - 开关关闭：`runner_np_type=module`；原始 `np.allclose(a374_a, a374_b, rtol=1e-7, equal_nan=True)=False`；`hook_active_matches_flag` 通过；`RESULT: PASS`。
+  - 开关开启：日志输出 `[arraydiff-hook] non-finite array comparison fix enabled`；`runner_np_type=NumpyProxy`；`runner.np.allclose(...)=True`；`RESULT: PASS`。
+  - 初次运行 probe 时发现两处测试预期问题（`finite` 差异 1e-13 仍小于 `rtol=1e-7`，以及形状检查应早于 `np.allclose` 的广播行为），已调整用例并将形状检查前置，最终两个模式均 PASS。
+- 短 pilot：`-b 20 -i 6 -m 4`，结果目录 `results/pilot_fft_compare_fix_b20_m4/ga_975QFAv8`，`statistics.csv`：`round=1, time=34.03, max_pop=4, budget=20, test_count=8, invalid_test_count=0`；8 个测试的 a/b 共 16 个 `result.txt` 全部为 `1`，无 `error.txt`/`traceback.txt`，无 `reports/bugs/`；run log 同时出现 `non-finite array comparison fix enabled` 与 `FFT extension enabled (16 handlers)`。该短 pilot 仅用于验证修复开关不影响 fuzzer 流程，不作为扩大实验样本。
+- 基准行为保持不变：未设置 `ARRAYDIFF_COMPARE_FIX=1` 时仍使用官方 artifact 原始 `np.allclose` 行为；后续正式实验使用该开关时应统一记录在命令和结果说明中。
+
 
 

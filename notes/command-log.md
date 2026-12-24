@@ -435,3 +435,39 @@ done
 
 结果：`py_310_numpy_222`（NumPy 2.2.2）`full_allclose=False, isclose_false=1, min_allclose=False`；`py_310_numpy_1264`（NumPy 1.26.4）`full_allclose=True, isclose_false=0, min_allclose=True`；默认 `/opt/conda/bin/python3`（NumPy 2.2.6，artifact 比较器主进程环境）`full_allclose=False, isclose_false=1, min_allclose=False`。详见新 triage 记录。
 
+## 2026-12-24 非有限数组比较器修复
+
+修改文件：
+
+- 新增 `scripts/arraydiff_subset_hook/array_compare.py`
+- 修改 `scripts/arraydiff_subset_hook/sitecustomize.py`（新增 `ARRAYDIFF_COMPARE_FIX=1` 开关）
+- 新增 `scripts/arraydiff_compare_probe.py`
+
+Probe 命令（开关关闭时去掉 `-e ARRAYDIFF_COMPARE_FIX=1`）：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/bin/python3 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_COMPARE_FIX=1 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts,target=/scripts,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/main_fft_subset_b600_repeat2/ga_C2a61p9L/7/ch_11VNJCsU,target=/case,type=bind,readonly' \
+  arraydiff-numpy-222-1264:latest /scripts/arraydiff_compare_probe.py /case
+```
+
+结果：开关关闭 `RESULT: PASS`（`runner_np_type=module`，原数组 `allclose=False`，hook 未激活）；开关开启 `RESULT: PASS`（输出 `[arraydiff-hook] non-finite array comparison fix enabled`，`runner_np_type=NumpyProxy`，实际 `a374` 数组比较为 `True`）。初次 probe 发现两处测试预期问题并已修正后重跑通过。
+
+短 pilot（开启比较器修复）：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+mkdir -p results/pilot_fft_compare_fix_b20_m4
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fft-compare-fix \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft -e ARRAYDIFF_COMPARE_FIX=1 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/pilot_fft_compare_fix_b20_m4,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 20 -i 6 -m 4 -r /target > results/pilot_fft_compare_fix_b20_m4_run.log 2>&1
+```
+
+结果：`RUN_EXIT=0`；`results/pilot_fft_compare_fix_b20_m4/ga_975QFAv8/reports/statistics.csv`：`round=1, time=34.03, max_pop=4, budget=20, test_count=8, invalid_test_count=0`；8 个测试 a/b 共 16 个 `result.txt` 全部为 `1`，无 `error.txt`/`traceback.txt`，无 `reports/bugs/`；日志同时显示比较器修复与 FFT hook 已启用。详见 `notes/fuzzer-mechanics.md` 第 6.12 节。
+

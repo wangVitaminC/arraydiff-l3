@@ -93,4 +93,4 @@ MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/bin/python3 \
 - 已检索的相关 issue/PR：未检索（非缺陷候选，不作 issue 提交）
 - 是否已提交 issue：否
 - 提交日期与编号：
-- 备注（待确认点、限制、后续动作）：本次差异来自 artifact 的比较逻辑对 `inf + finite*j` 复数的判定局限，属于无效差异/测试夹具问题；同时比较器自身运行于 NumPy 2.2.6，而 `np.allclose` 在 1.26.4 与 2.2.x 对该复无穷大的判定不同。建议保留记录用于统计有效/无效差异，不向 NumPy 上游申报；若后续需要彻底消除此类误报，应改进比较器对 Inf/NaN 位置与有限部分的分别比较，而不是修改 FFT handler。
+- 备注（待确认点、限制、后续动作）：本次差异来自 artifact 的比较逻辑对 `inf + finite*j` 复数的判定局限，属于无效差异/测试夹具问题；同时比较器自身运行于 NumPy 2.2.6，而 `np.allclose` 在 1.26.4 与 2.2.x 对该复无穷大的判定不同。建议保留记录用于统计有效/无效差异，不向 NumPy 上游申报。现已通过项目 hook 增加可选修复：设置 `ARRAYDIFF_COMPARE_FIX=1` 后，`scripts/arraydiff_subset_hook/array_compare.py` 会替换 `chromosome.runner` 的 `np` 比较逻辑，按 NaN/Inf 掩码与有限值容差比较；probe 和短 pilot 已验证，默认关闭以保留官方基线行为。
