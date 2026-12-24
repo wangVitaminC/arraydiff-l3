@@ -7,6 +7,7 @@
 - API 扩展：`scripts/arraydiff_subset_hook/fft_handlers.py` 新增 16 个 FFT handler；运行时启用 `ARRAYDIFF_ENABLE_FFT=1`、`ARRAYDIFF_API_SUBSET=Fft`
 - 公共参数：`-i 6 -m 16 -r /target`；b100 预算为 100 秒，b600 三次预算均为 600 秒；无随机种子参数
 - 比较器：b100、b600、b600 repeat2 使用官方比较器行为；b600 repeat3 额外启用 `ARRAYDIFF_COMPARE_FIX=1`
+- L3+ 增强批次另新增 4 次统一比较器 b600、1 次 b1800 FFT 和 1 次 LinAlg b600 对照，详见第 7 节；第 2–4 节保留原始主实验口径
 - 口径定义：
   - **候选差异**：`reports/bugs/bugs.csv` 中的行数
   - **有效差异**：核实为两版本真实输出差异（包含状态为“待确认”的环境差异），**不等同于已确认 bug**
@@ -113,3 +114,44 @@ PY
 ```
 
 - 运行配置和完整输出见 `notes/command-log.md`；机制细节见 `notes/fuzzer-mechanics.md` 第 6.9–6.15 节。
+
+## 7. L3+ 增强实验（2026-12-24）
+
+- 目的：在原始 b100/三次 b600 主实验之外，补齐统一比较器口径的重复实验、更长预算运行和非 FFT 类别对照。
+- 批次脚本：`scripts/run_l3plus_experiments.sh`；顺序执行 6 次运行，时间线 `results/l3plus_batch.log`（2026-12-24T18:15:06+08:00 至 19:37:51+08:00，约 83 分钟），6 次退出码均为 0，日志无 error/traceback。
+- 比较器与 hook：FFT 运行统一设置 `PYTHONPATH=/hook`、`ARRAYDIFF_ENABLE_FFT=1`、`ARRAYDIFF_API_SUBSET=Fft`、`ARRAYDIFF_COMPARE_FIX=1`；LinAlg 对照设置 `PYTHONPATH=/hook`、`ARRAYDIFF_API_SUBSET=LinAlg`、`ARRAYDIFF_COMPARE_FIX=1`（不启用 FFT）。
+- 口径：测试数、含 FFT 测试数和 API 覆盖只统计 a-side 的 `test_*.py`，排除 `reports/` 下副本；候选差异为 `reports/bugs/bugs.csv` 行数。
+
+### 7.1 统一比较器 b600 ×5（含 repeat3）
+
+| 运行 | 运行 ID | 墙钟耗时(s) | 完成轮次 | 测试数 | 含 FFT 测试数 | 覆盖 API 数 | 候选差异 | 有效差异 | 无效差异 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| repeat3 (`main_fft_subset_b600_repeat3`) | `ga_u7dVPgSK` | 641.06 | 11 | 203 | 183 (90.1%) | 16/16 | 1 | 1* | 0 |
+| b600 r2 | `ga_16HhhKrg` | 607.90 | 10 | 186 | 175 (94.1%) | 16/16 | 1 | 1* | 0 |
+| b600 r3 | `ga_z2p7J1F1` | 600.24 | 9 | 169 | 161 (95.3%) | 16/16 | 1 | 1* | 0 |
+| b600 r4 | `ga_lYyWcn8j` | 654.26 | 10 | 186 | 175 (94.1%) | 16/16 | 1 | 1* | 0 |
+| b600 r5 | `ga_WtF1Wm0Y` | 619.58 | 9 | 169 | 152 (89.9%) | 16/16 | 1 | 1* | 0 |
+
+| 指标 | 五次观测值 | 均值 ± 样本标准差（ddof=1） | 范围 |
+|---|---|---:|---:|
+| 完成轮次 | 11, 10, 9, 10, 9 | 9.80 ± 0.84 | 9–11 |
+| 测试数 | 203, 186, 169, 186, 169 | 182.60 ± 14.22 | 169–203 |
+| 墙钟耗时(s) | 641.06, 607.90, 600.24, 654.26, 619.58 | 624.61 ± 22.63 | 600.24–654.26 |
+| 含 FFT 测试数 | 183, 175, 161, 175, 152 | 169.20 ± 12.46 | 152–183 |
+| 覆盖 API 数 | 16, 16, 16, 16, 16 | 16.00 ± 0.00 | 16–16 |
+
+- 五次 b600 合计 913 个测试，均覆盖全部 16 个 FFT API；候选差异 5 条（每次 1 条），全部复核为 `np.inf` 输入下跨版本非有限值输出模式差异（有效但待确认，不是比较器误报），无效差异 0 条。
+- 与原始三次 b600 对比：统一比较器消除了 repeat2 的 `inf + finite*j` 比较器误报；在 5 次统一口径运行中不再出现无效差异，但 `np.inf` 输入的非有限值模式差异在较小预算下即可反复被检出（每次 1 条）。
+- 对新增 4 条 b600 候选（`ch_IICzp2aZ`、`ch_PPkjg02S`、`ch_59Vk6DYS`、`ch_LYHXmBKu`）及 b1800 的 3 条候选，均在 Docker 内重新用 NumPy 2.2.2 与 1.26.4 运行最小测试并比较 `result_arrays.npz`；用宿主隔离 NumPy 2.5.5 运行同一脚本，输出在 `np.allclose(rtol=1e-7, equal_nan=True)` 下均与 2.2.2 一致、与 1.26.4 不一致。复核产物位于 `results/l3plus_triage_20261224/`。
+
+### 7.2 b1800 FFT 与 LinAlg b600 对照
+
+| 运行 | 运行 ID | 预算(s) | 墙钟耗时(s) | 完成轮次 | 测试数 | 含 FFT 测试数 / API | 候选差异 | 有效差异 | 无效差异 | 备注 |
+|---|---|---:|---:|---:|---:|---|---:|---:|---:|---|
+| b1800 FFT (`l3plus_b1800_fix`) | `ga_11rVp35e` | 1800 | 1812.26 | 26 | 458 | 444 (96.9%) / 16/16 | 3 | 3* | 0 | 3 条均为 `np.inf` 非有限值模式差异 |
+| LinAlg b600 (`l3plus_linalg_b600_fix`) | `ga_iW406Z7s` | 600 | 656.10 | 10 | 186 | 8 个 `np.linalg` API | 0 | 0 | 0 | 4 个 invalid tests 两版本均为 `Singular matrix` |
+
+- b1800 的 3 条候选为 `ch_5dt2pNrB`（`fftn(a547, norm='forward')`）、`ch_UEMcYY26`（`fftn(a5219, norm='ortho', axes=(0,1,2,3), s=(4,3,8,8))`）、`ch_VcZkoE8x`（`fft(a6056, norm='forward')`）；输入均含 `np.inf`，复核结果见 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md` 补充章节。
+- LinAlg b10 预检（`l3plus_linalg_b10_pilot`，`ga_1lCCpaXK`）生成 21 个测试、1 个 `norm` API、无候选；正式 b600 对照生成 8 个 `np.linalg` API：`det`、`inv`、`matrix_power`、`matrix_rank`、`norm`、`pinv`、`solve`、`tensorinv`；4 个 invalid tests（`ch_0ASSy532`、`ch_u73laHkh`、`ch_BnWD0sBf`、`ch_IGmu9C5U`）在 a/b 两侧均触发 `Singular matrix`，不是跨版本差异，且未生成 `reports/bugs/`。该运行说明现有官方 LinAlg handler 子集可在相同 hook 与比较器下运行并得到 0 候选。
+- 新增磁盘占用约 264 MB（r2 30M、r3 29M、r4 33M、r5 28M、b1800 110M、LinAlg b600 31M、LinAlg b10 3.1M 及日志）。
+- 记录：7 条新增 L3+ 候选已补入 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`，状态仍为“待确认 / 环境差异”，未提交上游 issue。

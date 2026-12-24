@@ -7,8 +7,8 @@
 - 状态：待确认
 - 分类：环境差异（跨版本非有限值 FFT 实现差异；不排除属于设计差异，但未宣称是真实 bug）
 - 框架对：NumPy 2.2.2（`py_310_numpy_222`） vs NumPy 1.26.4（`py_310_numpy_1264`）
-- API：`np.fft.fft`
-- 来源：本次第 3 次 b600 FFT 重复实验；运行 `results/main_fft_subset_b600_repeat3/ga_u7dVPgSK`；测试 `7/ch_kX5u4nQU`；报告 `reports/bugs/ch_kX5u4nQU` 与 `reports/bugs/ch_kX5u4nQU_minimal`
+- API：`np.fft.fft`（L3+ 补充覆盖 `ifft`、`rfft2`、`ifft2`、`irfftn`、`fftn`）
+- 来源：本次第 3 次 b600 FFT 重复实验；运行 `results/main_fft_subset_b600_repeat3/ga_u7dVPgSK`；测试 `7/ch_kX5u4nQU`；报告 `reports/bugs/ch_kX5u4nQU` 与 `reports/bugs/ch_kX5u4nQU_minimal`；另有 L3+ 批次 7 条同类候选（见文末补充章节）
 
 ## 版本与环境
 
@@ -121,3 +121,24 @@ real_close False imag_close True
 - 来源：2026-12-24 干净环境检查，新目录 `results/clean_env_check_20261224/fft_b10/ga_5AdkG5CK`（`-b 10 -i 5 -m 10`，未开启 `ARRAYDIFF_COMPARE_FIX`）；`0/ch_33qOnnOD` 与 `0/ch_X9qn2tYF` 两条测试均命中 `np.fft.fft2(a47, norm='forward')`，其中 `a47` 为形状 `(8, 5)`、含 `np.inf` 的 `float64` 数组。
 - 两版本输出 `a49` 形状均为 `(8, 5)`、dtype 为 `complex128`；NumPy 2.2.2 侧 NaN 37 个、Inf 11 个，NumPy 1.26.4 侧 NaN 39 个、Inf 11 个。位置 `[3,0]` 为 `inf-infj`（2.2.2）vs `nan-infj`（1.26.4），位置 `[5,0]` 为 `inf+infj` vs `nan+infj`。
 - 该差异与主记录属于同一类跨版本非有限值输出模式差异，不是比较器对 `inf+finite*j` 的误报；状态仍为“待确认”，分类“环境差异”，不提交上游 issue。
+
+## 补充：L3+ 批次 7 条同类差异（2026-12-24）
+
+- 来源：L3+ 增强实验批次（`scripts/run_l3plus_experiments.sh`），统一开启 `ARRAYDIFF_COMPARE_FIX=1`：
+  - b600 第 2–5 次：`results/l3plus_b600_fix_r2/ga_16HhhKrg`、`results/l3plus_b600_fix_r3/ga_z2p7J1F1`、`results/l3plus_b600_fix_r4/ga_lYyWcn8j`、`results/l3plus_b600_fix_r5/ga_WtF1Wm0Y`
+  - b1800：`results/l3plus_b1800_fix/ga_11rVp35e`
+- 复核方式：将各候选目录的 `a`、`b` side 最小测试复制到 `results/l3plus_triage_20261224/<tag>/{a,b}`，分别用 Docker 镜像内 NumPy 2.2.2 与 1.26.4 重新运行并生成 `result_arrays.npz`；7 条两侧 `result.txt` 均为 `1`，均可复现。再用宿主隔离的 NumPy 2.5.5 运行同一最小测试（`c255/`），7 条输出在 `np.allclose(rtol=1e-7, equal_nan=True)` 下均与 2.2.2 侧一致、与 1.26.4 侧不一致。
+- 共同特征：7 条最小测试的输入均含 `np.inf`；两版本输出数组的 shape、dtype 相同；在两侧均有限的元素上，有限值逐位或数值一致（`max_abs_diff=0.0`）；差异全部集中在 NaN/Inf 掩码位置。7 条均不是比较器 `inf + finite*j` 误报。
+
+| 运行 / 候选 | 调用 | 输入（shape，`np.inf` 数） | 输出（shape，dtype） | NaN 数 2.2.2 / 1.26.4 | Inf 数 2.2.2 / 1.26.4 | 2.5.5 复核 |
+|---|---|---|---:|---:|---:|---|
+| b600 r2 `ch_IICzp2aZ` | `np.fft.ifft(a309, norm='ortho')` | `a309` `(1, 8)`，1 | `a312` `(1, 8)` complex128 | 0 / 4 | 8 / 8 | 与 2.2.2 一致 |
+| b600 r3 `ch_PPkjg02S` | `np.fft.rfft2(a450, s=(8, 2))` | `a450` `(5, 10, 1)`，4 | `a482` `(5, 8, 2)` complex128 | 0 / 8 | 64 / 64 | 与 2.2.2 一致 |
+| b600 r4 `ch_59Vk6DYS` | `np.fft.ifft2(a27, norm='forward', s=(8, 4))` | `a27` `(7, 10)`，7 | `a130` `(8, 4)` complex128 | 26 / 30 | 18 / 18 | 与 2.2.2 一致 |
+| b600 r5 `ch_LYHXmBKu` | `np.fft.irfftn(a129, axes=(0, 1), s=(8, 2))` | `a129` `(8, 1)`，1 | `a152` `(8, 2)` float64 | 0 / 8 | 8 / 8 | 与 2.2.2 一致 |
+| b1800 `ch_5dt2pNrB` | `np.fft.fftn(a547, norm='forward')` | `a547` `(1, 8)`，1 | `a4593` `(1, 8)` complex128 | 0 / 4 | 8 / 8 | 与 2.2.2 一致 |
+| b1800 `ch_UEMcYY26` | `np.fft.fftn(a5219, norm='ortho', axes=(0, 1, 2, 3), s=(4, 3, 8, 8))` | `a5219` `(2, 2, 3, 2)`，4 | `a5343` `(4, 3, 8, 8)` complex128 | 720 / 736 | 224 / 152 | 与 2.2.2 一致 |
+| b1800 `ch_VcZkoE8x` | `np.fft.fft(a6056, norm='forward')` | `a6056` `(1, 8)`，2 | `a7701` `(1, 8)` complex128 | 3 / 5 | 7 / 5 | 与 2.2.2 一致 |
+
+- 其中 `ch_UEMcYY26`、`ch_VcZkoE8x` 的 Inf 掩码数量也不同（不仅 NaN 掩码），但两侧均有限的元素仍完全一致；结合 2.2.2/2.5.5 与 1.26.4 的版本差异，仍归类为同一类跨版本非有限值输出模式差异，不宣称新 bug。
+- 结论：L3+ 批次新增的 7 条候选均归入本记录；加上 repeat3 的 `ch_kX5u4nQU`，在统一比较器下共有 8 条同类候选（5 条 b600、3 条 b1800）。状态保持“待确认”，分类“环境差异”，未提交上游 issue。

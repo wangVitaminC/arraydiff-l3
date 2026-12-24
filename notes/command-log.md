@@ -689,3 +689,60 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-clean-fft-b10 \
 - 新增/更新记录：
   - 新增 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md` 的干净环境补充章节（记录 `fft2` 同类差异，状态仍待确认）。
   - 干净检查输出目录 `results/clean_env_check_20261224/` 及日志位于被 `.gitignore` 忽略的 `results/` 下，未改动既有主实验结果，未提交。
+
+## 2026-12-24 L3+ 增强实验批次（4×b600 + b1800 + LinAlg b600）
+
+- 目的：在原始 b100/三次 b600 主实验基础上，补齐统一开启比较器修复的重复实验、1800 秒更长预算 FFT 实验，以及同 hook/比较器下的 LinAlg b600 对照。
+- 开始前只读检查与批准：用户确认提高标准并批准“开始执行”；预估新增磁盘约 220–300 MB；脚本新增为 `scripts/run_l3plus_experiments.sh`（未跟踪，未提交）。运行前工作区未改动既有结果目录。
+- 批次脚本（顺序执行，任一失败即停止）：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+bash scripts/run_l3plus_experiments.sh > results/l3plus_batch_stdout.log 2>&1
+```
+
+脚本内部对 FFT 运行使用：
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm --name "arraydiff-l3plus-$tag" \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft -e ARRAYDIFF_COMPARE_FIX=1 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/<outdir>,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b "$budget" -i 6 -m 16 -r /target > "results/<run>.log" 2>&1
+```
+
+LinAlg 对照使用 `-e PYTHONPATH=/hook -e ARRAYDIFF_API_SUBSET=LinAlg -e ARRAYDIFF_COMPARE_FIX=1`（不设置 FFT 环境变量），参数 `-b 600 -i 6 -m 16 -r /target`。
+
+- 批次时间线（`results/l3plus_batch.log`）：2026-12-24T18:15:06+08:00 开始，19:37:51+08:00 完成，约 83 分钟；6/6 退出码 0。
+
+| 运行 | 运行 ID | 墙钟 elapsed | statistics.csv | 候选 |
+|---|---|---:|---|---|
+| b600_fix_r2 | `ga_16HhhKrg` | 609s | `round=10, time=607.9, test_count=186, invalid_test_count=0` | `ch_IICzp2aZ`（1） |
+| b600_fix_r3 | `ga_z2p7J1F1` | 602s | `round=9, time=600.24, test_count=169, invalid_test_count=0` | `ch_PPkjg02S`（1） |
+| b600_fix_r4 | `ga_lYyWcn8j` | 656s | `round=10, time=654.26, test_count=186, invalid_test_count=0` | `ch_59Vk6DYS`（1） |
+| b600_fix_r5 | `ga_WtF1Wm0Y` | 622s | `round=9, time=619.58, test_count=169, invalid_test_count=0` | `ch_LYHXmBKu`（1） |
+| b1800_fix | `ga_11rVp35e` | 1815s | `round=26, time=1812.26, test_count=458, invalid_test_count=0` | `ch_5dt2pNrB`、`ch_UEMcYY26`、`ch_VcZkoE8x`（3） |
+| linalg_b600_fix | `ga_iW406Z7s` | 658s | `round=10, time=656.1, test_count=186, invalid_test_count=4` | 0（无 bugs.csv） |
+
+- 日志检查：6 个运行日志均含 `[arraydiff-hook] non-finite array comparison fix enabled`；FFT 日志均含 `[arraydiff-hook] FFT extension enabled (16 handlers)` 与 `API subset active: ['Fft']`；LinAlg 日志含 `API subset active: ['LinAlg']`；日志 error/traceback 匹配数为 0。
+- API 覆盖统计（宿主 `/d/Python312/python.exe -I` 扫描 a-side `test_*.py`，排除 `reports/`）：
+  - 4 次新 b600 均覆盖 16/16 FFT API；含 FFT 测试数分别为 175/161/175/152（占 186/169/186/169 的 94.1%/95.3%/94.1%/89.9%）。
+  - b1800 覆盖 16/16 FFT API，含 FFT 测试 444/458（96.9%）。
+  - LinAlg b600 出现 8 个 `np.linalg` API：`det` 63、`inv` 68、`matrix_power` 40、`matrix_rank` 62、`norm` 85、`pinv` 84、`solve` 62、`tensorinv` 32（同一测试可含多个 API）；4 个 invalid tests 为 `6/ch_0ASSy532`、`6/ch_u73laHkh`、`8/ch_BnWD0sBf`、`9/ch_IGmu9C5U`，a/b 两侧 `result.txt` 均为 0，`error.txt` 均为 `<TRIGGER_ERROR>Singular matrix</TRIGGER_ERROR>`。
+- 统一比较器 b600 ×5（repeat3 + r2–r5）汇总：轮次 9.80 ± 0.84，测试数 182.60 ± 14.22，墙钟耗时 624.61 ± 22.63s，含 FFT 测试 169.20 ± 12.46；共 913 个测试，均覆盖 16/16 API；候选/有效/无效 = 5/5/0（均待确认环境差异）。
+- 磁盘：r2 30M、r3 29M、r4 33M、r5 28M、b1800 110M、LinAlg b600 31M、LinAlg b10 预检 3.1M，另加日志，合计约 264 MB。
+- 7 条新增候选复核（复制到 `results/l3plus_triage_20261224/<tag>/{a,b,c255}`，不修改原始结果）：
+
+```bash
+# Docker 内 2.2.2 / 1.26.4 分别运行最小测试（示例）
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint bash \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/l3plus_triage_20261224/r2_IICzp2aZ/a,target=/work,type=bind' \
+  arraydiff-numpy-222-1264 -c 'cd /work && /opt/conda/envs/py_310_numpy_222/bin/python test_IICzp2aZ_minimal.py'
+# c255 使用隔离的 NumPy 2.5.5（C:/Users/Len/AppData/Local/Temp/arraydiff-numpy255）运行同一最小测试
+```
+
+  - 7 条两条版本 `result.txt` 均为 1；输出 shape/dtype 相同；两侧均为有限值的元素 `max_abs_diff=0.0`；差异均为 NaN/Inf 掩码位置（`ch_UEMcYY26`、`ch_VcZkoE8x` 还伴随 Inf 掩码数量差）。
+  - 7 条在隔离 NumPy 2.5.5 下输出均与 2.2.2 侧 `np.allclose(rtol=1e-7, equal_nan=True)` 一致、与 1.26.4 侧不一致。
+  - 结论：全部归入 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md` 的 L3+ 补充章节；状态仍为“待确认 / 环境差异”，未提交上游 issue，不宣称新 bug。
+
+- 更新记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`、`notes/fft-experiment-summary.md`、`report/report.md`、`README.md`、本文件。L3+ 运行结果位于被 `.gitignore` 忽略的 `results/`；`scripts/run_l3plus_experiments.sh` 仍未提交，等待用户决定是否纳入 git。

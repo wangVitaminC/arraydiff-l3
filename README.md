@@ -11,6 +11,7 @@
 - 在全新容器、全新输出目录完成干净环境复现检查：官方示例和 FFT b10 冒烟均通过，FFT 检查发现 2 条与既有记录同类的待确认 `fft2(np.inf)` 候选差异。
 - 新增 16 个 FFT handler（1D/2D/N-D 正逆变换、实数变换、shift、freq）及可选的非有限值比较器修复。
 - 完成 1 次 b100、3 次独立 b600 主实验；三次 b600 均覆盖 16/16 个 FFT API。
+- 完成 L3+ 增强实验：统一比较器 b600 ×5（含 repeat3）、b1800 FFT 和 LinAlg b600 对照；L3+ 新增 7 条候选全部复核为同类 `np.inf` 非有限值模式差异。
 - 用 178 个固定用例在 NumPy 2.2.2、2.5.5、2.6.0rc1 上探测 `out=` 契约。
 - 形成 7 条 triage 记录，并向 NumPy 上游提交 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)（当前 open，待维护者确认）。
 
@@ -33,6 +34,7 @@
 |---|---|
 | [report/report.md](report/report.md) | L3 复现与扩展报告（摘要、基线、FFT 扩展、结果、triage、讨论、附录） |
 | [scripts/arraydiff_subset_hook/](scripts/arraydiff_subset_hook/) | FFT handler（`fft_handlers.py`）、可选比较器修复（`array_compare.py`、`sitecustomize.py`） |
+| [scripts/run_l3plus_experiments.sh](scripts/run_l3plus_experiments.sh) | L3+ 增强实验批次脚本（4×b600 FFT、b1800 FFT、LinAlg b600 对照） |
 | [scripts/fft_out_contract_probe.py](scripts/fft_out_contract_probe.py) | 178 个固定用例的 FFT `out=` 契约探测 |
 | [scripts/fft_param_diff_probe.py](scripts/fft_param_diff_probe.py) | FFT 参数差异探测 |
 | [scripts/arraydiff_compare_probe.py](scripts/arraydiff_compare_probe.py) | 比较器修复验证脚本 |
@@ -56,6 +58,21 @@
 - repeat2 的候选差异是官方 `np.allclose` 对复数 `inf + finite*j` 的比较器误报（无效差异），不是 FFT 功能缺陷。
 - 178 个 `out=` 契约用例在 NumPy 2.2.2、2.5.5、2.6.0rc1 上的机械 flagged 用例数分别为 60、36、36；相关结论见报告第 6.4 节和 [triage/](triage/)。
 
+### L3+ 增强实验（2026-12-24）
+
+| 运行 | 运行 ID | 预算(s) | 墙钟(s) | 轮次 | 测试数 | 含 FFT 测试数 | API 覆盖 | 候选 / 有效 / 无效 |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| b600 r2 | `ga_16HhhKrg` | 600 | 607.90 | 10 | 186 | 175 (94.1%) | 16/16 | 1 / 1\* / 0 |
+| b600 r3 | `ga_z2p7J1F1` | 600 | 600.24 | 9 | 169 | 161 (95.3%) | 16/16 | 1 / 1\* / 0 |
+| b600 r4 | `ga_lYyWcn8j` | 600 | 654.26 | 10 | 186 | 175 (94.1%) | 16/16 | 1 / 1\* / 0 |
+| b600 r5 | `ga_WtF1Wm0Y` | 600 | 619.58 | 9 | 169 | 152 (89.9%) | 16/16 | 1 / 1\* / 0 |
+| b1800 FFT | `ga_11rVp35e` | 1800 | 1812.26 | 26 | 458 | 444 (96.9%) | 16/16 | 3 / 3\* / 0 |
+| LinAlg b600 对照 | `ga_iW406Z7s` | 600 | 656.10 | 10 | 186 | — | 8 个 `np.linalg` API | 0 / 0 / 0 |
+
+- 统一比较器 b600 ×5（含上述 r2–r5 与 repeat3）：均覆盖 16/16 API，测试数 182.60 ± 14.22、轮次 9.80 ± 0.84、墙钟耗时 624.61 ± 22.63 秒；候选/有效/无效为 5/5/0，5 条均为待确认的跨版本 `np.inf` 非有限值模式差异，不是比较器误报。
+- b1800 的 3 条候选（`ch_5dt2pNrB`、`ch_UEMcYY26`、`ch_VcZkoE8x`）与 b600 的 4 条新候选均经 Docker 内 2.2.2/1.26.4 重跑及隔离 NumPy 2.5.5 复核：输出 shape/dtype 相同、有限值一致，差异集中在 NaN/Inf 掩码；2.5.5 均与 2.2.2 一致。7 条均补入 [triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md](triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md)，状态仍为“待确认 / 环境差异”。
+- LinAlg b600 对照的 4 个 invalid tests 两版本均报 `Singular matrix`，不是跨版本差异；该运行无候选差异。
+
 ## Triage 与上游状态
 
 Triage 记录共 7 条，状态规则见 [triage/README.md](triage/README.md)：
@@ -63,7 +80,7 @@ Triage 记录共 7 条，状态规则见 [triage/README.md](triage/README.md)：
 - **已确认（1 条）**：`ifft2`/`irfft2` 忽略 `out` 参数，对应上游已有 issue [#30909](https://github.com/numpy/numpy/issues/30909)，已在 NumPy 2.5.0 中修复，未重复提交。
 - **已提交（1 条）**：`numpy/numpy#33824` 报告 FFT 函数在长度为 1 的未变换轴上接受错误形状的 `out` 并静默广播；截至 2026-12-24 状态为 `open`，无 labels、无 comments，分类保持“待确认（疑似真实 bug）”。
 - **非缺陷（1 条）**：复数 `inf + finite*j` 场景下的比较器误报，分类为“无效输入或测试问题”。
-- **待确认（4 条）**：2 条设计差异（`out` 参数、`freq`/`device` 参数）、1 条环境差异（`np.inf` 输入下跨版本 NaN 模式）、1 条已知空 `axes` 上游问题族（#28890、#32973、#33654）。
+- **待确认（4 条）**：2 条设计差异（`out` 参数、`freq`/`device` 参数）、1 条环境差异（`np.inf` 输入下跨版本 NaN/Inf 模式，记录包含原始 repeat3、干净环境与 L3+ 共 10 条同类候选）、1 条已知空 `axes` 上游问题族（#28890、#32973、#33654）。
 
 ## 快速复现
 
@@ -88,7 +105,14 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-main-fft-b600 \
   arraydiff-numpy-222-1264 -b 600 -i 6 -m 16 -r /target > results/main_fft_subset_b600_run.log 2>&1
 ```
 
-运行开启比较器修复的重复实验，在命令中加入 `-e ARRAYDIFF_COMPARE_FIX=1`（完整命令见 [report/report.md](report/report.md) 第 10.2.2 节）。`out=` 契约探测、NumPy 2.5.5/2.6.0rc1 隔离安装和结果检查命令见报告 10.2.3–10.2.5 节；完整实验命令与输出摘要记录在 [notes/command-log.md](notes/command-log.md)。
+运行开启比较器修复的重复实验，在命令中加入 `-e ARRAYDIFF_COMPARE_FIX=1`（完整命令见 [report/report.md](report/report.md) 第 10.2.2 节）。运行 L3+ 增强批次（约 83 分钟，含 4×b600 FFT、b1800 FFT 和 LinAlg b600 对照）：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+bash scripts/run_l3plus_experiments.sh > results/l3plus_batch_stdout.log 2>&1
+```
+
+`out=` 契约探测、NumPy 2.5.5/2.6.0rc1 隔离安装、L3+ 与结果检查命令见报告 10.2.3–10.2.7 节；完整实验命令与输出摘要记录在 [notes/command-log.md](notes/command-log.md)。
 
 ## 干净环境复现检查
 

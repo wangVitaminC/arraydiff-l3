@@ -8,7 +8,7 @@
 
 ## 摘要
 
-本报告完成 ArrayDiff（FSE 2026）L3 复现与扩展。校验 Zenodo v2 artifact、运行 3 组官方示例并核验 NumPy-27902；为 FFT 类别新增 16 个 handler，在 NumPy 2.2.2 vs 1.26.4 上完成 b100 1 次、b600 3 次实验。b600 均覆盖 16/16 API，测试 152–203 个，候选差异 0/1/1（1 条比较器误报，1 条 `np.inf` NaN 模式差异待确认）。178 个 `out=` 用例确认 #30909 已修复，并提交 numpy/numpy#33824（open，待确认）。
+本报告完成 ArrayDiff（FSE 2026）L3 复现与扩展。校验 Zenodo v2 artifact、运行 3 组官方示例并核验 NumPy-27902；为 FFT 类别新增 16 个 handler，在 NumPy 2.2.2 vs 1.26.4 上完成 b100 1 次、b600 3 次主实验，并开展 L3+ 增强实验（统一比较器 b600 ×5、b1800 FFT、LinAlg b600 对照）。统一比较器 b600 ×5 均覆盖 16/16 API，测试数 182.60 ± 14.22，候选差异 5 条且全部为 `np.inf` 输入下的跨版本非有限值模式差异（待确认，非比较器误报）；b1800 生成 458 个测试、3 条同类候选；LinAlg 对照 0 候选、4 个 invalid tests 两版本均为 `Singular matrix`。178 个 `out=` 用例确认 #30909 已修复，并提交 numpy/numpy#33824（open，待确认）。
 
 ## 1. 引言与目标
 
@@ -21,6 +21,7 @@
 ### 1.2 本项目 L3 目标与范围
 
 - 目标：在官方 artifact 基础上，扩展到论文未覆盖的 **FFT API 类别**（16 个 handler），完成差分执行、triage，并争取提交上游 issue/PR。
+- L3+ 增强目标：在原始主实验之外，使用统一比较器补齐 5 次 b600 重复、1 次 b1800 FFT 运行和 1 次 LinAlg b600 对照，以提高重复次数、预算跨度和 API 类别对照的完整性。
 - 范围：NumPy 2.2.2 vs NumPy 1.26.4 官方框架对；FFT 子集实验；同版本 FFT `out=` 契约探测；不包含 CuPy/GPU 框架对。
 - 成功标准：扩展流程端到端可运行，结果可复现、可对比；是否被上游确认为新 bug 不作唯一标准。
 
@@ -140,9 +141,9 @@ print(np.dot(np.array([[np.nan, np.nan]]), np.array(0.)))
 
 - 框架对：NumPy 2.2.2 vs NumPy 1.26.4
 - 公共参数：`-i 6 -m 16 -r /target`
-- 预算：b100 为 100 秒；b600 三次均为 600 秒
+- 预算：主实验 b100 为 100 秒、b600 三次均为 600 秒；L3+ 批次另含 4 次 600 秒 FFT、1 次 1800 秒 FFT 和 1 次 600 秒 LinAlg 对照（见 4.5 节）
 - 随机种子：运行未传入随机种子参数
-- 比较器：b100、b600、b600 repeat2 使用官方比较器；b600 repeat3 开启 `ARRAYDIFF_COMPARE_FIX=1`
+- 比较器：主实验 b100、b600、b600 repeat2 使用官方比较器；b600 repeat3 及整个 L3+ 批次开启 `ARRAYDIFF_COMPARE_FIX=1`
 
 ### 4.2 指标口径
 
@@ -187,6 +188,24 @@ print(np.dot(np.array([[np.nan, np.nan]]), np.array(0.)))
 - FFT 冒烟生成的 API 为 `fft2, fftfreq, fftn, fftshift, ifftn, ifftshift, irfft2, irfftn, rfft, rfft2, rfftn`（11 个；b10 冒烟不代表 16 个 API 全覆盖）。
 - FFT 冒烟的 2 条候选差异来自 `ch_33qOnnOD` 与 `ch_X9qn2tYF`，测试均为 `np.fft.fft2(a47, norm='forward')`，输入 `a47` 为形状 `(8, 5)`、含 `np.inf` 的 `float64` 数组。两版本输出 `a49` 形状均为 `(8, 5)`、dtype 均为 `complex128`；NumPy 2.2.2 侧 NaN 37 个 / Inf 11 个，NumPy 1.26.4 侧 NaN 39 个 / Inf 11 个；位置 `[3,0]` 为 `inf-infj` vs `nan-infj`，位置 `[5,0]` 为 `inf+infj` vs `nan+infj`，`np.allclose(..., rtol=1e-7, equal_nan=True)` 返回 `False`。该差异与 6.3 节属于同一类跨版本非有限值输出模式差异，不是比较器 `inf+finite*j` 误报；状态仍为“待确认”，分类为环境差异，不视为新 bug，也不提交上游 issue。记录已补充至 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`。
 - 检查命令见 [10.2.6 干净环境复现检查](#1026-干净环境复现检查)，完整命令与输出摘要见 `notes/command-log.md`。
+
+### 4.5 L3+ 增强实验批次
+
+为回应小预算、少量重复和单一 API 类别覆盖的局限，2026-12-24 在原始主实验之外新增 L3+ 批次。该批次由 `scripts/run_l3plus_experiments.sh` 顺序执行，共 6 次运行，批次日志 `results/l3plus_batch.log` 记录开始 18:15:06、结束 19:37:51，耗时约 83 分钟，6 次退出码均为 0；新增输出约 264 MB（位于被 `.gitignore` 忽略的 `results/`）。
+
+| 运行 | 输出目录 | 预算 | Hook / 比较器 | 日志 | 运行 ID |
+|---|---|---:|---|---|---|
+| b600 r2 | `results/l3plus_b600_fix_r2` | `-b 600` | FFT 子集 + 比较器修复 | `results/l3plus_b600_fix_r2_run.log` | `ga_16HhhKrg` |
+| b600 r3 | `results/l3plus_b600_fix_r3` | `-b 600` | FFT 子集 + 比较器修复 | `results/l3plus_b600_fix_r3_run.log` | `ga_z2p7J1F1` |
+| b600 r4 | `results/l3plus_b600_fix_r4` | `-b 600` | FFT 子集 + 比较器修复 | `results/l3plus_b600_fix_r4_run.log` | `ga_lYyWcn8j` |
+| b600 r5 | `results/l3plus_b600_fix_r5` | `-b 600` | FFT 子集 + 比较器修复 | `results/l3plus_b600_fix_r5_run.log` | `ga_WtF1Wm0Y` |
+| b1800 | `results/l3plus_b1800_fix` | `-b 1800` | FFT 子集 + 比较器修复 | `results/l3plus_b1800_fix_run.log` | `ga_11rVp35e` |
+| LinAlg b600 | `results/l3plus_linalg_b600_fix` | `-b 600` | `ARRAYDIFF_API_SUBSET=LinAlg` + 比较器修复 | `results/l3plus_linalg_b600_fix_run.log` | `ga_iW406Z7s` |
+
+- 统一比较器：6 次均设置 `ARRAYDIFF_COMPARE_FIX=1`；FFT 运行设置 `ARRAYDIFF_ENABLE_FFT=1`、`ARRAYDIFF_API_SUBSET=Fft`。LinAlg 对照不启用 FFT 扩展，使用官方已有的 LinAlg handler 子集，用于检查同一 hook/比较器下其他 API 类别是否可运行并产生差异。
+- 与主实验合并统计时，统一比较器 b600 共 5 次：b600 repeat3（原始主实验已开启修复）+ L3+ 的 r2–r5；原始 b100、b600、repeat2 仍单独保留为官方比较器主实验（表 1）。
+- 正式运行前做过一次 LinAlg b10 预检（`results/l3plus_linalg_b10_pilot/ga_1lCCpaXK`，21 个测试，1 个 `np.linalg.norm`，无候选），用于确认 `ARRAYDIFF_API_SUBSET=LinAlg` 过滤生效。
+- 批次命令见 [10.2.7 L3+ 增强实验批次](#1027-l3-增强实验批次)，详细日志摘要见 `notes/command-log.md`。
 
 ## 5. 实验结果
 
@@ -260,14 +279,78 @@ print(np.dot(np.array([[np.nan, np.nan]]), np.array(0.)))
 | 官方示例（NumPy 2.2.2 vs 1.26.4） | 10/60/300 秒，各 1 次，默认 API 池 | 0 | 0 | 测试数 21/42/152；预算远小于论文实验 |
 | 本项目 FFT 子集 b100 | 100 秒，1 次，16 个 FFT API | 0 | 0 | 33 个测试，覆盖 12/16 API |
 | 本项目 FFT 子集 b600 | 600 秒，3 次独立重复，16 个 FFT API | 0/0/1\* | 0/1/0 | 测试数 152/169/203，三次均覆盖 16/16 API；有效差异 1\* 为待确认的跨版本 NaN 模式差异 |
+| 本项目 L3+ 统一比较器 b600 ×5 | 600 秒，5 次独立重复（含 repeat3），16 个 FFT API | 5\* | 0 | 测试数 169–203，均覆盖 16/16 API；5 条均为 `np.inf` 待确认环境差异，无比较器误报 |
+| 本项目 L3+ FFT b1800 | 1800 秒，1 次，16 个 FFT API | 3\* | 0 | 458 个测试，覆盖 16/16 API；3 条均为 `np.inf` 待确认环境差异 |
+| 本项目 L3+ LinAlg b600 对照 | 600 秒，1 次，8 个 `np.linalg` API | 0 | 0 | 186 个测试；`invalid_test_count=4`，两版本均 `Singular matrix`，非差异 |
 | 本项目 `out=` 契约探测 | 178 个固定用例 × 3 个 NumPy 版本 | — | — | flagged 用例数 60/36/36；属于补充契约探测，不计入差分执行候选统计 |
+
+\* 带星号的有效差异均为已核实的真实数组输出差异（含待确认的环境差异），不等同于已确认 bug；其中 repeat3、L3+ b600 ×5 的 5 条及 L3+ b1800 的 3 条均属同一类 `np.inf` 非有限值模式差异，不按独立 bug 计数。
 
 口径与差异分析：
 
 - **47/39 与 51/54 不是同一统计口径**。论文摘要/RQ2 的 47 个有效差异和 39 个无效差异是 ArrayDiff 各变体在 5 个框架对上的并集（跨变体、跨框架对去重）；artifact 的 `differences_with_valid_input.md` 则把基线的发现也纳入，因而 51 = 24（仅 ArrayDiff）+ 23（共同）+ 3（仅 TitanFuzz）+ 1（仅 Ghostwriter），其中 47 个来自 ArrayDiff。无效差异文档的 54 是 ArrayDiff 与 TitanFuzz 的并集；按论文 RQ2 的 54、15（仅 TitanFuzz）、14（仅 ArrayDiff）可推得共同 25 条。引用时必须注明来源，不能把 51/54 当作 ArrayDiff 单工具结果，也不能把 47/39 当作所有工具合计。
-- **预算、API 范围和运行次数差异很大，不能直接比较检出能力**。论文使用 10 小时总预算、最多 216 个 NumPy API、5 个框架对，并报告 5 次运行统计；本项目主实验为 100/600 秒、16 个 FFT API、单一框架对，且未固定随机种子。作为量级参考，论文表 4(c) 在 NumPy 2.2.2 vs 1.26.4 这一框架对上报告语义变体与 RA 的有效差异中位数为 6–7 条（GA 为 3、TitanFuzz 为 6、Ghostwriter 为 1），这是 10 小时全量 API 预算下的结果；本项目在 600 秒的 16 个 FFT API 子集上得到 0–1 条候选差异，与预算和范围相符，只能说明扩展流程可运行、600 秒内可覆盖全部 16 个 API，不能据此判断 ArrayDiff 的差异检出率高低。
-- **差异性质与论文发现具有一致性**。论文 RQ3 将复核的 37 条差异分为 19 个已验证 bug、8 个 API 变更和 10 个误报，并指出 Inf/NaN 等特殊值处理复杂、容易触发差异；本项目在 FFT 子集中同样观察到 1 条非有限值跨版本差异和 1 条比较器对复无穷大的误报，且 `out=` 契约探测确认了已在 2.5.0 修复的 #30909、已知空 `axes` 问题族、2.6.0rc1 已修复的次要数值问题以及已提交的 #33824。搜索式测试更容易覆盖 API 序列，而固定契约探测更容易命中 `out=` 形状、广播等结构化边界，两类方法在 FFT 扩展中是互补的。
+- **预算、API 范围和运行次数差异很大，不能直接比较检出能力**。论文使用 10 小时总预算、最多 216 个 NumPy API、5 个框架对，并报告 5 次运行统计；本项目主实验为 100/600 秒（L3+ 追加 1800 秒 FFT 与 LinAlg 600 秒对照）、16 个 FFT API、单一框架对，且未固定随机种子。作为量级参考，论文表 4(c) 在 NumPy 2.2.2 vs 1.26.4 这一框架对上报告语义变体与 RA 的有效差异中位数为 6–7 条（GA 为 3、TitanFuzz 为 6、Ghostwriter 为 1），这是 10 小时全量 API 预算下的结果；本项目原始 b600 得到 0–1 条候选差异，L3+ 统一比较器 b600 每次 1 条、b1800 3 条，且均为同一类非有限值模式差异，与预算和范围相符，只能说明扩展流程可运行、各预算下可覆盖全部 16 个 API，不能据此判断 ArrayDiff 的差异检出率高低。
+- **差异性质与论文发现具有一致性**。论文 RQ3 将复核的 37 条差异分为 19 个已验证 bug、8 个 API 变更和 10 个误报，并指出 Inf/NaN 等特殊值处理复杂、容易触发差异；本项目在 FFT 子集中同样观察到跨版本非有限值差异和比较器对复无穷大的误报，且 `out=` 契约探测确认了已在 2.5.0 修复的 #30909、已知空 `axes` 问题族、2.6.0rc1 已修复的次要数值问题以及已提交的 #33824。搜索式测试更容易覆盖 API 序列，而固定契约探测更容易命中 `out=` 形状、广播等结构化边界，两类方法在 FFT 扩展中是互补的。
 - **官方示例的 0 候选结果不代表失败**。三次官方示例预算只有 10–300 秒，远低于论文的 10 小时，且仅运行 3 次；它们的目的是验证 artifact 可加载、可执行及记录最小基线，而不是复现论文的差异检出数量。论文的 47/39/23 是 5 个框架对、长预算汇总的结果，本报告没有运行相应规模的 RQ2 全量实验，因此不对其做完整复现结论。
+- **L3+ 提升了重复次数与预算跨度，但仍不改变量级结论**。5 次统一比较器 b600 均覆盖 16/16 FFT API，每次恰好出现 1 条 `np.inf` 非有限值模式候选；b1800 生成 458 个测试、3 条同类候选。该类差异在多次运行中重复出现，但属于同一类环境/实现差异，不能按 5+3 条独立 bug 计数；论文的全量差异数量仍远高于本项目的单一框架对子集实验。
+
+### 5.5 L3+ 增强实验结果
+
+#### 5.5.1 统一比较器 b600 ×5
+
+表 5：统一开启 `ARRAYDIFF_COMPARE_FIX=1` 的 b600 ×5（含原始 repeat3 与 L3+ 新增 r2–r5）
+
+| 运行 | 运行 ID | 墙钟耗时(s) | 完成轮次 | 测试数 | 含 FFT 测试数 | 覆盖 API 数 | 候选差异 | 有效差异 | 无效差异 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| repeat3 (`main_fft_subset_b600_repeat3`) | `ga_u7dVPgSK` | 641.06 | 11 | 203 | 183 (90.1%) | 16/16 | 1 | 1\* | 0 |
+| b600 r2 (`l3plus_b600_fix_r2`) | `ga_16HhhKrg` | 607.90 | 10 | 186 | 175 (94.1%) | 16/16 | 1 | 1\* | 0 |
+| b600 r3 (`l3plus_b600_fix_r3`) | `ga_z2p7J1F1` | 600.24 | 9 | 169 | 161 (95.3%) | 16/16 | 1 | 1\* | 0 |
+| b600 r4 (`l3plus_b600_fix_r4`) | `ga_lYyWcn8j` | 654.26 | 10 | 186 | 175 (94.1%) | 16/16 | 1 | 1\* | 0 |
+| b600 r5 (`l3plus_b600_fix_r5`) | `ga_WtF1Wm0Y` | 619.58 | 9 | 169 | 152 (89.9%) | 16/16 | 1 | 1\* | 0 |
+
+表 6：统一比较器 b600 ×5 的统计汇总（样本标准差按 `ddof=1`）
+
+| 指标 | 五次观测值 | 均值 ± 样本标准差 | 范围 |
+|---|---|---:|---:|
+| 完成轮次 | 11, 10, 9, 10, 9 | 9.80 ± 0.84 | 9–11 |
+| 测试数 | 203, 186, 169, 186, 169 | 182.60 ± 14.22 | 169–203 |
+| 墙钟耗时(s) | 641.06, 607.90, 600.24, 654.26, 619.58 | 624.61 ± 22.63 | 600.24–654.26 |
+| 含 FFT 测试数 | 183, 175, 161, 175, 152 | 169.20 ± 12.46 | 152–183 |
+| 覆盖 API 数 | 16, 16, 16, 16, 16 | 16.00 ± 0.00 | 16–16 |
+
+- 5 次 b600 合计 913 个测试，均覆盖全部 16 个 FFT API；候选差异各 1 条，共 5 条，全部经复核为 `np.inf` 输入下的跨版本非有限值输出模式差异（有效但待确认，分类为环境差异），无效差异 0 条。
+- 与表 1 原始三次 b600（官方比较器）相比：统一比较器消除了 repeat2 的 `inf + finite*j` 误报；在 5 次统一口径运行中不再出现无效差异。`np.inf` 非有限值模式差异在 600 秒预算下可反复检出，但每次只出现 1 条同类候选。
+
+#### 5.5.2 b1800 FFT 与 LinAlg b600 对照
+
+表 7：L3+ 长预算 FFT 与非 FFT 类别对照
+
+| 运行 | 运行 ID | 预算(s) | 墙钟耗时(s) | 完成轮次 | 测试数 | 无效测试数 | 覆盖 API / 含 FFT 测试数 | 候选差异 | 有效差异 | 无效差异 | 备注 |
+|---|---|---:|---:|---:|---:|---:|---|---:|---:|---:|---|
+| b1800 FFT (`l3plus_b1800_fix`) | `ga_11rVp35e` | 1800 | 1812.26 | 26 | 458 | 0 | 16/16；444 (96.9%) | 3 | 3\* | 0 | 3 条均为 `np.inf` 非有限值模式差异 |
+| LinAlg b600 (`l3plus_linalg_b600_fix`) | `ga_iW406Z7s` | 600 | 656.10 | 10 | 186 | 4 | 8 个 `np.linalg` API；— | 0 | 0 | 0 | 4 个 invalid tests 两版本均为 `Singular matrix` |
+
+- b1800 的 3 条候选为 `ch_5dt2pNrB`、`ch_UEMcYY26`、`ch_VcZkoE8x`，调用分别为 `fftn(a547, norm='forward')`、`fftn(a5219, norm='ortho', axes=(0, 1, 2, 3), s=(4, 3, 8, 8))`、`fft(a6056, norm='forward')`；输入均含 `np.inf`，复核细节见 6.3 节和 triage 记录。
+- LinAlg b600 对照生成 8 个 `np.linalg` API：`det`、`inv`、`matrix_power`、`matrix_rank`、`norm`、`pinv`、`solve`、`tensorinv`；4 个无效测试（`6/ch_0ASSy532`、`6/ch_u73laHkh`、`8/ch_BnWD0sBf`、`9/ch_IGmu9C5U`）在 a/b 两侧均返回 `result.txt=0` 且报 `Singular matrix`，不是跨版本差异；未生成 `reports/bugs/`。该对照说明官方 LinAlg handler 子集可在相同 hook 与比较器下运行，但不属于本项目新增 API 扩展。
+
+#### 5.5.3 L3+ 新增候选差异复核
+
+L3+ 的 7 条新候选（r2–r5 各 1 条 + b1800 3 条）在 `results/l3plus_triage_20261224/` 中分别用 Docker 内 NumPy 2.2.2 与 1.26.4 重跑最小测试，再用宿主隔离的 NumPy 2.5.5 重跑：
+
+表 8：L3+ 新增 7 条候选的输出差异摘要
+
+| 运行 / 候选 | 调用 | 输入（shape，`np.inf` 数） | 输出（shape，dtype） | NaN 数 2.2.2 / 1.26.4 | Inf 数 2.2.2 / 1.26.4 | 2.5.5 复核 |
+|---|---|---|---:|---:|---:|---|
+| b600 r2 `ch_IICzp2aZ` | `np.fft.ifft(a309, norm='ortho')` | `a309` `(1, 8)`，1 | `a312` `(1, 8)` complex128 | 0 / 4 | 8 / 8 | 与 2.2.2 一致 |
+| b600 r3 `ch_PPkjg02S` | `np.fft.rfft2(a450, s=(8, 2))` | `a450` `(5, 10, 1)`，4 | `a482` `(5, 8, 2)` complex128 | 0 / 8 | 64 / 64 | 与 2.2.2 一致 |
+| b600 r4 `ch_59Vk6DYS` | `np.fft.ifft2(a27, norm='forward', s=(8, 4))` | `a27` `(7, 10)`，7 | `a130` `(8, 4)` complex128 | 26 / 30 | 18 / 18 | 与 2.2.2 一致 |
+| b600 r5 `ch_LYHXmBKu` | `np.fft.irfftn(a129, axes=(0, 1), s=(8, 2))` | `a129` `(8, 1)`，1 | `a152` `(8, 2)` float64 | 0 / 8 | 8 / 8 | 与 2.2.2 一致 |
+| b1800 `ch_5dt2pNrB` | `np.fft.fftn(a547, norm='forward')` | `a547` `(1, 8)`，1 | `a4593` `(1, 8)` complex128 | 0 / 4 | 8 / 8 | 与 2.2.2 一致 |
+| b1800 `ch_UEMcYY26` | `np.fft.fftn(a5219, norm='ortho', axes=(0, 1, 2, 3), s=(4, 3, 8, 8))` | `a5219` `(2, 2, 3, 2)`，4 | `a5343` `(4, 3, 8, 8)` complex128 | 720 / 736 | 224 / 152 | 与 2.2.2 一致 |
+| b1800 `ch_VcZkoE8x` | `np.fft.fft(a6056, norm='forward')` | `a6056` `(1, 8)`，2 | `a7701` `(1, 8)` complex128 | 3 / 5 | 7 / 5 | 与 2.2.2 一致 |
+
+- 7 条候选在 2.2.2 与 1.26.4 两侧 `result.txt` 均为 `1`，输出 shape/dtype 相同；两侧均为有限值的元素 `max_abs_diff=0.0`；差异全部发生在 NaN/Inf 掩码位置。`ch_UEMcYY26`、`ch_VcZkoE8x` 还出现 Inf 掩码数量差异，但仍属于含 `np.inf` 输入的跨版本非有限值输出模式差异。
+- 7 条在隔离 NumPy 2.5.5 下的输出在 `np.allclose(rtol=1e-7, equal_nan=True)` 下均与 2.2.2 侧一致、与 1.26.4 侧不一致；加上已复核的 repeat3，统一比较器下的 8 条 FFT 候选（5 条 b600 + 3 条 b1800）均归为同类待确认环境差异。
 
 ## 6. 差异 Triage
 
@@ -279,7 +362,7 @@ print(np.dot(np.array([[np.nan, np.nan]]), np.array(0.)))
 | FFT `freq`/`device` 参数差异 | 待确认 | 设计差异 | 否 |
 | FFT `out` 参数差异 | 待确认 | 设计差异 | 否 |
 | `fftn` `inf+finite*j` 比较器误报 | 非缺陷 | 无效输入或测试问题 | 否 |
-| `np.inf` 输入下跨版本 NaN/Inf 模式差异 | 待确认 | 环境差异 | 否 |
+| `np.inf` 输入下跨版本 NaN/Inf 模式差异 | 待确认 | 环境差异 | 否（记录包含原始 repeat3、干净环境与 L3+ 共 10 条同类候选） |
 | 空 `axes=()` 下返回输入/忽略 `out`/`IndexError` | 待确认 | 已知上游问题（#28890、#32973、#33654） | 否（不重复提交） |
 | 错误形状 `out` 在 size-1 未变换轴上被广播接受 | 已提交 | 待确认（疑似真实 bug） | 是：numpy/numpy#33824（open） |
 
@@ -302,6 +385,7 @@ print(np.dot(np.array([[np.nan, np.nan]]), np.array(0.)))
 - 可能来源：NumPy 2.0 的 pocketfft gufunc 重构（PR `numpy/numpy#25536`），但尚未做源码级逐调用验证，标记为待确认。
 - 提交判断：输入含 `np.inf` 时 FFT 结果在数学上未定义，NumPy 文档未承诺 NaN/Inf 传播模式，维护者可能视为实现细节。因此分类为“环境差异（待确认）”，不宣称新 bug，不提交 issue。记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`。
 - 干净环境补充：4.4 节 FFT b10 冒烟中，`np.fft.fft2(a47, norm='forward')`（`a47` 含 `np.inf`、形状 `(8, 5)`）也出现同类跨版本非有限值模式差异：2.2.2 侧 NaN 37 个 / Inf 11 个，1.26.4 侧 NaN 39 个 / Inf 11 个，位置 `[3,0]` 与 `[5,0]` 为 `inf±infj` vs `nan±infj`。已补充至同一 triage 记录，状态仍为待确认/环境差异。
+- L3+ 补充：r2–r5 与 b1800 新增 7 条候选（`ch_IICzp2aZ`、`ch_PPkjg02S`、`ch_59Vk6DYS`、`ch_LYHXmBKu`、`ch_5dt2pNrB`、`ch_UEMcYY26`、`ch_VcZkoE8x`），涉及 `ifft`、`rfft2`、`ifft2`、`irfftn`、`fftn`、`fft`，输入均含 `np.inf`。在 Docker 内分别用 NumPy 2.2.2/1.26.4 重跑最小测试均可复现；输出 shape/dtype 相同，两侧均有限的元素 `max_abs_diff=0.0`，差异集中在 NaN/Inf 掩码位置（其中 `ch_UEMcYY26`、`ch_VcZkoE8x` 还伴随 Inf 掩码数量差）。宿主隔离 NumPy 2.5.5 下 7 条输出均与 2.2.2 一致、与 1.26.4 不一致。加上 repeat3 与干净环境 2 条，目前同一 triage 记录中共有 10 条同类候选（统一比较器 FFT 运行 8 条：5 条 b600 + 3 条 b1800），仍全部保持“待确认 / 环境差异”，不宣称新 bug、不提交上游 issue；详细表格见 5.5.3 节及 triage 记录补充章节。
 
 ### 6.4 系统化 `out=` 契约探测发现
 
@@ -342,6 +426,7 @@ r = np.fft.fft(x, axis=-1, out=out)
 - 版本核实：隔离安装的 NumPy 2.5.5 与 2.2.2 结果逐元素一致（`equal_nan=True`），与 1.26.4 仍有 4 个实部位置差异。可能来源是 NumPy 2.0 的 pocketfft gufunc 重构（PR `numpy/numpy#25536`），但未做源码级逐调用验证，标记为待确认。
 - 为何不作为 bug 提交：输入含 `np.inf` 时 FFT 结果数学上未定义，文档未承诺 NaN/Inf 传播模式，上游可能将其视为实现细节；因此本项目仅将其记录为“跨版本真实输出差异 / 环境差异（待确认）”，作为有效差异保留，不提交 issue。记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`。
 - 干净环境补充：4.4 节 FFT b10 冒烟中 `np.fft.fft2` 对含 `np.inf` 输入也出现同类跨版本非有限值模式差异（2 条候选），已记录到同一 triage 记录，仍为待确认/环境差异。
+- L3+ 补充：新增 7 条候选覆盖 `ifft`、`rfft2`、`ifft2`、`irfftn`、`fftn`、`fft` 等 6 个 API/入口；在 2.2.2 与 1.26.4 间均复现，且 2.5.5 输出与 2.2.2 一致。该批次使同类待确认候选扩展到统一比较器下 8 条（5 条 b600 + 3 条 b1800），但它们是同一类跨版本实现差异，不作为多个独立 bug 计数，也不改变“不作为 bug issue 提交”的判断。
 
 ### 7.3 比较器非有限值误报与修复
 
@@ -362,23 +447,23 @@ r = np.fft.fft(x, axis=-1, out=out)
 与论文工作相比：
 
 - **补充范围**：论文的 216 个 NumPy API 主题集中在创建、操作和基础数学运算，官方默认 handler 池没有系统性的 FFT 家族；本项目加入 16 个 FFT handler，覆盖 1D/2D/N-D 正逆变换、实数变换、shift 和 freq，并在 600 秒内稳定覆盖全部 16 个 API，说明 ArrayDiff 的测试序列框架可以承载新 API 类别。
-- **结果量级**：论文在 5 个框架对、10 小时预算和 5 次运行下报告 47 个有效差异、39 个无效差异，其中 23 个被确认为 bug 或文档问题。本项目是 100/600 秒、单一框架对、16 个 API 的 FFT 子集，b600 三次得到候选差异 0/1/1（有效差异 1\* 条且待确认，无效差异 1 条），不能与之直接比较检出能力；它主要说明扩展流程端到端可运行以及小预算下覆盖稳定。
+- **结果量级**：论文在 5 个框架对、10 小时预算和 5 次运行下报告 47 个有效差异、39 个无效差异，其中 23 个被确认为 bug 或文档问题。本项目是 100/600/1800 秒、单一框架对、16 个 API 的 FFT 子集：原始 b600 三次得到候选差异 0/1/1（有效差异 1\* 条且待确认，无效差异 1 条）；L3+ 统一比较器 b600 ×5 得到 5 条同类待确认候选，b1800 得到 3 条同类候选，LinAlg 对照 0 候选。结果仍不能与论文直接比较检出能力，主要说明扩展流程端到端可运行、多预算下可稳定覆盖全部 API，并能复现同类非有限值差异。
 - **差异类型**：论文 RQ3 将有效差异归因于程序 bug、API 变更和平台/数值误差，并特别指出 Inf/NaN 等特殊值处理和参数误用容易触发差异；同时其复核的 37 条差异中有 10 条为误报。FFT 扩展中的 1 条跨版本 NaN 模式差异、1 条比较器复无穷大误报，以及系统化 `out=` 探测发现的 #30909（参数被忽略）、空 `axes` 问题族和 #33824（错误形状 `out` 被广播接受），与论文观察到的类型相吻合，同时补充了参数契约/广播边界这一角度。
 - **方法互补**：论文的搜索式测试擅长生成多 API 调用序列，但随机生成难以稳定命中精确的 `out=` 形状、dtype、别名或长度为 1 的未变换轴组合；本项目用 178 个固定用例的契约探测补足了这部分覆盖，并据此发现/核实了上游问题。该探测是手工设计的补充手段，不替代论文的自动测试生成。
 
 ### 8.2 局限与威胁
 
-- **范围局限**：只覆盖 NumPy 2.2.2 vs 1.26.4 单一 CPU 框架对和 16 个 FFT API，没有复现论文的 CuPy/GPU、Octave 或跨架构框架对，也没有覆盖论文 216 个 NumPy API 的全量实验；因此结果不能直接外推到其他框架、其他 API 类别或论文的总体差异数量。
-- **预算与重复次数有限**：主实验仅 100 秒 1 次和 600 秒 3 次，远小于论文的 10 小时预算和 5 次运行；600 秒下完成轮次 8–11、测试数 152–203，API 覆盖波动较大，候选差异仅 0/1/1 条，无法估计稳定的差异检出率，也不足以做显著性检验。
+- **范围局限**：只覆盖 NumPy 2.2.2 vs 1.26.4 单一 CPU 框架对和 16 个 FFT API；LinAlg b600 仅作为现有官方 handler 的 1 次对照，不是完整的新类别实验，也没有复现论文的 CuPy/GPU、Octave 或跨架构框架对以及 216 个 NumPy API 的全量实验；因此结果不能直接外推到其他框架、其他 API 类别或论文的总体差异数量。
+- **预算与重复次数有限**：主实验为 100 秒 1 次和 600 秒 3 次；L3+ 虽追加 4 次 600 秒 FFT、1 次 1800 秒 FFT 和 1 次 600 秒 LinAlg 对照，使实验性 ArrayDiff 运行达到 10 次，但仍远小于论文的 10 小时预算和 5 个框架对。600 秒下完整轮次/测试数仍因无固定种子而波动（统一比较器 b600 为 9–11 轮、169–203 个测试），候选差异高度集中在同一类 `np.inf` 非有限值模式，无法据此估计稳定的差异检出率，也不足以做显著性检验。
 - **缺少固定随机种子**：程序未提供/未传入固定随机种子，三次 b600 是独立重复采样；虽然记录了样本标准差，但不能逐测试精确重放，轮次和测试数的波动也主要来自预算检查发生在轮次之间的机制。
 - **生成器与契约探测的覆盖有限**：FFT handler 限制输入数组大小不超过 128，主要使用 `int64`、`float64` 和 `complex128` 等简单 dtype，搜索式生成未必能命中所有 `n/s/axes/norm/out` 组合；178 个固定用例的 `out=` 探测是手工设计的，不是穷尽所有形状、步长、别名、只读、dtype 转换或异常类型的全覆盖，可能遗漏其他契约问题。
-- **比较器与指标口径**：默认仍使用官方 `np.allclose(..., rtol=1e-7, equal_nan=True)`，其复数非有限值行为会在 NumPy 2.2.x 上产生误报；本项目新增的 `ARRAYDIFF_COMPARE_FIX=1` 修复仅在 repeat3 开启，尚未被上游采纳或验证，且“有效差异”包含待确认的环境差异，不等于已确认 bug。
+- **比较器与指标口径**：默认仍使用官方 `np.allclose(..., rtol=1e-7, equal_nan=True)`，其复数非有限值行为会在 NumPy 2.2.x 上产生误报；本项目新增的 `ARRAYDIFF_COMPARE_FIX=1` 修复在 b600 repeat3 与整个 L3+ 批次（r2–r5、b1800、LinAlg b600）开启，原始 b100/b600/repeat2 保持官方基线，该修复尚未被上游采纳或验证；“有效差异”包含待确认的环境差异，不等于已确认 bug。
 - **未复现全量 RQ1/RQ2**：未重新运行 5 个 LLM 模型的需求迁移和 5 个框架对的完整实验，也未调用 LLM API；artifact 完整性校验和官方示例只能支持“可加载、可运行、最小基线”的结论，不能支持对论文全量数字的复现结论。
 - **上游状态未定**：#33824 截至 2026-12-24 仍为 open、无维护者反馈，不能宣称“已确认新 bug”；#30909 的确认和空 `axes` 问题族的判断基于截至该日期的上游版本与 issue 状态，未来版本变化可能使状态过期。
 
 ### 8.3 改进方向
 
-- **固定随机种子并增加重复次数**：在不改变官方基线的前提下，可增加一个只读 hook 记录随机来源/测试生成种子，或为对比实验增加 5–10 次独立重复和预算梯度（如 300/600/1800 秒），报告样本方差和置信区间；同时保留每次运行的完整测试目录以支持回放和去重分析。
+- **固定随机种子并继续增加重复与预算梯度**：L3+ 已将 FFT 的统一比较器重复增加到 5 次 600 秒并补充 1 次 1800 秒；后续可在不改官方基线的前提下增加只读 hook 记录随机来源/测试生成种子，进一步扩展到 300/1800/3600 秒梯度或更多重复，报告样本方差和置信区间，并保留每次运行的完整测试目录以支持回放和去重分析。
 - **扩展到更多 API 类别与框架对**：在 CPU 环境先扩展到 `linalg`、多项式、随机数等论文未系统覆盖或具有复杂输入需求的类别；如硬件和预算允许，再评估 CuPy/GPU 或 Octave 框架对，但需先确认显卡、CUDA 镜像和额外实验成本。
 - **加强 FFT 生成器与契约探测**：在 handler 中增加更多合法 dtype、广播形状、非有限值和参数组合；将固定探测扩展为参数化矩阵（`n/s/axes/norm/out`、别名、非连续 stride、只读、dtype cast、空 `axes`、轴长度 1 等），并把探测结果与搜索式测试结果按 API 和差异类型关联。
 - **改进比较器并推动上游修复**：为本项目已验证的复数非有限值误报补充最小回归测试和更完整的比较器验证，评估其在不同 NumPy 版本上的行为；若上游接受，可提出仅针对非有限值比较语义的测试或文档建议。
@@ -387,11 +472,11 @@ r = np.fft.fft(x, axis=-1, out=out)
 
 ## 9. 结论
 
-本项目完成了 L3 的既定目标：在官方 artifact 上核验了文件完整性（2,771,009 个文件与清单匹配，54 个代码文件中 53 个与镜像一致）、Docker 镜像加载、三次官方示例（21/42/152 个测试，候选差异均为 0）和典型差异 NumPy-27902；随后为论文未覆盖的 FFT API 类别新增 16 个 handler 和可选的比较器非有限值修复，在 NumPy 2.2.2 vs 1.26.4 框架对上完成 b100 与三次 b600 主实验，并用 178 个固定用例在三版 NumPy 上系统探测 `out=` 契约。
+本项目完成了 L3 及 L3+ 的既定目标：在官方 artifact 上核验了文件完整性（2,771,009 个文件与清单匹配，54 个代码文件中 53 个与镜像一致）、Docker 镜像加载、三次官方示例（21/42/152 个测试，候选差异均为 0）和典型差异 NumPy-27902；随后为论文未覆盖的 FFT API 类别新增 16 个 handler 和可选的比较器非有限值修复，在 NumPy 2.2.2 vs 1.26.4 框架对上完成 b100 与三次 b600 主实验，并完成 L3+ 批次（统一比较器 b600 ×5、b1800 FFT、LinAlg b600 对照），最后用 178 个固定用例在三版 NumPy 上系统探测 `out=` 契约。
 
-主要定量结果是：b100 生成 33 个测试、覆盖 12/16 个 API、候选差异 0；三次 b600 分别生成 152/169/203 个测试，均覆盖 16/16 个 API，候选差异为 0/1/1（有效差异 0/0/1*，其中 1* 为 `np.inf` 输入下待确认的跨版本 NaN 模式差异；无效差异 0/1/0，为比较器对复无穷大的误报）。配合 `ARRAYDIFF_COMPARE_FIX=1` 的 repeat3 表明修复比较器后仍能保留真实输出差异。系统化探测确认 #30909（`ifft2`/`irfft2`/`hfft` 忽略 `out`）已在 NumPy 2.5.0 中修复，空 `axes` 行为属于已知上游问题族，2.6.0rc1 已修复多轴 `s` 的次要数值问题，并提交了候选契约缺陷 #33824。
+主要定量结果是：b100 生成 33 个测试、覆盖 12/16 个 API、候选差异 0；原始三次 b600 分别生成 152/169/203 个测试，均覆盖 16/16 个 API，候选差异为 0/1/1（有效差异 0/0/1*，其中 1* 为 `np.inf` 输入下待确认的跨版本 NaN 模式差异；无效差异 0/1/0，为比较器对复无穷大的误报）。L3+ 的统一比较器 b600 ×5 均覆盖 16/16 API，测试数 182.60 ± 14.22、轮次 9.80 ± 0.84、墙钟耗时 624.61 ± 22.63 秒，候选/有效/无效为 5/5/0，且 5 条均为同类待确认环境差异；b1800 生成 458 个测试、444 个含 FFT 测试、覆盖 16/16 API，候选/有效/无效为 3/3/0；LinAlg b600 对照生成 186 个测试、8 个 `np.linalg` API、0 候选，4 个 invalid tests 两版本均为 `Singular matrix`。新增 7 条候选经最小测试重跑与 NumPy 2.5.5 复核，均与 2.2.2 一致、与 1.26.4 不同。系统化探测确认 #30909（`ifft2`/`irfft2`/`hfft` 忽略 `out`）已在 NumPy 2.5.0 中修复，空 `axes` 行为属于已知上游问题族，2.6.0rc1 已修复多轴 `s` 的次要数值问题，并提交了候选契约缺陷 #33824。
 
-Triage 共形成 7 条记录：1 条已确认（上游 #30909，已修复，未重复提交）、1 条已提交待确认（#33824，截至 2026-12-24 open、无维护者反馈）、1 条非缺陷（比较器误报）、4 条待确认（2 条设计差异、1 条环境差异、1 条已知空 `axes` 上游问题）。本报告没有复现论文 47/39/23 的全量数字，也没有宣称发现或确认新 bug；#33824 的最终分类仍待上游维护者判断。总体而言，FFT 扩展验证了 ArrayDiff 流程适配新 API 类别的可行性，并提供了可复现的定量基线、triage 记录和上游 issue 交付物。
+Triage 共形成 7 条记录：1 条已确认（上游 #30909，已修复，未重复提交）、1 条已提交待确认（#33824，截至 2026-12-24 open、无维护者反馈）、1 条非缺陷（比较器误报）、4 条待确认（2 条设计差异、1 条环境差异、1 条已知空 `axes` 上游问题）。环境差异记录现包含 10 条同类候选（含 L3+ 7 条；统一比较器 FFT 运行 8 条），均为待确认状态，不按独立 bug 计数。本报告没有复现论文 47/39/23 的全量数字，也没有宣称发现或确认新 bug；#33824 的最终分类仍待上游维护者判断。总体而言，FFT 扩展验证了 ArrayDiff 流程适配新 API 类别的可行性，并提供了可复现的定量基线、triage 记录和上游 issue 交付物。
 
 ## 10. 交付物与复现指南
 
@@ -400,6 +485,7 @@ Triage 共形成 7 条记录：1 条已确认（上游 #30909，已修复，未�
 | 路径 | 内容 |
 |---|---|
 | `scripts/arraydiff_subset_hook/` | FFT handler、比较器修复、sitecustomize hook |
+| `scripts/run_l3plus_experiments.sh` | L3+ 批次脚本（4×b600 FFT、b1800 FFT、LinAlg b600 对照） |
 | `scripts/fft_out_contract_probe.py` | 178 用例 FFT `out=` 契约探测 |
 | `scripts/fft_param_diff_probe.py` | FFT 参数差异探测 |
 | `notes/` | 实验记录、命令日志、机制笔记、issue 草稿 |
@@ -524,6 +610,7 @@ ARRAYDIFF_PROBE_NUMPY_PATH="C:/Users/Len/AppData/Local/Temp/arraydiff-numpy260rc
 #### 10.2.5 结果检查
 
 - 主实验：查看各输出目录下的 `reports/statistics.csv` 与 `reports/bugs/bugs.csv`（如有）；日志位于 `results/main_fft_subset_*_run.log`。
+- L3+ 增强实验：查看 `results/l3plus_b600_fix_r{2,3,4,5}`、`results/l3plus_b1800_fix`、`results/l3plus_linalg_b600_fix` 下的 `reports/statistics.csv` 与 `reports/bugs/bugs.csv`（如有）；日志位于 `results/l3plus_*_run.log`，批次时间线位于 `results/l3plus_batch.log`；候选最小测试复核产物位于 `results/l3plus_triage_20261224/`。
 - 契约探测：检查 `results/fft_out_contract/numpy_222.json`、`numpy_255.json`、`numpy_260rc1.json` 中的 `case_count` 与 `flagged_cases`。
 - 干净环境检查：查看 `results/clean_env_check_20261224/example_b10/ga_5S5fa6zl/reports/statistics.csv`、`results/clean_env_check_20261224/fft_b10/ga_5AdkG5CK/reports/statistics.csv` 及 `.../fft_b10/ga_5AdkG5CK/reports/bugs/bugs.csv`。
 - 完整命令、输出和路径说明见 `notes/command-log.md`；相关机制说明见 `notes/fuzzer-mechanics.md`。
@@ -550,6 +637,29 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-clean-fft-b10 \
 
 本次运行结果：两次退出码均为 0；`statistics.csv` 中 `test_count=21`、`invalid_test_count=0`；FFT 运行日志含 `[arraydiff-hook] FFT extension enabled (16 handlers)`，生成 11 个 FFT API；`reports/bugs/` 含 2 条与 `np.inf` 输入相关的待确认非有限值模式候选（见 4.4 节）。
 
+#### 10.2.7 L3+ 增强实验批次
+
+在仓库根目录顺序运行 L3+ 批次脚本（预计约 83 分钟、新增约 264 MB；脚本内部对 FFT 运行设置 `ARRAYDIFF_ENABLE_FFT=1`、`ARRAYDIFF_API_SUBSET=Fft`、`ARRAYDIFF_COMPARE_FIX=1`，对 LinAlg 只设置 `ARRAYDIFF_API_SUBSET=LinAlg` 与 `ARRAYDIFF_COMPARE_FIX=1`）：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+bash scripts/run_l3plus_experiments.sh > results/l3plus_batch_stdout.log 2>&1
+```
+
+脚本会依次生成 `results/l3plus_b600_fix_r2`–`r5`、`results/l3plus_b1800_fix`、`results/l3plus_linalg_b600_fix`；如只复现 LinAlg 对照，可单独运行：
+
+```bash
+mkdir -p results/l3plus_linalg_b600_fix
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-l3plus-linalg-b600 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_API_SUBSET=LinAlg -e ARRAYDIFF_COMPARE_FIX=1 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/l3plus_linalg_b600_fix,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 600 -i 6 -m 16 -r /target \
+  > results/l3plus_linalg_b600_fix_run.log 2>&1
+```
+
+批次结果与 7 条新增候选的复核记录见 4.5、5.5、6.3 节和 `notes/command-log.md`；候选重跑产物 `results/l3plus_triage_20261224/` 由各最小测试在 2.2.2、1.26.4 与隔离 2.5.5 下分别生成。
+
 ### 10.3 结果文件索引
 
 | 文件 | 说明 |
@@ -563,6 +673,12 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-clean-fft-b10 \
 | `results/main_fft_subset_b600_repeat3_run.log` | b600 第 3 次日志 |
 | `results/clean_env_check_20261224/example_b10_run.log` | 干净环境官方示例日志（4.4 节） |
 | `results/clean_env_check_20261224/fft_b10_run.log` | 干净环境 FFT 子集冒烟日志（4.4 节） |
+| `results/l3plus_batch.log` | L3+ 批次时间线与各运行状态（4.5 节） |
+| `results/l3plus_b600_fix_r2_run.log`–`r5_run.log` | L3+ 4 次 b600 FFT 日志 |
+| `results/l3plus_b1800_fix_run.log` | L3+ b1800 FFT 日志 |
+| `results/l3plus_linalg_b600_fix_run.log` | L3+ LinAlg b600 对照日志 |
+| `results/l3plus_linalg_b10_pilot_run.log` | LinAlg b10 预检日志 |
+| `results/l3plus_triage_20261224/` | L3+ 7 条候选在 2.2.2/1.26.4/2.5.5 下的最小测试复核产物 |
 
 ## 附录
 
@@ -576,13 +692,13 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-clean-fft-b10 \
 | [20261224-numpy-222-1264-fft-out-parameter.md](../triage/20261224-numpy-222-1264-fft-out-parameter.md) | 待确认 | 设计差异 | NumPy 1.26.4 与 2.2.2 在 FFT `out` 参数支持上的差异；未提交 |
 | [20261224-numpy-222-1264-fft-freq-device-parameter.md](../triage/20261224-numpy-222-1264-fft-freq-device-parameter.md) | 待确认 | 设计差异 | FFT `freq`/`device` 参数差异；未提交 |
 | [20261224-numpy-222-1264-fftn-inf-allclose-false-positive.md](../triage/20261224-numpy-222-1264-fftn-inf-allclose-false-positive.md) | 非缺陷 | 无效输入或测试问题 | 官方比较器对复数 `inf + finite*j` 的误报，不是 FFT 功能缺陷；未提交 |
-| [20261224-numpy-222-1264-fft-inf-nan-pattern.md](../triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md) | 待确认 | 环境差异 | `np.inf` 输入下跨版本 NaN 模式差异；2.5.5 仍复现；未提交 |
+| [20261224-numpy-222-1264-fft-inf-nan-pattern.md](../triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md) | 待确认 | 环境差异 | `np.inf` 输入下跨版本 NaN/Inf 模式差异；含 L3+ 7 条与干净环境 2 条，共 10 条同类候选；2.5.5 与 2.2.2 一致；未提交 |
 | [20261224-numpy-222-255-fft-empty-axes-out.md](../triage/20261224-numpy-222-255-fft-empty-axes-out.md) | 待确认 | 真实 bug（已知上游问题） | 关联 #28890、#32973、#33654；不重复提交 |
 | [20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md](../triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md) | 已提交 | 待确认（疑似真实 bug） | 已提交 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)；截至 2026-12-24 open，无 labels/comments |
 
 ### 附录 B：运行 ID、日志与原始 `reports/` 路径
 
-所有运行结果位于仓库本地 `results/`，该目录已被 `.gitignore` 忽略、不进入 git。下表列出官方示例、FFT 主实验与干净环境复现检查的运行 ID 和关键路径：
+所有运行结果位于仓库本地 `results/`，该目录已被 `.gitignore` 忽略、不进入 git。下表列出官方示例、FFT 主实验、L3+ 增强实验与干净环境复现检查的运行 ID 和关键路径：
 
 | 实验 | 运行 ID | 日志 | 原始 `reports/` 路径 |
 |---|---|---|---|
@@ -595,8 +711,14 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-clean-fft-b10 \
 | FFT b600 repeat3 | `ga_u7dVPgSK` | [main_fft_subset_b600_repeat3_run.log](../results/main_fft_subset_b600_repeat3_run.log) | [statistics.csv](../results/main_fft_subset_b600_repeat3/ga_u7dVPgSK/reports/statistics.csv)；[bugs.csv](../results/main_fft_subset_b600_repeat3/ga_u7dVPgSK/reports/bugs/bugs.csv) 及 `bugs/ch_kX5u4nQU`、`bugs/ch_kX5u4nQU_minimal` |
 | 干净环境官方示例 | `ga_5S5fa6zl` | [example_b10_run.log](../results/clean_env_check_20261224/example_b10_run.log) | [statistics.csv](../results/clean_env_check_20261224/example_b10/ga_5S5fa6zl/reports/statistics.csv) |
 | 干净环境 FFT b10 冒烟 | `ga_5AdkG5CK` | [fft_b10_run.log](../results/clean_env_check_20261224/fft_b10_run.log) | [statistics.csv](../results/clean_env_check_20261224/fft_b10/ga_5AdkG5CK/reports/statistics.csv)；[bugs.csv](../results/clean_env_check_20261224/fft_b10/ga_5AdkG5CK/reports/bugs/bugs.csv) 及 `bugs/ch_33qOnnOD`、`bugs/ch_33qOnnOD_minimal`、`bugs/ch_X9qn2tYF`、`bugs/ch_X9qn2tYF_minimal` |
+| L3+ FFT b600 r2 | `ga_16HhhKrg` | [l3plus_b600_fix_r2_run.log](../results/l3plus_b600_fix_r2_run.log) | [statistics.csv](../results/l3plus_b600_fix_r2/ga_16HhhKrg/reports/statistics.csv)；[bugs.csv](../results/l3plus_b600_fix_r2/ga_16HhhKrg/reports/bugs/bugs.csv) 及 `bugs/ch_IICzp2aZ`、`bugs/ch_IICzp2aZ_minimal` |
+| L3+ FFT b600 r3 | `ga_z2p7J1F1` | [l3plus_b600_fix_r3_run.log](../results/l3plus_b600_fix_r3_run.log) | [statistics.csv](../results/l3plus_b600_fix_r3/ga_z2p7J1F1/reports/statistics.csv)；[bugs.csv](../results/l3plus_b600_fix_r3/ga_z2p7J1F1/reports/bugs/bugs.csv) 及 `bugs/ch_PPkjg02S`、`bugs/ch_PPkjg02S_minimal` |
+| L3+ FFT b600 r4 | `ga_lYyWcn8j` | [l3plus_b600_fix_r4_run.log](../results/l3plus_b600_fix_r4_run.log) | [statistics.csv](../results/l3plus_b600_fix_r4/ga_lYyWcn8j/reports/statistics.csv)；[bugs.csv](../results/l3plus_b600_fix_r4/ga_lYyWcn8j/reports/bugs/bugs.csv) 及 `bugs/ch_59Vk6DYS`、`bugs/ch_59Vk6DYS_minimal` |
+| L3+ FFT b600 r5 | `ga_WtF1Wm0Y` | [l3plus_b600_fix_r5_run.log](../results/l3plus_b600_fix_r5_run.log) | [statistics.csv](../results/l3plus_b600_fix_r5/ga_WtF1Wm0Y/reports/statistics.csv)；[bugs.csv](../results/l3plus_b600_fix_r5/ga_WtF1Wm0Y/reports/bugs/bugs.csv) 及 `bugs/ch_LYHXmBKu`、`bugs/ch_LYHXmBKu_minimal` |
+| L3+ FFT b1800 | `ga_11rVp35e` | [l3plus_b1800_fix_run.log](../results/l3plus_b1800_fix_run.log) | [statistics.csv](../results/l3plus_b1800_fix/ga_11rVp35e/reports/statistics.csv)；[bugs.csv](../results/l3plus_b1800_fix/ga_11rVp35e/reports/bugs/bugs.csv) 及 `bugs/ch_5dt2pNrB`、`bugs/ch_UEMcYY26`、`bugs/ch_VcZkoE8x` 及各 `_minimal` 目录 |
+| L3+ LinAlg b600 | `ga_iW406Z7s` | [l3plus_linalg_b600_fix_run.log](../results/l3plus_linalg_b600_fix_run.log) | [statistics.csv](../results/l3plus_linalg_b600_fix/ga_iW406Z7s/reports/statistics.csv)（无 `reports/bugs/`） |
 
-说明：b100、b600 未生成 `reports/bugs/`；官方示例三次运行也均未生成 `reports/bugs/`；干净环境官方示例未生成 `reports/bugs/`，干净环境 FFT 冒烟生成 2 条候选差异（见 4.4 节）。除上表外，前期 pilot 日志位于 `results/pilot_*_run.log`，`out=` 契约探测与参数差异探测结果见 [10.3 结果文件索引](#103-结果文件索引)；完整命令与输出摘要见 [notes/command-log.md](../notes/command-log.md)。
+说明：b100、b600 与 L3+ LinAlg b600 未生成 `reports/bugs/`；官方示例三次运行也均未生成 `reports/bugs/`；干净环境官方示例未生成 `reports/bugs/`，干净环境 FFT 冒烟生成 2 条候选差异（见 4.4 节）。L3+ 的 4 次 b600 与 1 次 b1800 各生成 1 条和 3 条候选差异，均归入 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`；LinAlg b10 预检运行 `ga_1lCCpaXK` 位于 `results/l3plus_linalg_b10_pilot/`，候选复核目录为 `results/l3plus_triage_20261224/`。除上表外，前期 pilot 日志位于 `results/pilot_*_run.log`，`out=` 契约探测与参数差异探测结果见 [10.3 结果文件索引](#103-结果文件索引)；完整命令与输出摘要见 [notes/command-log.md](../notes/command-log.md)。
 
 ### 附录 C：术语表
 
