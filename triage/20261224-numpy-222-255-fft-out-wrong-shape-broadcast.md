@@ -146,3 +146,10 @@ MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/envs/py_310_numpy_222
   - 2.6.0rc1 上还存在默认 axes 的延伸表现：`x` `(1, 3)`、`out` `(4, 3)` 时 `fft2`/`ifft2`/`rfft2`/`fftn`/`ifftn`/`rfftn` 返回新的 `(1, 3)` 数组但仍向 `out` 写入（`r is out == False`）；`irfft2`/`irfftn` 返回 `out` `(4, 4)`；与 `axes=(1,)` 时返回 `out` `(4, 3)` 的行为不一致，已写入 issue 草稿的 Additional context 供上游判断。
   - 上游 issue 草稿：`notes/issue-draft-fft-out-wrong-shape-broadcast.md`（含标题、复现、实际/预期、源码位置、版本与相关 PR 说明）；已于 2026-12-24 提交为 numpy/numpy#33824，当前 open，等待上游回复。
   - 本次系统化探测还确认 2.2.2 的 `hfft`/`ifft2`/`irfft2` 忽略 `out` 已在 2.5.5 修复（upstream #30909/#30910），并记录空 `axes=()` 的已知上游 PR #33654 行为，详见 `triage/20261224-numpy-222-255-fft-empty-axes-out.md`。
+
+## 上游跟进（2026-12-24 复查）
+
+- 复查方式：GitHub API 连接超时后，通过 `curl -4` 抓取 issue/PR 网页并解析页面内嵌数据。
+- issue 状态：numpy/numpy#33824 仍为 `open`，labels、assignees、milestone 均为空，`comments=0`，`timelineItems.totalCount=0`；`updatedAt` 仍为创建时间 `2026-12-24T09:02:04Z`，尚无维护者在该 issue 下直接回复。
+- 关联 PR：numpy/numpy#33826（“BUG: Validate full output shape in numpy.fft”，作者 `ege-arhan`）于 2026-12-24T11:56:00Z 创建，正文写明 `Fixes #33824`；AI Disclosure 说明补丁和测试由 Codex 生成、尚未经人工审核。GitHub bot 于 11:56:14Z 添加 label `00 - Bug`；numpy member `jorenham` 于 11:59:35Z 评论引用 “They have not yet been reviewed by a human” 并提示阅读 NumPy AI policy（https://numpy.org/devdocs/dev/ai_policy.html），同日关闭该 PR（state=CLOSED，未合并）。
+- 影响：issue #33824 本身未被关闭，仍等待维护者确认；本次核实未改变本条 triage 状态（已提交 / 待确认）。后续仅在维护者要求补充信息时响应，不重复提交 AI 生成 PR。
