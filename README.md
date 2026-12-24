@@ -1,0 +1,100 @@
+# ArrayDiff L3 复现与 FFT 扩展
+
+本项目复现 FSE 2026 论文 *LLM-Assisted Input-Requirement-Aware Differential Testing of Array Programming Frameworks*（ArrayDiff，DOI：<https://doi.org/10.1145/3808162>）的官方 artifact，并在其基础上完成 L3 扩展：为论文未覆盖的 **NumPy FFT API 类别**新增 16 个 handler，在 NumPy 2.2.2 vs NumPy 1.26.4 框架对上进行差分测试、triage 和上游问题核验。
+
+完整实验设计、结果、案例研究和复现命令见 [report/report.md](report/report.md)。
+
+## 已完成内容
+
+- 校验官方 Zenodo v2 artifact：2,771,009 个文件与清单匹配，54 个代码文件中 53 个与 Docker 镜像一致。
+- 加载并运行官方预构建镜像 `arraydiff-numpy-222-1264:latest`，完成 3 组官方示例和典型差异 NumPy-27902 核验。
+- 新增 16 个 FFT handler（1D/2D/N-D 正逆变换、实数变换、shift、freq）及可选的非有限值比较器修复。
+- 完成 1 次 b100、3 次独立 b600 主实验；三次 b600 均覆盖 16/16 个 FFT API。
+- 用 178 个固定用例在 NumPy 2.2.2、2.5.5、2.6.0rc1 上探测 `out=` 契约。
+- 形成 7 条 triage 记录，并向 NumPy 上游提交 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)（当前 open，待维护者确认）。
+
+## 环境与版本
+
+| 项目 | 值 |
+|---|---|
+| 官方镜像 | `arraydiff-numpy-222-1264:latest` |
+| 框架 A | NumPy 2.2.2，Python 3.10.16 |
+| 框架 B | NumPy 1.26.4，Python 3.10.18 |
+| 镜像主进程环境 | `/opt/conda/bin/python`，Python 3.12.8，NumPy 2.2.6 |
+| 宿主复核环境 | Python 3.12（仅用于契约探测与 NumPy 2.5.5/2.6.0rc1 隔离安装） |
+| 运行方式 | Docker Desktop + Git Bash（Windows 11） |
+
+官方 artifact 位于本地 `artifact/`，实验输出位于 `results/`；两者均被 `.gitignore` 忽略，不进入 git。首次运行前需按 [report/report.md](report/report.md) 第 2、10.2 节加载官方镜像并准备目录。
+
+## 仓库结构
+
+| 路径 | 内容 |
+|---|---|
+| [report/report.md](report/report.md) | L3 复现与扩展报告（摘要、基线、FFT 扩展、结果、triage、讨论、附录） |
+| [scripts/arraydiff_subset_hook/](scripts/arraydiff_subset_hook/) | FFT handler（`fft_handlers.py`）、可选比较器修复（`array_compare.py`、`sitecustomize.py`） |
+| [scripts/fft_out_contract_probe.py](scripts/fft_out_contract_probe.py) | 178 个固定用例的 FFT `out=` 契约探测 |
+| [scripts/fft_param_diff_probe.py](scripts/fft_param_diff_probe.py) | FFT 参数差异探测 |
+| [scripts/arraydiff_compare_probe.py](scripts/arraydiff_compare_probe.py) | 比较器修复验证脚本 |
+| [triage/](triage/) | 7 条差异 triage 记录、状态规则与模板 |
+| [notes/](notes/) | 交接笔记、命令日志、实验汇总、fuzzer 机制与 issue 草稿 |
+| `results/` | 本地实验日志、探测结果和 `reports/`（被 git 忽略） |
+| `artifact/` | 本地官方 artifact（被 git 忽略） |
+
+## 关键结果
+
+| 运行 | 预算(s) | 测试数 | 含 FFT 测试数 | API 覆盖 | 候选差异 | 有效差异 | 无效差异 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| b100 (`ga_EUlA3o5t`) | 100 | 33 | 27 | 12/16 | 0 | 0 | 0 |
+| b600 (`ga_Csvz9Isu`) | 600 | 152 | 146 | 16/16 | 0 | 0 | 0 |
+| b600 repeat2 (`ga_C2a61p9L`) | 600 | 169 | 152 | 16/16 | 1 | 0 | 1 |
+| b600 repeat3 (`ga_u7dVPgSK`) | 600 | 203 | 183 | 16/16 | 1 | 1\* | 0 |
+
+\* repeat3 的有效差异为 `np.inf` 输入下待确认的跨版本 NaN 模式差异，不等于已确认 bug。
+
+- 三次 b600 的测试数均值 ± 样本标准差为 174.67 ± 25.97，轮次为 9.33 ± 1.53，API 覆盖均为 16/16。
+- repeat2 的候选差异是官方 `np.allclose` 对复数 `inf + finite*j` 的比较器误报（无效差异），不是 FFT 功能缺陷。
+- 178 个 `out=` 契约用例在 NumPy 2.2.2、2.5.5、2.6.0rc1 上的机械 flagged 用例数分别为 60、36、36；相关结论见报告第 6.4 节和 [triage/](triage/)。
+
+## Triage 与上游状态
+
+Triage 记录共 7 条，状态规则见 [triage/README.md](triage/README.md)：
+
+- **已确认（1 条）**：`ifft2`/`irfft2` 忽略 `out` 参数，对应上游已有 issue [#30909](https://github.com/numpy/numpy/issues/30909)，已在 NumPy 2.5.0 中修复，未重复提交。
+- **已提交（1 条）**：`numpy/numpy#33824` 报告 FFT 函数在长度为 1 的未变换轴上接受错误形状的 `out` 并静默广播；截至 2026-12-24 状态为 `open`，无 labels、无 comments，分类保持“待确认（疑似真实 bug）”。
+- **非缺陷（1 条）**：复数 `inf + finite*j` 场景下的比较器误报，分类为“无效输入或测试问题”。
+- **待确认（4 条）**：2 条设计差异（`out` 参数、`freq`/`device` 参数）、1 条环境差异（`np.inf` 输入下跨版本 NaN 模式）、1 条已知空 `axes` 上游问题族（#28890、#32973、#33654）。
+
+## 快速复现
+
+以下命令假设仓库位于 `D:/paper reproduction/arraydiff-l3`，使用 Git Bash；其他路径请相应调整。官方镜像需已按报告 10.2.1 节加载。
+
+加载镜像（若尚未加载）：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3/artifact/extracted/array_diff_artifact"
+docker load --input arraydiff.tar
+cd "D:/paper reproduction/arraydiff-l3"
+```
+
+运行一次 FFT 子集 b600 主实验（官方比较器）：
+
+```bash
+mkdir -p results/main_fft_subset_b600
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-main-fft-b600 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/main_fft_subset_b600,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 600 -i 6 -m 16 -r /target > results/main_fft_subset_b600_run.log 2>&1
+```
+
+运行开启比较器修复的重复实验，在命令中加入 `-e ARRAYDIFF_COMPARE_FIX=1`（完整命令见 [report/report.md](report/report.md) 第 10.2.2 节）。`out=` 契约探测、NumPy 2.5.5/2.6.0rc1 隔离安装和结果检查命令见报告 10.2.3–10.2.5 节；完整实验命令与输出摘要记录在 [notes/command-log.md](notes/command-log.md)。
+
+## 相关文档
+
+- 完整报告：[report/report.md](report/report.md)
+- 实验汇总：[notes/fft-experiment-summary.md](notes/fft-experiment-summary.md)
+- 命令日志：[notes/command-log.md](notes/command-log.md)
+- 运行机制笔记：[notes/fuzzer-mechanics.md](notes/fuzzer-mechanics.md)
+- Issue 草稿与状态：[notes/issue-draft-fft-out-wrong-shape-broadcast.md](notes/issue-draft-fft-out-wrong-shape-broadcast.md)
+- 上游 issue：<https://github.com/numpy/numpy/issues/33824>
+- 官方 artifact：<https://zenodo.org/records/19312972>
