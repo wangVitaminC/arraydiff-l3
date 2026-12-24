@@ -1,0 +1,99 @@
+# ArrayDiff 运行时机制核查（2026-12-24）
+
+范围：只读检查 Docker 镜像 `arraydiff-numpy-222-1264:latest` 内 `/run` 与 artifact `code/` 的差异、API 选择机制、影响速度的参数与执行路径。未运行新的批量实验，未调用 LLM API。
+
+## 1. 镜像 `/run` 与 artifact `code/` 的代码差异
+
+对 artifact `code/` 下 54 个文件逐一计算 SHA-256，并与镜像 `/run` 中同名文件比较：
+
+- 53 个文件哈希完全一致。
+- 唯一差异是 `__main__.py`：仅 argparse 的三行展示文本不同：
+  - artifact：`prog='ArrayDiff'`、`description='Testing array programming framework'`、`epilog='random/search-based technique'`
+  - 镜像 `/run`：`prog='cupytesting'`、`description='Testing cupy'`、`epilog='search-based technique'`
+  - 逻辑代码一致。
+- 镜像 `/run` 本身是 git 仓库，HEAD 为 `50ad4ca54a939fceceee77cf5e53c38a49594de7`（2025-08-28 09:24:15 +0800，message `fix`）；`git status --short` 仅显示未跟踪的 `.claude/` 和 `adduser`。
+- 镜像 `/run` 还包含 artifact `code/` 没有的完整仓库文件，例如 `api_matcher.py`、`api/`、`library_data/`、`llm.Dockerfile`、`octave.Dockerfile`、`Dockerfile.*`、`coverage_summary*.py`、`scripts/run/run_docker*.py`、`scan_runner/`、`artifact/` 等。这些是镜像构建时从完整开发仓库带入的，不是 artifact 压缩包 `code/` 的一部分。
+
+结论：后续运行使用 artifact `code/` 逻辑或镜像 `/run` 均可；两者核心生成/执行代码完全一致（仅 `__main__.py` 帮助文本不同）。
+
+## 2. 如何限制 API 子集
+
+### 2.1 官方 fuzzer 没有 API 过滤 CLI/环境变量
+
+- `-l numpy -o same_library_different_version` 使用 `chromosome/base.py` 中硬编码的 NumPy handler 池。
+- `get_all_add_handlers`（`chromosome/base.py:746`，非 Octave）共有 **208** 个 lambda：
+  - 10 个创建类（`CreateArray`、`Ones`、`Zeros`、`Full`、`Identity`、`Eye`、`Tri`、`Arange`、`Linspace`、`Logspace`）
+  - 3 个多数组创建类（`AtLeast1D/2D/3D`）
+  - 其余 195 个为 `manipulation_array.py` 中的数组操作/数学/线性代数/多项式 API
+- `get_all_create_handlers`（`chromosome/base.py:727`）有 **10** 个创建 handler。
+- Octave 版本：`get_all_add_handlers_octave` 188 个，`get_all_create_handlers_octave` 15 个。
+- `AddOperator.mutate_once`（`chromosome/base.py:1013`）调用 `get_add_handler_random_generator`：先对全部 handler lambda 做 `random.shuffle`，然后依次实例化并取第一个 `is_satisfied()` 为真的 handler；不会按 API 名称或类别过滤。`RuntimeControlInstance.is_in_removed_exprs` 会跳过运行时被拉黑的表达式类，这是动态错误规避，不是初始 API 子集选择。
+- `ga/fitness_fun.py` 也调用 `get_add_handlers` 构造 fitness 向量；所以修改 handler 池会同时影响测试生成和（若启用）自定义 fitness（本镜像 entrypoint 带 `-n`，日志显示 `custom fitness functions: []`，自定义 fitness 已关闭）。
+
+### 2.2 可用的代码级扩展点
+
+- `chromosome/base.py:971` 提供 `set_add_handlers(handlers)`，可以替换全局 `AddHandlers`。
+- 同文件 `chromosome/base.py:968` 的 `CreateHandlers` 全局变量没有 setter，但可直接赋值替换。
+- 因此可以在**我们自己的副本/覆盖层**中按类名或映射的 NumPy API 名过滤 `get_all_add_handlers` 返回的列表，或写一个启动包装脚本在 `ga.run()` 前调用 `set_add_handlers(...)`。注意 `__main__.py` 在顶层直接执行 `args` 解析与 `ga.run()`，若直接 import 会触发主流程，需要复制入口逻辑或对代码副本打补丁。
+- `library_data/`（镜像内有 2228 个 numpy yaml、1546 个 octave yaml 等）**不参与 fuzzer 运行时生成**；artifact `code/` 中只有 `scripts/numpy_api_cheker.py` 引用它，镜像中的 `api_matcher.py` 也读取它。修改 yaml 不会限制 fuzzing 的 API 池。
+- `api_matcher.py` 是 LLM 辅助的 Octave↔NumPy API 需求匹配脚本：
+  - `--octave-apis` 可传入逗号分隔的 Octave API 列表，限制要处理的 API；为空则扫描 `library_data/octave/` 下全部 yaml。
+  - 使用 `OpenAI()` 无参构造，依赖环境变量（变量名：`OPENAI_API_KEY`，可选 `OPENAI_BASE_URL`）；默认 `--model-name deepseek-chat`、`--temperature 1.0`。
+  - 该脚本属于 RQ1/需求迁移阶段，不是 fuzzer 主循环的 API 子集开关；未运行。
+
+### 2.3 对 L3 扩展的建议
+
+- 若扩展“新 API 类别”（例如多项式/线性代数/某类操作），可用 `set_add_handlers` 或补丁副本把 handler 池限制到目标类别的 handler，再跑小预算 pilot 验证生成测试只包含目标 API；注意记录补丁差异和是否影响与官方基线的可比性。
+- 若扩展新框架对，框架支持由 `-l` 和 `{LIB}_{VER}_bin` / `{LIB}_{VER}_docker` 环境变量决定，`manipulation_array.py` 里各 handler 的 `get_code`/`get_code_octave` 与 `support_octave` 需要相应适配；这属于后续设计。
+
+## 3. 如何加速（以及为什么约 2 秒/测试）
+
+### 3.1 命令行参数的实际作用
+
+- `-b/--budget`：总墙钟预算秒数，只在 `GA.is_end()`（每轮 `while` 循环开头）检查。一轮执行超过预算时不会中断当前轮，会继续跑完这一轮才退出（b60 实测 `time=78.35 > budget=60`；b300 实测 `time=322.26 > budget=300`）。
+- `-m/--max_population`：种群大小；同时设置初始种群大小，直接决定每轮测试数量与单轮耗时（b60 `-m 20` 的 round 0 约 78 秒）。
+- `-i/--initial_max_length`：初始测试最大语句数。
+- `-t/--max_statement_length`：最大语句数上限。
+- `-n/--no_custom_fitness`：关闭自定义 fitness（镜像 entrypoint 已带 `-n`）。
+- `-e/--no_semantic`：关闭输入需求语义过滤（会改变实验含义，不建议作为默认加速手段）。
+- `-a RANDOM`：切换为 `RandomSearch`（无 MOSA 的 fitness/ranking 计算；但测试执行仍用 coverage，执行耗时占比大，预计加速有限）。
+- `-c/--run_code`：`RUN_CHROMOSOME_OFFSET`，非 0 时部分轮次跳过执行只计算 no-run fitness；会改变算法语义，不是单纯加速开关。
+- `--docker_nums`：默认 3；仅在版本需要分别启动 Docker 容器（环境变量 `{LIB}_{VER}_docker` 存在且 `{LIB}_{VER}_bin` 不存在）时使用。
+  - 本镜像同时设置了 `NUMPY_2_2_2_bin` 和 `NUMPY_1_26_4_bin`，`DifferentPythonRunner.support_batch()` 返回 False（`chromosome/runner.py:775`），`run_population()` 走逐条顺序执行分支；代码中也没有 threading/multiprocessing/ProcessPool。
+  - 因此当前 `docker run ... arraydiff-numpy-222-1264` 下 `--docker_nums` **没有加速效果**。
+- 本地 binary 路径执行时 `execute_one_python` 的 `subprocess.run` **没有设置 timeout**；只有跨 Docker 容器模式 `execute_one_python_in_docker` 有 60 秒轮询上限，Octave runner 有 `timeout=300`。极端慢测试可能长期占用，长跑前需留意。
+
+### 3.2 每个测试的执行开销
+
+- 每个测试（chromosome）会依次执行**两次** Python 子进程：版本 A 和版本 B，每次命令形如：
+  `bin_path -m coverage run --include=<numpy 源文件列表> ./test_<id>.py`
+- 随后从每个子目录读取 `.coverage`（SQLite）以及 `result.txt` / `result_arrays.npz` / 错误文件。
+- 镜像 entrypoint 传入的 `--lib_version_a_src` 有 59 个路径、`--lib_version_b_src` 有 69 个路径，coverage 只统计这些 numpy 源文件，这是 MOSA 覆盖 fitness（`statement_fitness_vector_size` 约 9000–10500）的数据来源；若直接去掉 coverage，会破坏 MOSA 的覆盖适应度（仅对 `RANDOM` 或改用其他 fitness 时才可考虑）。
+- 实测样本（`0/ch_0g2BX87F`，8 条简单语句，在容器 `/tmp` 中执行）：
+  - 不使用 coverage：A `147 ms`，B `111 ms`
+  - 使用真实 `--include` 列表 + coverage：A `207 ms`，B `206 ms`（单侧约 0.2 秒，A+B 约 0.4 秒）
+- 实际 fuzzer 运行中：b300 第 1 轮 21 个测试的 `b/result.txt` mtime 间隔平均约 `1.56 s/test`（最小 1.38 s，最大 1.84 s）；整体统计：
+  - b10：`56.94 s / 21 tests ≈ 2.71 s/test`（含启动等固定开销）
+  - b60：`78.35 s / 42 tests ≈ 1.87 s/test`
+  - b300：`322.26 s / 152 tests ≈ 2.12 s/test`
+- 约 2 秒/测试的主要构成（排查结论）：
+  1. 每个测试两个串行 Python 子进程（A、B），单次启动 + NumPy import + coverage 约 0.2 秒起；
+  2. 生成测试的语句数/运算量不同，平均比样本 8 条语句更重；
+  3. Docker Desktop 在 Windows 上通过 bind mount 读写 `/target` 下大量小文件（`.coverage`、`result_arrays.npz`、`result.txt`、`__pycache__` 等）带来额外 I/O 开销（具体占比**待确认**）；
+  4. 外层 runner 还要准备测试文件、读取 coverage、加载 npz、做 `allclose` 比较；MOSA 每轮还做 ranking/fitness 更新（占比小）。
+- 本次样本在容器 `/tmp` 测得 0.4 秒/侧对，而实际 fuzzer 平均 1.56 秒/测试，差异来源尚需进一步拆分（标明**待确认**，不建议在报告中写成已精确归因）。
+
+### 3.3 可行的加速方向（均需先小规模 pilot 验证）
+
+1. **并行多个独立 fuzzer 进程**：没有内置多进程/sharding/seed 参数；可以手动并行启动多个 `docker run`，各自绑定独立 `-r` 目标目录（如 2–4 个），用总预算换取吞吐。注意无 seed CLI，Python `random` 默认按时间/系统熵初始化，结果只能通过保存的测试目录对照，难以严格逐测试复现；报告需记录这一限制。
+2. **缩短单轮与过冲**：pilot 用较小的 `-m`（如 10–20）和 `-b`；因为预算只在轮间检查，小种群能减少退出时超出预算的时间。
+3. **减少 I/O 开销**：尝试把 `-r` 目标放到容器内目录或 Docker named volume，运行结束再拷出结果；避免 Windows bind mount 上数百万小文件 I/O（待测试，需确认结果仍可复现）。
+4. **算法/执行层改动（非官方基线，仅作扩展实验或 pilot 用）**：如并行执行 A/B、去掉 coverage（仅用于 RANDOM 或自定义评估）、缓存/简化 `get_coverage_data_by_sqlite`；这些会改变与官方主表的可比性，正式复现实验仍应保持官方参数。
+5. **API 子集缩短测试执行**：如果只测少量 API，通过第 2 节的 handler 过滤可把生成空间缩小到目标 API；测试本身通常不会因此变快，但更容易覆盖目标行为，适合小预算 pilot。
+
+## 4. 待确认事项
+
+- 实际约 2 秒/测试中 Windows bind mount I/O 的准确占比（待单独 benchmark）。
+- 用 `set_add_handlers` 过滤 handler 池时，是否还需要同步过滤 `CreateHandlers` 以及 `fitness_fun.py` 的自定义 fitness 预期（本镜像 `-n` 下只需关注生成）。
+- `-a RANDOM` 相对 MOSA 的实际提速幅度（未运行对比实验）。
+- `library_data` 各目录完整文件数已有初步统计，但未做全量逐文件校验（只按镜像 `/run` 的目录结构确认存在）。

@@ -76,3 +76,44 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-example-b300 \
   arraydiff-numpy-222-1264 -b 300 -i 10 -m 20 -r /target > results/example_numpy_222_1264_b300_run.log 2>&1
 ```
 结果：RUN_EXIT=0，约 324 秒。`results/example_numpy_222_1264_b300/ga_nb08qvb5/reports/statistics.csv`：`round=6, time=322.26, max_pop=20, budget=300, test_count=152, invalid_test_count=1`。完成第 0–5 共 6 轮；152 个测试 a/b `result.txt` 全部一致，未检测到差异，`reports/` 只有 `statistics.csv`（无 `bugs/`）。唯一无效测试 `4/ch_rSUTy1yn`：两版本均 `Singular matrix`（`np.linalg.tensorinv`）。
+
+## 2026-12-24 固化笔记与 triage 模板
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+git status --short
+git add .gitignore notes/artifact-readme-notes.md notes/command-log.md
+git commit -m "Record artifact inspection and example-run notes; ignore results output"
+```
+结果：提交 `7503024`；`.gitignore` 新增忽略 `results/` 和 `.pytest_cache/`。`AGENTS_ArrayDiff.md` 仍为未跟踪文件，未修改也未提交。
+
+新建 `triage/template.md` 与 `triage/README.md`。
+
+## 2026-12-24 镜像 `/run` 与 artifact `code/` 代码对比
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3/artifact/extracted/array_diff_artifact/code"
+OUT="/c/Users/Len/AppData/Local/Temp/arraydiff-setup"
+find . -type f | sort | xargs sha256sum | sed 's#  \./#  #' | sort -k2 > "$OUT/local_code_hashes.txt"
+find . -type f -printf '%P\n' | sort | MSYS_NO_PATHCONV=1 docker run --rm -i --entrypoint bash \
+  arraydiff-numpy-222-1264:latest -lc 'cd /run && while read -r f; do if [ -f "$f" ]; then sha256sum "$f"; else echo "MISSING  $f"; fi; done' \
+  | sed 's#  #  #' | sort -k2 > "$OUT/image_code_hashes.txt"
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint bash arraydiff-numpy-222-1264:latest -lc \
+  'cd /run && git log --oneline -10 && git status --short && git log -1 --format="%H %ad %s" --date=iso'
+```
+结果：54 个文件中 53 个哈希一致，仅 `__main__.py` 因 argparse 帮助文本不同；镜像 `/run` 是 git 仓库，HEAD `50ad4ca`（2025-08-28 `fix`），工作区仅 `?? .claude/`、`?? adduser`。
+
+## 2026-12-24 单测试耗时与 API 池统计（只读检查）
+
+```bash
+# 样本测试在容器 /tmp 中分别用直接运行和真实 include 列表的 coverage 计时
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint bash \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/example_numpy_222_1264_b300/ga_nb08qvb5/0/ch_0g2BX87F,target=/data,type=bind,readonly' \
+  --mount 'src=C:/Users/Len/AppData/Local/Temp/arraydiff-setup,target=/setup,type=bind,readonly' \
+  arraydiff-numpy-222-1264:latest -lc 'TMP=$(mktemp -d); cp -r /data/a/* "$TMP"/; cd "$TMP"; ...'
+# 第 1 轮 b/result.txt mtime 间隔
+find 1 -path '*/b/result.txt' -printf '%T@ %p\n' | sort -n | awk '...'
+# AST 统计 handler 数量（本地 python -I，只解析不执行）
+/d/Python312/python.exe -I - <<'PY' ... PY
+```
+结果：样本直接运行 A/B 分别 147/111 ms，coverage 分别 207/206 ms；第 1 轮平均约 1.56 s/test；`get_all_add_handlers` 208 个、`get_all_create_handlers` 10 个、Octave add/create 188/15 个。详见 `notes/fuzzer-mechanics.md`。
