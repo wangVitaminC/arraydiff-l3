@@ -575,3 +575,70 @@ MSYS_NO_PATHCONV=1 docker run --rm --entrypoint bash \
 - 新增 `triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`、`triage/20261224-numpy-222-255-fft-empty-axes-out.md`。
 - 更新 `triage/20261224-numpy-222-ifft2-irfft2-out-ignored.md`：补充 178 用例 probe 在 NumPy 2.5.5 实跑确认修复的备注。
 - 更新 `notes/fft-experiment-summary.md` 第 5.3 节与 `notes/fuzzer-mechanics.md` 第 6.15 节；未提交 git commit。
+
+## 2026-12-24 上游可提交性核验与 issue 起草
+
+上游状态与源码核验（GitHub REST API，只读）：
+
+```bash
+/d/Python312/python.exe -I - <<'PY'
+# 查询 numpy/numpy commits/main、PR #33654/#32973 状态和 diff、搜索相关 issue/PR
+# 读取 main 的 numpy/fft/_pocketfft.py 并检查 _raw_fft 形状校验
+# 查询 PyPI numpy 2.6.0rc1 上传时间与 wheel 信息、scientific-python nightly wheel 列表
+PY
+```
+
+结果：
+
+- `main` commit `65f89ed83667761ae728c513d40aa5642a868583`（2026-12-23），`_raw_fft` 第 97–99 行仍仅检查 `len(shape) != a.ndim or shape[axis] != n_out`，随后 `ufunc(..., out=out)`。
+- PR `#33654`（empty axes）仍为 open（updated 2026-12-23），其 diff 只改 `_cook_nd_args`/`_raw_fftnd`、测试与 release note，不触及 `_raw_fft` 形状校验；PR `#32973` 已 merged（2026-11-16）。
+- PyPI 最新稳定版为 2.5.5；`2.6.0rc1` 已上传（2026-12-08），GitHub release `v2.6.0rc1` 发布于 2026-12-08；正式 wheel 大小 16,397,206 bytes。
+- 搜索结果未发现直接报告 size-1 未变换轴错误 `out` 形状被广播接受的 issue/PR。
+
+隔离安装并实跑 NumPy 2.6.0rc1：
+
+```bash
+/d/Python312/python.exe -m pip install --no-deps --only-binary=:all: --disable-pip-version-check \
+  --target "C:/Users/Len/AppData/Local/Temp/arraydiff-numpy260rc1" "numpy==2.6.0rc1"
+
+ARRAYDIFF_PROBE_NUMPY_PATH="C:/Users/Len/AppData/Local/Temp/arraydiff-numpy260rc1" \
+  /d/Python312/python.exe -I scripts/fft_out_contract_probe.py \
+  > results/fft_out_contract/numpy_260rc1.json
+```
+
+结果：
+
+- 安装 wheel 14.0 MB，成功；`results/fft_out_contract/numpy_260rc1.json`：`python=3.12.9, numpy=2.6.0rc1, case_count=178, flagged_cases=36`，`wrong_shape_accepted` 14 个（14/14 API）。
+- 最小复现（`x` `(1,3)`、`out` `(4,3)`、`fft(axis=-1)`）：2.6.0rc1 返回 `r is out=True`、`r.shape=(4,3)`、4 行均为 `fft(x)` 广播副本，无 `ValueError`；`fftn(x, axes=(1,), out=out)` 同样返回 `out` `(4,3)`。
+- 对照：错误 ndim、被变换轴长度错误抛 `ValueError: output array has wrong shape.`；未变换轴 2→3 抛 ufunc broadcast `ValueError`；仅可广播的 size-1 轴被静默接受。
+- `nontrivial_s_size1_axis_out` 在 2.6.0rc1 输出 `r is out=True, max_abs_diff=0.0`，说明 PR #32973 已修复该旧稳定版次要数值路径。
+- 默认 axes 延伸：2.6.0rc1 上 `fft2/ifft2/rfft2/fftn/ifftn/rfftn` 对 `x` `(1,3)`、`out` `(4,3)` 返回新 `(1,3)` 数组但向 `out` 写入（`r is out=False`）；`axes=(1,)` 时返回 `out` `(4,3)`；`irfft2/irfftn` 默认 axes 返回 `out` `(4,4)`。
+
+新增/更新文件：
+
+- 新增 `notes/issue-draft-fft-out-wrong-shape-broadcast.md`：上游 issue 英文标题与正文草稿（未提交）。
+- 更新 `triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`：补充 2.6.0rc1 实跑、main commit、PR #33654 diff/搜索结论、纠正 `wrong_shape_other_axis` 实际抛的是 ufunc 广播 `ValueError`、关联 issue 草稿；状态仍为待确认/未提交。
+- 更新 `notes/fft-experiment-summary.md` 第 5.3 节与 `notes/fuzzer-mechanics.md` 第 6.15 节。
+
+## 2026-12-24 提交上游 issue numpy/numpy#33824
+
+- 通过 GitHub 网页手动提交（当前终端无 `gh`，也无 `GITHUB_TOKEN` / GitHub 凭据；浏览器提交过程中出现网络转圈和 “Unable to create issue” 报错，刷新/重试后成功）。
+- 创建结果：**https://github.com/numpy/numpy/issues/33824**，标题 `BUG: fft functions silently accept wrong-shaped out arrays when an untransformed axis has length 1`。
+- GitHub REST API 核实（`GET https://api.github.com/repos/numpy/numpy/issues/33824`）：
+
+```text
+number: 33824
+title: BUG: fft functions silently accept wrong-shaped out arrays when an untransformed axis has length 1
+state: open
+created_at: 2026-12-24T09:02:04Z
+updated_at: 2026-12-24T09:02:04Z
+html_url: https://github.com/numpy/numpy/issues/33824
+author: wangVitaminC
+labels: []
+comments: 0
+```
+
+- 更新记录：
+  - `triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`：状态改为“已提交”，记录 issue 编号、链接、创建时间；分类保持“待确认（疑似真实 bug，等待上游确认）”。
+  - `notes/issue-draft-fft-out-wrong-shape-broadcast.md`：标记已提交并附链接。
+  - `notes/fft-experiment-summary.md` 第 5.3 节与 `notes/fuzzer-mechanics.md` 第 6.15 节同步状态。

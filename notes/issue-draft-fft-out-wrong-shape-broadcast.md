@@ -1,0 +1,114 @@
+# Upstream issue draft: FFT `out` wrong shape broadcast
+
+- 状态：已于 2026-12-24 提交为 numpy/numpy#33824（当前 open，等待上游回复）
+- Issue 链接：https://github.com/numpy/numpy/issues/33824
+- 目标仓库：`numpy/numpy`
+- 对应 triage：`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`
+- 核验版本：NumPy 2.2.2、2.5.5、2.6.0rc1 均复现；`main` commit `65f89ed83667761ae728c513d40aa5642a868583`（2026-12-23）源码仍有相同形状检查逻辑
+
+## 建议标题
+
+`BUG: fft functions silently accept wrong-shaped out arrays when an untransformed axis has length 1`
+
+## Issue 正文（可直接粘贴）
+
+### Describe the issue
+
+`numpy.fft` validates `out` only against `out.ndim` and its length along the transformed axis in `_raw_fft`. Other axes are left to the pocketfft ufunc's broadcasting rules. If an untransformed input axis has length 1, a wrong-shaped `out` whose corresponding axis is larger is accepted and the result is broadcast into `out` instead of raising an error. This conflicts with the docstring ("It should be of the appropriate shape and dtype") and is inconsistent with other wrong-shaped `out` arrays.
+
+### Reproducing code example
+
+```python
+import numpy as np
+
+print(np.__version__)
+
+x = np.array([[1.0, 2.0, 3.0]])  # shape (1, 3)
+out = np.full((4, 3), -1.0, dtype=np.complex128)
+r = np.fft.fft(x, axis=-1, out=out)
+
+print("r is out:", r is out)
+print("r.shape:", r.shape)
+print("expected shape:", np.fft.fft(x, axis=-1).shape)
+print("rows all equal:", np.all(r == r[0]))
+```
+
+Actual output on NumPy 2.2.2, 2.5.5, and 2.6.0rc1:
+
+```text
+2.6.0rc1
+r is out: True
+r.shape: (4, 3)
+expected shape: (1, 3)
+rows all equal: True
+```
+
+Expected: `ValueError: output array has wrong shape.`
+
+A similar N-D example with a partial axis selection:
+
+```python
+import numpy as np
+
+x = np.array([[1.0, 2.0, 3.0]])  # shape (1, 3)
+out = np.full((4, 3), -1.0, dtype=np.complex128)
+r = np.fft.fftn(x, axes=(1,), out=out)
+print(r is out, r.shape)
+# Actual on 2.2.2 / 2.5.5 / 2.6.0rc1: True (4, 3)
+# Expected: ValueError: output array has wrong shape.
+```
+
+For comparison, other wrong shapes do raise:
+
+```python
+import numpy as np
+
+# Wrong length along the transformed axis:
+np.fft.fft(np.zeros((2, 3)), axis=-1,
+           out=np.zeros((2, 4), dtype=complex))
+# -> ValueError: output array has wrong shape.
+
+# Wrong length on an untransformed axis (not broadcastable):
+np.fft.fft(np.zeros((2, 3)), axis=-1,
+           out=np.zeros((3, 3), dtype=complex))
+# -> ValueError (ufunc broadcast error)
+
+# Wrong ndim:
+np.fft.fft(np.zeros(30),
+           out=np.zeros((5, 6), dtype=complex))
+# -> ValueError: output array has wrong shape.
+```
+
+Only the broadcastable size-1 axis case is silently accepted.
+
+All 14 `numpy.fft` functions that accept `out` are affected on NumPy 2.6.0rc1 when a size-1 axis is left untransformed: `fft`, `ifft`, `rfft`, `irfft`, `hfft`, `ihfft`, `fft2`, `ifft2`, `rfft2`, `irfft2`, `fftn`, `ifftn`, `rfftn`, and `irfftn`. A 178-case contract probe produced 14/14 `wrong_shape_accepted` cases on 2.6.0rc1.
+
+### Relevant source
+
+`numpy/fft/_pocketfft.py`, `_raw_fft` (on current `main` / 2.6.0rc1):
+
+```python
+if out is None:
+    ...
+    out = empty_like(a, shape=a.shape[:axis] + (n_out,) + a.shape[axis + 1:],
+                     dtype=out_dtype)
+elif ((shape := getattr(out, "shape", None)) is not None
+      and (len(shape) != a.ndim or shape[axis] != n_out)):
+    raise ValueError("output array has wrong shape.")
+
+return ufunc(a, fct, axes=[(axis,), (), (axis,)], out=out)
+```
+
+The validation does not check the untransformed axes against the expected result shape. A full shape check, for example against `a.shape[:axis] + (n_out,) + a.shape[axis + 1:]`, would reject the broadcastable wrong-shape cases as well.
+
+### Version and environment
+
+- NumPy: 2.2.2, 2.5.5, 2.6.0rc1 (all reproduce); checked `main` at `65f89ed83667761ae728c513d40aa5642a868583` (2026-12-23), where the same check is still present.
+- Python: 3.10.16 (2.2.2) and 3.12.9 (2.5.5 / 2.6.0rc1); Windows 11 and Linux container runs reproduced the same behavior.
+- Current PyPI latest stable at verification time: 2.5.5; 2.6.0rc1 released 2026-12-08.
+
+### Additional context
+
+- Existing `test_fft_bad_out` in `numpy/fft/tests/test_pocketfft.py` only checks a 1-D input with a 2-D wrong-shaped `out`, so the broadcastable case is not covered.
+- On 2.6.0rc1, with default axes for 2-D/N-D transforms and the same `x` `(1, 3)` / `out` `(4, 3)`, `fft2`, `ifft2`, `rfft2`, `fftn`, `ifftn`, and `rfftn` return a new `(1, 3)` array while also writing into `out` (`r is out` is `False`); with `axes=(1,)` they return `out` with shape `(4, 3)`. `irfft2` and `irfftn` return `out` shaped `(4, 4)` in both cases. This appears to be the same validation gap combined with the N-D `out` handling.
+- This is separate from open PR #33654 (empty `axes` handling); its current diff only changes `_cook_nd_args` and does not touch this shape validation.
