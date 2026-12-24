@@ -407,3 +407,31 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-main-fft-b600 \
 
 结果：`RUN_EXIT=0`；`results/main_fft_subset_b600/ga_Csvz9Isu/reports/statistics.csv`：`round=8, time=605.2, max_pop=16, budget=600, test_count=152, invalid_test_count=0`；完成 round 0–7 共 8 轮（round 0 为 33 个测试，round 1–7 每轮 17 个，合计 152 个）；152 个测试 a/b 共 304 个 `result.txt` 全部为 `1` 且一致，无 `error.txt`/`traceback.txt`，无 `reports/bugs/`；日志显示 `FFT extension enabled (16 handlers)`。146/152 个测试含至少一个 `np.fft` 调用，全部 16 个 FFT API 均被生成：`irfftn` 69、`ifftn` 64、`rfftn` 61、`ifftshift` 55、`fftfreq` 50、`rfftfreq` 50、`irfft` 49、`irfft2` 45、`fft` 35、`ifft2` 33、`fftn` 31、`fft2` 28、`ifft` 28、`rfft` 28、`fftshift` 19、`rfft2` 16。详见 `notes/fuzzer-mechanics.md` 第 6.10 节。
 
+## 2026-12-24 b600 Fft 主实验重复（repeat2）
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+mkdir -p results/main_fft_subset_b600_repeat2
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-main-fft-b600-repeat2 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/main_fft_subset_b600_repeat2,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 600 -i 6 -m 16 -r /target > results/main_fft_subset_b600_repeat2_run.log 2>&1
+```
+
+结果：`RUN_EXIT=0`；`results/main_fft_subset_b600_repeat2/ga_C2a61p9L/reports/statistics.csv`：`round=9, time=644.71, max_pop=16, budget=600, test_count=169, invalid_test_count=0`；完成 round 0–8 共 9 轮（round 0 为 33 个测试，round 1–8 每轮 17 个，合计 169 个）；169 个测试 a/b 共 338 个 `result.txt` 全部为 `1` 且一致，无 `error.txt`/`traceback.txt`；`reports/bugs/bugs.csv` 有 1 条候选差异 `ch_11VNJCsU,array_data,"np.fft.fftn(a372, axes=(2, 1), s=(5, 6))","",586.05`。152/169 个测试含至少一个 `np.fft` 调用（排除 reports 下副本），全部 16 个 FFT API 均被生成：`fftfreq` 74、`rfftfreq` 74、`fftshift` 67、`fft` 55、`fft2` 26、`fftn` 52、`ifft` 51、`ifft2` 8、`ifftn` 50、`ifftshift` 17、`irfft` 45、`irfft2` 36、`irfftn` 17、`rfft` 40、`rfft2` 54、`rfftn` 24。候选差异核实为比较器 `np.allclose(rtol=1e-7, equal_nan=True)` 对复数 `inf + finite*j` 的 false positive（主进程 NumPy 2.2.6 返回 False，NumPy 2.2.2 返回 False，NumPy 1.26.4 返回 True），已记录 `triage/20261224-numpy-222-1264-fftn-inf-allclose-false-positive.md`（状态：非缺陷；分类：无效输入或测试问题）。详见 `notes/fuzzer-mechanics.md` 第 6.11 节。
+
+## 2026-12-24 复核候选差异的 complex-infinity 比较
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+for py in /opt/conda/envs/py_310_numpy_222/bin/python /opt/conda/envs/py_310_numpy_1264/bin/python /opt/conda/bin/python3; do
+  echo "--- $py ---"
+  MSYS_NO_PATHCONV=1 docker run --rm --entrypoint "$py" \
+    --mount 'src=D:/paper reproduction/arraydiff-l3/results/main_fft_subset_b600_repeat2/ga_C2a61p9L/7/ch_11VNJCsU,target=/case,type=bind,readonly' \
+    arraydiff-numpy-222-1264:latest -W ignore -c "import numpy as np; print('version', np.__version__); A=np.load('/case/a/result_arrays.npz'); B=np.load('/case/b/result_arrays.npz'); a=A['a374']; b=B['a374']; print('full_allclose', bool(np.allclose(a,b,rtol=1e-7,equal_nan=True)), 'isclose_false', int((~np.isclose(a,b,rtol=1e-7,equal_nan=True)).sum())); x=np.array([np.inf+0.8664813575272332j]); y=np.array([np.inf+0.866481357527233j]); print('min_allclose', bool(np.allclose(x,y,rtol=1e-7,equal_nan=True)))"
+done
+```
+
+结果：`py_310_numpy_222`（NumPy 2.2.2）`full_allclose=False, isclose_false=1, min_allclose=False`；`py_310_numpy_1264`（NumPy 1.26.4）`full_allclose=True, isclose_false=0, min_allclose=True`；默认 `/opt/conda/bin/python3`（NumPy 2.2.6，artifact 比较器主进程环境）`full_allclose=False, isclose_false=1, min_allclose=False`。详见新 triage 记录。
+

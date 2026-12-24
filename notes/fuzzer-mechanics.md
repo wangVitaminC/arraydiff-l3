@@ -336,5 +336,16 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fftn \
 - 日志确认 `FFT extension enabled (16 handlers)`，API subset 为 `Fft`；16 个 FFT API 全部被生成且被执行。
 - API 覆盖（按测试数统计，同一测试可含多个 API）：146/152 个测试包含至少一个 `np.fft` 调用；各 API 为 `irfftn` 69、`ifftn` 64、`rfftn` 61、`ifftshift` 55、`fftfreq` 50、`rfftfreq` 50、`irfft` 49、`irfft2` 45、`fft` 35、`ifft2` 33、`fftn` 31、`fft2` 28、`ifft` 28、`rfft` 28、`fftshift` 19、`rfft2` 16。
 
+### 6.11 `Fft` 主实验重复（b600 repeat2，2026-12-24）
+
+- 运行命令：见 `notes/command-log.md` 对应记录；使用 `-b 600 -i 6 -m 16 -r /target`，结果目录 `results/main_fft_subset_b600_repeat2`，run log `results/main_fft_subset_b600_repeat2_run.log`。
+- 统计：`results/main_fft_subset_b600_repeat2/ga_C2a61p9L/reports/statistics.csv`：`round=9, time=644.71, max_pop=16, budget=600, test_count=169, invalid_test_count=0`。
+- 轮次明细：完成 round 0–8 共 9 轮；round 0 为 33 个测试，round 1–8 每轮 17 个，合计 169 个；相比第一次 b600（8 轮、152 个测试），重复实验多进入 1 轮、多生成 17 个测试。
+- 差异与错误：169 个测试的 a/b 共 338 个 `result.txt` 全部为 `1` 且一致；无 `error.txt`/`traceback.txt`；`reports/bugs/bugs.csv` 记录 1 条候选差异：`ch_11VNJCsU,array_data,"np.fft.fftn(a372, axes=(2, 1), s=(5, 6))","",586.05`。
+- 候选差异核实：原始测试位于 `results/main_fft_subset_b600_repeat2/ga_C2a61p9L/7/ch_11VNJCsU`，最小测试位于 `reports/bugs/ch_11VNJCsU_minimal/`。输入 `a372` 为形状 `(3,5,3)` 的 `float64` 数组并含 `np.inf`。输出 `a374` 形状 `(3,6,5)`、`complex128`，两版本 nan=29、inf=35 且位置一致，15 个有限复数元素差异最大约 `1.60e-14`；唯一不满足 `np.isclose(..., rtol=1e-7, equal_nan=True)` 的元素是 `(1,5,0)` 的 `inf+0.8664813575272332j` vs `inf+0.866481357527233j`（虚部差 1 ULP）。artifact 比较器 `runner.py:612` 使用 `np.allclose(rtol=1e-7, equal_nan=True)`，主进程默认 NumPy 2.2.6 对完整数组返回 `False`，NumPy 2.2.2 返回 `False`，而 NumPy 1.26.4 返回 `True`；属于比较器对复数无穷大元素的 false positive（且比较结果受比较器环境版本影响），不是 `fftn` 功能差异。triage 记录：`triage/20261224-numpy-222-1264-fftn-inf-allclose-false-positive.md`（状态：非缺陷；分类：无效输入或测试问题）。
+- 日志确认 `FFT extension enabled (16 handlers)`，API subset 为 `Fft`；16 个 FFT API 全部被生成且被执行。
+- API 覆盖（按测试数统计，同一测试可含多个 API；排除 `reports/` 下副本）：152/169 个测试包含至少一个 `np.fft` 调用；各 API 为 `fftfreq` 74、`rfftfreq` 74、`fftshift` 67、`fft` 55、`fft2` 26、`fftn` 52、`ifft` 51、`ifft2` 8、`ifftn` 50、`ifftshift` 17、`irfft` 45、`irfft2` 36、`irfftn` 17、`rfft` 40、`rfft2` 54、`rfftn` 24。
+- 结论：本次重复实验覆盖了全部 16 个 FFT API，产生 1 条候选差异但核实为非缺陷 false positive；当前 `Fft` 扩展实验未确认新的真实框架 bug。
+
 
 
