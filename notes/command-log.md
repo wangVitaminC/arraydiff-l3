@@ -117,3 +117,29 @@ find 1 -path '*/b/result.txt' -printf '%T@ %p\n' | sort -n | awk '...'
 /d/Python312/python.exe -I - <<'PY' ... PY
 ```
 结果：样本直接运行 A/B 分别 147/111 ms，coverage 分别 207/206 ms；第 1 轮平均约 1.56 s/test；`get_all_add_handlers` 208 个、`get_all_create_handlers` 10 个、Octave add/create 188/15 个。详见 `notes/fuzzer-mechanics.md`。
+
+## 2026-12-24 API 子集限制 pilot（`scripts/arraydiff_subset_hook/sitecustomize.py`）
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+# 冒烟：Poly 过滤后 19 个 handler；LinAlg 过滤后 22 个 handler
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint python3 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_API_SUBSET=Poly \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  arraydiff-numpy-222-1264:latest -c '...'
+# Poly pilot：-b 30 -i 5 -m 8
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-poly \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_API_SUBSET=Poly \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/pilot_poly_subset,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 30 -i 5 -m 8 -r /target > results/pilot_poly_subset_run.log 2>&1
+# LinAlg pilot：-b 15 -i 5 -m 6
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-linalg \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_API_SUBSET=LinAlg \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/pilot_linalg_subset,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 15 -i 5 -m 6 -r /target > results/pilot_linalg_subset_run.log 2>&1
+```
+结果：
+- Poly pilot `RUN_EXIT=0`，`ga_91D52px9/reports/statistics.csv`：`round=1, time=77.72, max_pop=8, budget=30, test_count=16, invalid_test_count=0`；16 个测试 a/b 结果全部一致（`1`），无差异；只生成创建类 API，未出现 Poly API。
+- LinAlg pilot `RUN_EXIT=0`，`ga_f7z3icR8/reports/statistics.csv`：`round=1, time=54.45, max_pop=6, budget=15, test_count=12, invalid_test_count=0`；12 个测试 a/b 结果全部一致（`1`），无差异；出现 1 个目标 API 调用 `np.linalg.matrix_rank`（`0/ch_U9tYbjHJ` a/b），其余为创建类 API，无非 LinAlg 操作 API。详见 `notes/fuzzer-mechanics.md` 第 5 节。

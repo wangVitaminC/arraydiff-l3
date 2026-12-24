@@ -97,3 +97,60 @@
 - 用 `set_add_handlers` 过滤 handler 池时，是否还需要同步过滤 `CreateHandlers` 以及 `fitness_fun.py` 的自定义 fitness 预期（本镜像 `-n` 下只需关注生成）。
 - `-a RANDOM` 相对 MOSA 的实际提速幅度（未运行对比实验）。
 - `library_data` 各目录完整文件数已有初步统计，但未做全量逐文件校验（只按镜像 `/run` 的目录结构确认存在）。
+
+## 5. API 子集限制 pilot（2026-12-24）
+
+### 5.1 实现方式
+
+新增 `scripts/arraydiff_subset_hook/sitecustomize.py`，通过 Docker 只读挂载到 `/hook` 并设置 `PYTHONPATH=/hook`，Python 启动时自动加载：
+
+- 读取环境变量 `ARRAYDIFF_API_SUBSET`（逗号分隔的 handler 类名前缀，如 `Poly`、`LinAlg`）。
+- 将 `chromosome.base.AddHandlers` 替换为过滤函数：保留 13 个创建类 handler（`CreateArray`、`Ones`、`Zeros`、`Full`、`Identity`、`Eye`、`Tri`、`Arange`、`Linspace`、`Logspace`、`AtLeast1D/2D/3D`），只保留 lambda 的 `__code__.co_names` 中类名匹配指定前缀的操作 handler。
+- 未修改镜像或 artifact 文件，仍使用镜像默认 entrypoint 的参数（`-n -l numpy -o same_library_different_version --lib_version_a 2_2_2 --lib_version_b 1_26_4 --lib_version_a_src ... --lib_version_b_src ...`），只追加 `-b/-i/-m/-r`。
+
+冒烟验证（容器内直接调用 `get_add_handlers`）：
+
+- `ARRAYDIFF_API_SUBSET=Poly`：从 208 个 handler 过滤为 19 个（13 创建 + 6 个 Poly：`PolyCompanion`、`PolyTrimCOEF`、`PolyTrimSeq`、`PolyVal`、`PolyValFromRoots`、`PolyVander`）。
+- `ARRAYDIFF_API_SUBSET=LinAlg`：过滤为 22 个（13 创建 + 9 个 LinAlg handler）。
+
+### 5.2 Poly 子集 pilot
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+mkdir -p results/pilot_poly_subset
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-poly \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_API_SUBSET=Poly \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/pilot_poly_subset,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 30 -i 5 -m 8 -r /target > results/pilot_poly_subset_run.log 2>&1
+```
+
+结果：`RUN_EXIT=0`，`results/pilot_poly_subset/ga_91D52px9/reports/statistics.csv`：`round=1, time=77.72, max_pop=8, budget=30, test_count=16, invalid_test_count=0`。
+
+- 16 个测试的 a/b `result.txt` 全部为 `1` 且一致，无差异，无 `reports/bugs/`。
+- 生成代码只出现了创建类 API（`np.array`、`np.arange`、`np.ones`、`np.zeros`、`np.eye`、`np.linspace`、`np.logspace`、`np.tri`、`np.atleast_1d/2d/3d`），**没有生成任何 Poly API 调用**。
+- 原因：`Poly*` handler 有较严格的语义前置条件（如要求 `int64`、特定维数/大小范围，`semantic_filter` 才通过），这次 16 个短测试的随机输入没有产出满足条件的变量，因此 Poly handler 没有被选中；这是 pilot 观察到的限制，不代表过滤失败（冒烟已验证 19 个 handler 中确实保留 Poly）。
+
+### 5.3 LinAlg 子集 pilot
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+mkdir -p results/pilot_linalg_subset
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-linalg \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_API_SUBSET=LinAlg \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/pilot_linalg_subset,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 15 -i 5 -m 6 -r /target > results/pilot_linalg_subset_run.log 2>&1
+```
+
+结果：`RUN_EXIT=0`，`results/pilot_linalg_subset/ga_f7z3icR8/reports/statistics.csv`：`round=1, time=54.45, max_pop=6, budget=15, test_count=12, invalid_test_count=0`。
+
+- 生成测试中出现了目标 API：`np.linalg.matrix_rank`（出现在 `0/ch_U9tYbjHJ` 的 a/b 两侧），其余 `np.*` 均为创建类 API；没有出现任何非 LinAlg 的数组操作 API。
+- 12 个测试的 a/b `result.txt` 全部为 `1` 且一致，无差异，无 `reports/bugs/`。
+- 该次实际耗时 54.45 秒远超 `-b 15`：预算只在每轮循环开头检查，round 0 初始化种群并执行了 12 个测试；且该次单测平均约 4.4 秒，高于之前 b300 的约 2.1 秒/测试，具体原因待确认（观察到明显波动）。
+
+### 5.4 结论与后续
+
+- 通过只读挂载 + `sitecustomize.py` 钩子，已证明可以在不修改镜像/artifact 的前提下把 fuzzer handler 池限制到指定 API 子集，并实际产出目标 API 的测试（LinAlg pilot 的 `np.linalg.matrix_rank`）。
+- 对语义前置条件苛刻的 API 子集（如 Poly），小预算 pilot 可能采不到目标调用；后续需增加预算/初始长度，或检查/放宽语义条件，或专门构造能触发该 API 的输入。
+- 后续真正的 L3 新 API 类别扩展需要为 `manipulation_array.py` 中缺失的 API 增加 handler，并注意 `get_code`/返回类型/语义过滤等；本 pilot 尚未修改 artifact 代码。
