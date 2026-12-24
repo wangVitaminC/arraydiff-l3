@@ -332,3 +332,50 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fftn \
 
 结果：`RUN_EXIT=0`，`results/pilot_fftn_subset/ga_0508fqa8/reports/statistics.csv`：`round=1, time=187.24, max_pop=16, budget=20, test_count=33, invalid_test_count=0`；33 个测试 a/b 共 66 个 `result.txt` 全部为 `1` 且一致，无错误/回溯文件、无 `reports/bugs/`；4 个 N 维 API 均被生成：`fftn` 4 个测试、`ifftn` 2 个、`rfftn` 1 个、`irfftn` 5 个，合计 11/33 个测试含 N 维 FFT 调用。详见 `notes/fuzzer-mechanics.md` 第 6.7 节。
 
+## 2026-12-24 核实 ifft2/irfft2 的 out 异常（2026-12-24）
+
+本地最小复现（Docker `arraydiff-numpy-222-1264:latest`，NumPy 2.2.2）：
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/envs/py_310_numpy_222/bin/python arraydiff-numpy-222-1264:latest -c "import numpy as np; a=np.ones((2, 3)); out=np.full((2, 3), -99.0, dtype=np.complex128); r=np.fft.ifft2(a, out=out); print(np.__version__, 'is_out=', r is out, 'shares=', np.shares_memory(r, out), 'out_unchanged=', bool(np.all(out == -99.0)), 'matches=', bool(np.allclose(r, np.fft.ifft2(a))))"
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/envs/py_310_numpy_222/bin/python arraydiff-numpy-222-1264:latest -c "import numpy as np; a=np.ones((2, 2), dtype=np.complex128); out=np.full((2, 2), -99.0, dtype=np.float64); r=np.fft.irfft2(a, s=(2, 2), out=out); print(np.__version__, 'is_out=', r is out, 'shares=', np.shares_memory(r, out), 'out_unchanged=', bool(np.all(out == -99.0)), 'matches=', bool(np.allclose(r, np.fft.irfft2(a, s=(2, 2)))))"
+```
+
+结果：
+
+```text
+2.2.2 is_out= False shares= False out_unchanged= True matches= True
+2.2.2 is_out= False shares= False out_unchanged= True matches= True
+```
+
+上游核实（`WebFetch` 对 github.com / raw.githubusercontent.com 返回域名安全验证失败，改用 `curl` 访问 GitHub REST API、raw tag 源码与 PyPI JSON）：
+
+```bash
+curl -L -sS --max-time 20 https://pypi.org/pypi/numpy/json | /d/Python312/python.exe -c "import sys,json; d=json.load(sys.stdin); print(d['info']['version'])"
+
+curl -L -sS --max-time 20 -H "Accept: application/vnd.github+json" https://api.github.com/repos/numpy/numpy/issues/30909
+curl -L -sS --max-time 20 -H "Accept: application/vnd.github+json" https://api.github.com/repos/numpy/numpy/pulls/30910
+curl -L -sS --max-time 20 -H "Accept: application/vnd.github+json" https://api.github.com/repos/numpy/numpy/pulls/30910/files
+curl -L -sS --max-time 20 -H "Accept: application/vnd.github+json" https://api.github.com/repos/numpy/numpy/issues/30909/comments
+curl -L -sS --max-time 20 -H "Accept: application/vnd.github+json" https://api.github.com/repos/numpy/numpy/pulls/33654
+
+for tag in v2.4.2 v2.4.3 v2.4.4 v2.4.5 v2.4.6 v2.5.0rc1 v2.5.0 v2.5.5 main; do
+  echo "--- $tag ---"
+  curl -L -sS --max-time 30 "https://raw.githubusercontent.com/numpy/numpy/$tag/numpy/fft/_pocketfft.py" | grep -nE "output = irfft\(conjugate\(a\)|return _raw_fftnd\(a, s, axes, ifft|return irfftn\(a, s, axes, norm"
+done
+```
+
+结果：
+
+- PyPI 最新稳定版：`2.5.5`（2026-11-15 发布）。
+- issue **numpy/numpy#30909** “BUG: np.fft.hfft ignores the 'out' parameter [DeepTest]”：`state=closed`、`state_reason=completed`，创建 2026-03-02T01:27:04Z，关闭 2026-03-02T07:16:42Z；报告环境 NumPy 2.3.5 / Python 3.13.12；维护者 WarrenWeckesser 于 2026-03-02T02:08:03Z 评论确认 `hfft`、`ifft2`、`irfft2` 三处均有该问题。
+- 修复 PR **numpy/numpy#30910** “BUG: fft: Fix handling of out parameter for hfft, ifft2 and irfft2.”：`merged=true`，合并于 2026-03-02T07:16:41Z，merge commit `f4a9e6561293871d790d67e724a8784a7d0155f7`；修改 `_pocketfft.py` 3 处 `out=None` → `out=out`，并在 `test_pocketfft.py` 新增 `test_ifft2_out`、`test_irfft2_out`、`test_hfft_out`（断言 `result is out`）。
+- 版本源码核对：`v2.4.2`–`v2.4.6` 的 `hfft/ifft2/irfft2` 仍为 `out=None`（`v2.4.3` 2026-03-09 发布但未包含修复）；`v2.5.0rc1`（2026-06-02）、`v2.5.0`（2026-06-21）、`v2.5.5`（2026-11-15）、`main` 均为 `out=out`。因此首次包含修复的版本是 `2.5.0rc1`，首次稳定版是 `2.5.0`；NumPy 2.2.2 受影响。
+- 相关但不同的问题：PR **numpy/numpy#33654**（`axes=()` 空轴时 N 维 FFT 忽略 `out`，2026-12-11 打开，仍 open），不影响本记录默认非空 axes 的结论。
+- 最新版是否仍可复现：否（基于 `v2.5.5` tag 源码，未在本地安装 2.5.5 实跑）。
+
+已更新：
+
+- `triage/20261224-numpy-222-ifft2-irfft2-out-ignored.md`：状态改为“已确认（上游已有 issue #30909，修复 PR #30910，NumPy 2.5.0 起）”，分类为真实 bug（已在上游确认并修复），补充 issue/PR/版本证据。
+- `notes/fuzzer-mechanics.md` 第 6.8 节同步核实结论。
+

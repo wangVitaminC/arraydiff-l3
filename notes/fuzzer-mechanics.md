@@ -311,10 +311,10 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fftn \
   - `results/fft_param_diff/numpy_222.json`（Python 3.10.16，NumPy 2.2.2）
   - `results/fft_param_diff/numpy_1264.json`（Python 3.10.18，NumPy 1.26.4）
 - `out=` 跨版本差异：2.2.2 的 12 个 FFT 函数全部接受 `out=`；1.26.4 全部抛出 `TypeError: <func>() got an unexpected keyword argument 'out'`。2.2.2 docstring 对 `out` 标注 `.. versionadded:: 2.0.0`，初步分类为设计差异（API 版本演进），待核实。
-- `out=` 同版本异常：2.2.2 的 `ifft2`、`irfft2` 虽然签名接受 `out=`，但实际忽略调用方传入的 `out`（`r is out` 为 `False`、`shares_memory` 为 `False`、`out` 未被修改，返回值与不传 `out` 一致）；源码 `numpy/fft/_pocketfft.py` 中 `ifft2`（约 1257 行）和 `irfft2`（约 1687 行）分别硬编码传入 `out=None`。分类暂记“待确认（疑似真实 bug）”，需对照最新版和已有 issue 核实。
+- `out=` 同版本异常：2.2.2 的 `ifft2`、`irfft2` 虽然签名接受 `out=`，但实际忽略调用方传入的 `out`（`r is out` 为 `False`、`shares_memory` 为 `False`、`out` 未被修改，返回值与不传 `out` 一致）；源码 `numpy/fft/_pocketfft.py` 中 `ifft2`（约 1257 行）和 `irfft2`（约 1687 行）分别硬编码传入 `out=None`。已核实为真实 bug：上游 issue numpy/numpy#30909（2026-03-02 关闭）指出 `hfft`、`ifft2`、`irfft2` 三处问题，修复 PR numpy/numpy#30910 已合并；源码 tag 核实修复首次进入 `2.5.0rc1`/`2.5.0`，`2.4.x` 未包含；当前最新稳定版 2.5.5 已透传 `out`。另有 open PR #33654 处理 `axes=()` 空轴边界，属不同问题。
 - `device=` 跨版本差异：2.2.2 的 `fftfreq`/`rfftfreq` 接受 `device="cpu"` 并返回正确频率数组；1.26.4 抛出 `TypeError: <func>() got an unexpected keyword argument 'device'`。初步分类为设计差异，待核实。
-- Triage 记录（状态均为“待确认”，未宣称已确认新 bug，未提交 issue）：
-  - `triage/20261224-numpy-222-1264-fft-out-parameter.md`（分类：设计差异）
-  - `triage/20261224-numpy-222-1264-fft-freq-device-parameter.md`（分类：设计差异）
-  - `triage/20261224-numpy-222-ifft2-irfft2-out-ignored.md`（分类：待确认，疑似真实 bug）
+- Triage 记录（均未新建 issue）：
+  - `triage/20261224-numpy-222-1264-fft-out-parameter.md`（状态：待确认；分类：设计差异）
+  - `triage/20261224-numpy-222-1264-fft-freq-device-parameter.md`（状态：待确认；分类：设计差异）
+  - `triage/20261224-numpy-222-ifft2-irfft2-out-ignored.md`（状态：已确认；分类：真实 bug，上游 #30909 已确认、#30910 已修复，2.5.0 起）
 
