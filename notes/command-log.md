@@ -540,3 +540,38 @@ PY
 - 更新 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`：补充 NumPy 2.5.5 实跑证据；仍为“待确认/环境差异”，不建议作为 bug issue 提交，未提交 issue。
 - 更新 `notes/fuzzer-mechanics.md` 第 6.14 节。
 
+
+## 2026-12-24 系统化 FFT `out=` 契约探测
+
+新增 `scripts/fft_out_contract_probe.py`（178 个固定用例，覆盖 14 个 FFT API 的 `out` 形状/dtype/非连续/只读/别名/`n`/空 `axes`/多轴 `s` 等契约），分别在隔离 NumPy 2.5.5 与 Docker 2.2.2 运行：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+mkdir -p results/fft_out_contract
+
+ARRAYDIFF_PROBE_NUMPY_PATH="C:/Users/Len/AppData/Local/Temp/arraydiff-numpy255" \
+  /d/Python312/python.exe -I scripts/fft_out_contract_probe.py \
+  > results/fft_out_contract/numpy_255.json
+
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint bash \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts,target=/scripts,type=bind,readonly' \
+  arraydiff-numpy-222-1264:latest -c \
+  '/opt/conda/envs/py_310_numpy_222/bin/python /scripts/fft_out_contract_probe.py' \
+  > results/fft_out_contract/numpy_222.json
+```
+
+结果摘要：
+
+- 2.5.5：`case_count=178`，`flagged_cases` 36 条；14/14 个 API 基础有效 `out` 全部返回 `out`、共享内存、数值匹配。
+- 2.2.2：`case_count=178`，`flagged_cases` 60 条；`hfft`/`ifft2`/`irfft2` 忽略 `out`（已确认 #30909），其余 11 个基础有效 `out` 正常。
+- 错误形状广播：`x=np.array([[1.,2.,3.]])`、`out=np.full((4,3),-1.0,dtype=np.complex128)`、`r=np.fft.fft(x, axis=-1, out=out)` 在 2.2.2 与 2.5.5 均返回 `out` 且 `r.shape==(4,3)`，无 `ValueError`；2.5.5 14/14 API、2.2.2 11/14 API 的同类用例被广播接受。记录 `triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`（状态：待确认）。
+- 多轴 `s` + size-1 轴：`x` 形状 `(1,3)`、`s=(4,5), axes=(0,1)`、`np.fft.fftn` 返回 `out` 但 `max_abs_diff=18.0`；2.5.5 的 6 个复数输出 API 与 2.2.2 的 5 个 API 复现，`irfft2/irfftn` 正确；PR #32973 已合并 main（2026-11-16，晚于 2.5.5 发布）可能已修复该路径。
+- 空 `axes=()`：`fft2/ifft2/fftn/ifftn` 返回输入并忽略 `out`；`rfft2/rfftn` `IndexError: list index out of range`；`irfft2/irfftn` `IndexError: tuple index out of range`；2.2.2/2.5.5 相同。记录 `triage/20261224-numpy-222-255-fft-empty-axes-out.md`（状态：待确认/已知上游问题，相关 #28890/#32973/#33654）。
+- 其他：非连续 `out`、只读 `out`、别名 `out=x`、dtype 提升/窄化均有记录；`wrong_dtype_kind_accepted` 中实数输出函数接受 complex128 `out` 属 safe cast。
+
+上游核查与更新文件：
+
+- 检查 NumPy `main` 2026-12-24 源码：`_raw_fft` 形状检查仍为 `len(shape) != a.ndim or shape[axis] != n_out`，未补全非变换轴校验；`#32973` 只改 `_raw_fftnd` 等。
+- 新增 `triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`、`triage/20261224-numpy-222-255-fft-empty-axes-out.md`。
+- 更新 `triage/20261224-numpy-222-ifft2-irfft2-out-ignored.md`：补充 178 用例 probe 在 NumPy 2.5.5 实跑确认修复的备注。
+- 更新 `notes/fft-experiment-summary.md` 第 5.3 节与 `notes/fuzzer-mechanics.md` 第 6.15 节；未提交 git commit。

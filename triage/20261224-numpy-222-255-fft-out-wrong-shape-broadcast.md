@@ -1,0 +1,134 @@
+# Triage 记录：20261224-numpy-222-255-fft-out-wrong-shape-broadcast
+
+## 基本信息
+
+- 记录 ID：20261224-numpy-222-255-fft-out-wrong-shape-broadcast
+- 记录日期：2026-12-24
+- 状态：待确认（疑似 `out=` 形状契约缺陷；截至 2026-12-24 未检索到完全对应的上游 issue/PR，未提交新 issue）
+- 分类：待确认（疑似真实 bug：`out` 形状不匹配时未报错，而是按 ufunc 广播规则写入并返回错误形状）
+- 框架对：NumPy 2.2.2 / NumPy 2.5.5 同版本契约对照（API 文档/签名约定 vs 实际运行；非跨版本差分）
+- API：全部 14 个支持 `out=` 的 FFT 函数：`fft`、`ifft`、`rfft`、`irfft`、`hfft`、`ihfft`、`fft2`、`ifft2`、`rfft2`、`irfft2`、`fftn`、`ifftn`、`rfftn`、`irfftn`
+- 来源：系统化 `out=` 契约探测脚本 `scripts/fft_out_contract_probe.py`（178 个固定用例）；结果文件：
+  - `results/fft_out_contract/numpy_222.json`（NumPy 2.2.2）
+  - `results/fft_out_contract/numpy_255.json`（NumPy 2.5.5）
+  - 相关用例：`wrong_shape_broadcastable`（1D API）、`restricted_axes_broadcastable_wrong_shape`（2D/ND API）；次要相关用例：`nontrivial_s_size1_axis_out`
+
+## 版本与环境
+
+- Docker 镜像（名称:tag / 镜像 ID）：`arraydiff-numpy-222-1264:latest` / `sha256:3c6611a3032d7ba0b3b0e26096a6c32332d8550a1c857a3c273f2c546037c338`
+- 框架 A：NumPy 2.2.2（Docker `py_310_numpy_222`，Python 3.10.16）
+- 框架 B：NumPy 2.5.5（隔离安装目录 `C:/Users/Len/AppData/Local/Temp/arraydiff-numpy255`，Python 3.12.9）
+- 对照约定：NumPy 2.2.2 / 2.5.5 `np.fft` docstring 对 `out` 均写明 “If provided, the result will be placed in this array. It should be of the appropriate shape and dtype.”
+- 运行参数：固定输入，无随机种子；探测脚本在 2.2.2 与 2.5.5 各运行一次，结果稳定
+
+## 输入
+
+### 主最小复现
+
+```python
+import numpy as np
+
+x = np.array([[1.0, 2.0, 3.0]])                 # shape (1, 3)
+out = np.full((4, 3), -1.0, dtype=np.complex128)  # 期望输出 shape 是 (1, 3)，不是 (4, 3)
+r = np.fft.fft(x, axis=-1, out=out)
+print(np.__version__, r is out, r.shape)
+print(r.nonzero()[0].tolist())
+```
+
+- 输入说明：`x` 形状 `(1, 3)`，沿 `axis=-1` 做 FFT，不传 `out` 时 `np.fft.fft(x, axis=-1)` 的结果形状为 `(1, 3)`。`out` 形状为 `(4, 3)`，沿被变换轴 `axis=-1` 长度为 3，但未变换的第 0 轴长度 4 与结果长度 1 不同；按 docstring 应视为 “wrong shape”。
+- 预期结果：抛出 `ValueError: output array has wrong shape.`（或等价形状错误）。
+- 实际结果（2.5.5 与 2.2.2 均如此）：`r is out` 为 `True`，`r.shape` 为 `(4, 3)`；`out` 的 4 行全被写入相同的一行结果，即 `np.fft.fft(x, axis=-1)` 的广播副本（广播到 `(4, 3)`），没有报错。
+
+### 2D/ND 类似复现
+
+```python
+import numpy as np
+
+x = np.array([[1.0, 2.0, 3.0]])                 # shape (1, 3)
+out = np.full((4, 3), -1.0, dtype=np.complex128)
+r = np.fft.fftn(x, axes=(1,), out=out)          # 不传 out 时结果 shape 是 (1, 3)
+print(np.__version__, r is out, r.shape)
+```
+
+- 输入说明：`fftn` 只变换 `axes=(1,)`，未变换的第 0 轴长度为 1；`out` 的第 0 轴长度为 4。
+- 预期结果：`out` 形状错误，应抛出 `ValueError: output array has wrong shape.`。
+- 实际结果：2.5.5 与 2.2.2 均返回 `out`，`r.shape == (4, 3)`，第 0 轴被广播复制 4 份；`rfftn` 对应写出 `(4, 2)`，`irfftn` 对应写出 `(4, 2)` 等。
+
+### 额外复现（非平凡 `s` + size-1 轴，次要）
+
+```python
+import numpy as np
+
+x = np.array([[1.0, 2.0, 3.0]])
+kw = dict(s=(4, 5), axes=(0, 1))
+expected = np.fft.fftn(x, **kw)
+out = np.zeros(expected.shape, dtype=np.complex128)
+r = np.fft.fftn(x, out=out, **kw)
+print(np.__version__, r is out, float(np.max(np.abs(r - expected))))
+```
+
+- 在 2.5.5 和 2.2.2 上输出 `True 18.0`：不报错且结果数值错误（与不传 `out` 的 `fftn(x, s=(4, 5), axes=(0, 1))` 最大绝对差为 18.0）。该用例属于 `nontrivial_s_size1_axis_out`，受影响 API 为 `fft2`、`ifft2`、`rfft2`、`fftn`、`ifftn`、`rfftn`；`irfft2`、`irfftn` 因 `out` 只用于最后一步而未受此路径影响。该用例与主复现同源于中间步骤把 `out` 当成输出缓冲时发生广播。
+
+## 两框架输出
+
+### 框架 A（NumPy 2.2.2）
+
+```text
+numpy 2.2.2
+fft x.shape=(1,3) out.shape=(4,3) r is out True r.shape=(4,3)
+rows equal to fft(x) broadcast: True
+```
+
+- 178 个探测用例中，真正“错误形状但被接受并广播写入”的用例为 11 个：`fft`、`ifft`、`rfft`、`irfft`、`ihfft`、`fft2`、`rfft2`、`fftn`、`ifftn`、`rfftn`、`irfftn`。其余 3 个 API（`hfft`、`ifft2`、`irfft2`）在 2.2.2 中直接忽略 `out`，属于已确认的上游 issue #30909，不是本条的广播路径。
+- `nontrivial_s_size1_axis_out` 中，2.2.2 的 `fft2`、`rfft2`、`fftn`、`ifftn`、`rfftn` 出现 `values_match_no_out=False`（`ifft2` 因忽略 `out` 没有写入，单独归类为 #30909）。
+
+### 框架 B（NumPy 2.5.5）
+
+```text
+numpy 2.5.5
+fft x.shape=(1,3) out.shape=(4,3) r is out True r.shape=(4,3)
+rows equal to fft(x) broadcast: True
+```
+
+- 178 个探测用例中，真正“错误形状但被接受并广播写入”的用例为 14 个，覆盖全部 14 个支持 `out=` 的 FFT API：
+  - 1D（输入 `(1, 3)` 或 `(1, 2)`，`axis=-1`）：`fft`、`ifft` 输出 `(4, 3)`；`rfft`、`irfft`、`hfft`、`ihfft` 输出 `(4, 2)`；`returned_is_out=True`、`return_shape == out_shape`、`return_shape != expected_shape`、`values_match_broadcast_baseline=True`。
+  - 2D/ND（`axes=(1,)`）：`fft2`、`ifft2`、`fftn`、`ifftn` 输出 `(4, 3)`；`rfft2`、`irfft2`、`rfftn`、`irfftn` 输出 `(4, 2)`；同样全部被广播接受。
+- `wrong_shape_axis`（被变换轴长度错误，如 `fft` 输入 `(2, 3)`、`out` 形状 `(2, 4)`）和 `wrong_shape_other_axis`（未变换轴长度 2→3，如 `out` 形状 `(3, 3)`）在 2.5.5 均正确抛出 `ValueError: output array has wrong shape.`；问题只在未变换轴输入长度为 1 时可被 ufunc 广播“吞掉”。
+
+### 源码位置与原因
+
+- NumPy 2.5.5 隔离安装源码 `numpy/fft/_pocketfft.py` 中 `_raw_fft`（约 58–101 行）：
+  - 非空 `out` 时仅检查 `len(shape) != a.ndim or shape[axis] != n_out`，未检查其他轴长度是否等于结果形状；
+  - 随后直接调用 `ufunc(a, fct, axes=[(axis,), (), (axis,)], out=out)`；
+  - 未变换轴上输入长度为 1 时，NumPy ufunc 广播规则允许输入维度 1 广播到 `out` 的更大维度，于是错误形状被接受并重复写入同一结果。
+- 2026-12-24 通过 GitHub API 检查 NumPy `main` 的 `numpy/fft/_pocketfft.py`，`_raw_fft` 的形状检查和 `ufunc(..., out=out)` 仍保持相同逻辑（main 已合并 #32973，但其只调整 N-D 中间步骤的 `out` 使用时机，没有补全 `_raw_fft` 对其他轴的形状校验）。
+- 文档契约明确要求 `out` 具有 “appropriate shape”；因此当前行为与同版本 `wrong_shape_axis`、`wrong_shape_other_axis` 抛错的行为不一致。
+
+## 最小复现
+
+```bash
+# NumPy 2.5.5（隔离安装）
+ARRAYDIFF_PROBE_NUMPY_PATH="C:/Users/Len/AppData/Local/Temp/arraydiff-numpy255" \
+  /d/Python312/python.exe -I -c 'import numpy as np; x=np.array([[1.,2.,3.]]); out=np.full((4,3),-1.0,dtype=np.complex128); r=np.fft.fft(x,axis=-1,out=out); print(np.__version__, r is out, r.shape, bool(np.allclose(r, np.broadcast_to(np.fft.fft(x,axis=-1), r.shape))))'
+
+# NumPy 2.2.2（Docker）
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/envs/py_310_numpy_222/bin/python \
+  arraydiff-numpy-222-1264:latest -c 'import numpy as np; x=np.array([[1.,2.,3.]]); out=np.full((4,3),-1.0,dtype=np.complex128); r=np.fft.fft(x,axis=-1,out=out); print(np.__version__, r is out, r.shape, bool(np.allclose(r, np.broadcast_to(np.fft.fft(x,axis=-1), r.shape))))'
+```
+
+- 最小化步骤：输入数组保留一个长度为 1 的未变换轴；`out` 保持相同 ndim 和被变换轴长度，只放大未变换轴；观察是否应报 `ValueError("output array has wrong shape.")`。
+- 复现稳定性：两个版本均稳定复现；2.5.5 上 14/14 个函数均受影响，2.2.2 上 11/14 个函数受影响（另 3 个受 #30909 忽略 `out` 影响）。
+
+## 上游核实结果（2026-12-24）
+
+- 已检索 GitHub issues/PR（GitHub REST search API，关键词包括 `fft out shape broadcast`、`output array has wrong shape fft`、`fft out wrong shape`、`fft out broadcast axis`、`fft out shape size 1` 等）：
+  - 最接近的是已关闭的 **numpy/numpy#28890** “BUG: N-D FFTs fail when both `out` and `s` are given”（关闭于 2026-11-16），由 **PR #32973**（“BUG: fft: allow out together with any s in N-D transforms”）解决；该 PR 已合并到 main（合并时间 2026-11-16，晚于最新稳定版 2.5.5 的发布时间 2026-11-15）。它处理的是非平凡 `s` 与 `out` 的中间形状问题，没有修复本记录中的“错误 `out` 形状被 ufunc 广播接受”。
+  - **numpy/numpy#33654** “BUG: fft: return a copy and honor out for empty axes”仍为 open，处理 `axes=()` 空轴边界，与本题不同。
+  - 未检索到直接报告“FFT `out` 形状错误但在 size-1 未变换轴上被广播接受”的 issue/PR；不能据此宣称已确认新 bug，按项目规则保留状态“待确认”。
+- 最新版本是否仍可复现：是；本地隔离目录实际运行 NumPy 2.5.5（当前 PyPI 最新稳定版，GitHub release `v2.5.5` 发布于 2026-11-15）复现；未安装 2.6 预发布版，只读检查 `main` 源码判断该形状检查仍未变化。
+- 是否已提交 issue：否（待确认，需先决定是否向上游提交最小复现）。
+- 提交日期与编号：无。
+- 备注（待确认点、限制、后续动作）：
+  - 该行为与 `np.fft` docstring 的 “appropriate shape” 契约冲突，且错误发生时无警告、返回 `out` 本身的错误形状；建议后续若提交上游，附 `fft` 和 `fftn` 两个最小复现、与 `wrong_shape_axis` 的对照以及 `_raw_fft` 源码位置。
+  - `nontrivial_s_size1_axis_out` 数值错误（max abs diff 18.0）在 2.5.5 存在，但因 #32973 已合并 main（将 `out` 推迟到最终形状步骤），2.6 开发版可能已修复该路径；主复现（无 `s` 的 `fft`/`fftn` 错误 `out` 形状）在 main 的 `_raw_fft` 中仍存在。
+  - 本次系统化探测还确认 2.2.2 的 `hfft`/`ifft2`/`irfft2` 忽略 `out` 已在 2.5.5 修复（upstream #30909/#30910），并记录空 `axes=()` 的已知上游 PR #33654 行为，详见 `triage/20261224-numpy-222-255-fft-empty-axes-out.md`。

@@ -86,6 +86,15 @@
 - 提交判断：**不建议直接作为 bug issue 提交**。输入含 `np.inf` 时 FFT 结果在数学上未定义，文档未承诺 NaN/Inf 传播模式，维护者很可能将其视为实现细节；若需要上游反馈，只适合考虑低优先级的文档/兼容性询问。当前不提交。
 - 记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`（状态：待确认；分类：环境差异）。
 
+### 5.3 系统化 `out=` 契约探测（2026-12-24）
+
+- 新增固定 probe `scripts/fft_out_contract_probe.py`，覆盖 14 个 FFT 函数（`fft/ifft/rfft/irfft/hfft/ihfft/fft2/ifft2/rfft2/irfft2/fftn/ifftn/rfftn/irfftn`），每版本 178 个用例；结果分别为 `results/fft_out_contract/numpy_222.json`（Python 3.10.16）与 `results/fft_out_contract/numpy_255.json`（Python 3.12.9，隔离安装 NumPy 2.5.5）。
+- 2.5.5 基础有效 `out` 用例：14/14 个函数全部返回 `out`、共享内存、写入正确结果且与不传 `out` 数值一致；2.2.2 中 `hfft`/`ifft2`/`irfft2` 忽略 `out`（已确认 #30909，2.5.0 起修复）。
+- **待确认候选契约缺陷**：错误形状的 `out` 在未变换轴输入长度为 1 时被 ufunc 广播接受并写入错误形状（如 `x` 形状 `(1,3)`、`out` 形状 `(4,3)`、`np.fft.fft(x, axis=-1, out=out)` 返回 `out` 且 4 行均为结果广播副本，无 `ValueError`）。2.5.5 上 14/14 个 API 可复现，2.2.2 上 11/14 个（#30909 三个函数走忽略 `out` 路径）；源因为 `_raw_fft` 仅检查 `len(shape) != a.ndim or shape[axis] != n_out`，其余轴交给 ufunc 广播；截至 2026-12-24 检查 NumPy `main` 源码仍存在，未检索到直接对应上游 issue；记录 `triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`（状态：待确认；分类：待确认/疑似真实 bug；未提交 issue）。
+- **同源次要数值错误**：多轴 `s` 且输入某个未变换轴长度为 1 时，`out` 形状匹配期望但数值与不传 `out` 不同（`x` 形状 `(1,3)`、`s=(4,5), axes=(0,1)`、`fftn`，`max_abs_diff=18.0`）；2.5.5 的 `fft2/ifft2/rfft2/fftn/ifftn/rfftn` 与 2.2.2 的 5 个（`ifft2` 忽略 out）复现，`irfft2/irfftn` 正确；上游 PR `#32973` 已合并 `main`（2026-11-16，晚于最新稳定版 2.5.5 发布），尚未进入稳定版，待后续版本验证。
+- **空 `axes=()`**：2.2.2 与 2.5.5 行为一致：`fft2/ifft2/fftn/ifftn` 返回输入本身（`r is x=True`，dtype 不变）并忽略 `out`；`rfft2/rfftn` 抛 `IndexError: list index out of range`；`irfft2/irfftn` 抛 `IndexError`；属已知上游问题（`#28890` 由 `#32973` 解决一半、`#33654` open），记录 `triage/20261224-numpy-222-255-fft-empty-axes-out.md`（状态：待确认/已知上游问题；未重复提交）。
+- 其他观察：非连续 `out`、只读 `out`、别名 `out=x`、dtype 提升/窄化均按预期或属于 safe cast/精度损失观察，详见 probe JSON 与 triage 备注。
+
 ## 6. 可复现命令摘要
 
 ```bash
@@ -103,4 +112,4 @@ print(np.__version__, np.fft.fft(x).tolist())
 PY
 ```
 
-- 运行配置和完整输出见 `notes/command-log.md`；机制细节见 `notes/fuzzer-mechanics.md` 第 6.9–6.13 节。
+- 运行配置和完整输出见 `notes/command-log.md`；机制细节见 `notes/fuzzer-mechanics.md` 第 6.9–6.15 节。

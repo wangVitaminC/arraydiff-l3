@@ -8,7 +8,7 @@
 - 分类：真实 bug（已在上游确认并修复：API 接受 `out` 但实际忽略，且与文档/源码签名约定不符）
 - 框架对：NumPy 2.2.2 内部契约对照（API 文档/签名约定 vs 实际运行；非跨版本差分）
 - API：`np.fft.ifft2`、`np.fft.irfft2`（同一上游 issue 还涉及 `np.fft.hfft`）
-- 来源：本次差分测试；脚本 `scripts/fft_param_diff_probe.py` 的 `out_ifft2`、`out_irfft2` 用例；结果 `results/fft_param_diff/numpy_222.json`；补充小脚本验证 `out` 内容与返回值
+- 来源：本次差分测试；脚本 `scripts/fft_param_diff_probe.py` 的 `out_ifft2`、`out_irfft2` 用例；结果 `results/fft_param_diff/numpy_222.json`；补充小脚本验证 `out` 内容与返回值；系统化 `out=` 契约探测 `scripts/fft_out_contract_probe.py`（178 用例，`results/fft_out_contract/numpy_222.json` 与 `numpy_255.json`）进一步确认 2.2.2 的 `hfft`/`ifft2`/`irfft2` 忽略 `out`，2.5.5 已全部正常写入
 
 ## 版本与环境
 
@@ -107,7 +107,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/envs/py_310_numpy_222
   - `v2.5.0rc1`（2026-06-02）、`v2.5.0`（2026-06-21）、`v2.5.5`（2026-11-15，当前 PyPI 最新稳定版）、`main`：三处均已透传 `out=out`
   - 结论：首次包含修复的预发布版本为 **2.5.0rc1**，首次稳定版本为 **2.5.0**；2.2.2 受影响（早于修复）
 - 相关但不是同一问题：**numpy/numpy#33654**（“BUG: fft: return a copy and honor out for empty axes”，2026-12-11 打开，截至核实仍为 open）— 处理 `axes=()` 空轴时 N 维 FFT 返回输入并忽略 `out`，是 #32973 的后续；当前记录使用的是默认非空 axes，不受该 PR 影响，也不改变本结论
-- 最新版本是否仍可复现：否（基于 `v2.5.5` tag 源码确认三处已透传 `out=out`；未在本地安装 NumPy 2.5.5 实际运行，结论来自上游合并 PR、新增测试与发布 tag 源码）
+- 最新版本是否仍可复现：否（基于 `v2.5.5` tag 源码确认三处已透传 `out=out`；另于 2026-12-24 在隔离目录实际安装并运行 NumPy 2.5.5，178 用例系统化 probe 中 `hfft`/`ifft2`/`irfft2` 的 `basic_valid`、`noncontiguous_out`、`n_changed_valid` 均返回 `out` 并写入正确结果，确认已修复）
 - 已检索的相关 issue/PR：numpy/numpy#30909（issue，已关闭）、numpy/numpy#30910（修复 PR，已合并）、numpy/numpy#33654（后续 open PR，空 axes 边界，不同问题）
 - 是否已提交 issue：否（已有上游 issue #30909 并已修复，无需重复提交）
 - 提交日期与编号：无（本次未新建 issue）
