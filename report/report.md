@@ -8,14 +8,14 @@
 
 ## 0. 复现边界与复现矩阵
 
-本项目的性质应准确表述为：**L3——ArrayDiff 测试引擎与差分测试流程的部分复现；L3+——FFT API 类别扩展、契约探测与上游问题核验**。它不是论文全量复现：未调用 LLM API，未复现 RQ1 的 LLM 需求迁移，也未运行 5 个框架对、5 个模型和 10 小时预算下的完整实验。
+本项目的性质应准确表述为：**L3——ArrayDiff 测试引擎与差分测试流程的部分复现；L3+——FFT API 类别扩展、契约探测与上游问题核验；另附 LLM 需求迁移轻量最小试点**。它不是论文全量复现：前序 37 次 fuzzer 实验未调用 LLM API；2026-12-25 另完成 5 个国产 OpenAI 兼容模型 × 16 个 Octave API 的单提示词需求迁移试点（80 对、424,752 tokens），但未复现官方 RQ1 的多阶段 `api_matcher.py` 全流程，也未运行 5 个框架对、5 个原始模型和 10 小时预算下的完整实验。
 
 结果口径（避免把候选数误读为 bug 数）：**37 次有效运行 → 9483 个测试 → 69 条候选差异（68 有效 / 1 无效）→ 去重行为类别**：其中 65 条同类记录为 `np.inf` 输入下的跨版本 NaN/Inf 模式差异（待确认/环境差异），默认 216 API 池 3 类问题均为已知上游问题或 API 变更，1 条为比较器误报。依次经有效/无效输入差异复核后，**本项目新确认 bug 数为 0**；`numpy/numpy#33824` 已提交但仍待上游确认（2026-12-24 维护者评论质疑 issue 文本疑似 AI 生成且缺少真实影响分析，未确认也未否认）。
 
 | 论文内容 | 当前状态 | 证据 | 缺口 |
 |---|---|---|---|
 | 官方 artifact / baseline | 已复现 | 2,771,009 个文件校验；Docker 镜像与 3 组官方示例；NumPy-27902 核验 | — |
-| RQ1 LLM 需求迁移 | 未复现 | 无 LLM 调用；报告中明确标注 | FFT handler 为手写，未做 LLM 迁移 |
+| RQ1 LLM 需求迁移 | 未完整复现；已完成轻量最小试点 | 2026-12-25：5 个国产模型 × 16 个 Octave API（80 对）单提示词迁移，schema 合法 72/80、映射正确 72/80，人工抽查 66/66 条 TP 描述语义一致；见 4.8、5.8 节 | 未运行官方多阶段 `api_matcher.py`（API 匹配、代码等价证明、需求迁移与执行验证）；模型不是论文原 5 模型；FFT handler 仍为手写，试点不接 fuzzer、不产生 bug 结论 |
 | 5 个框架对 / 5 个模型 / 10 小时预算 | 部分/未复现 | 仅 NumPy 2.2.2 vs 1.26.4 单一 CPU 框架对；b100/b600/b1800 | 无 CuPy/GPU、Octave、跨架构框架对及 5 模型 |
 | 差分测试与 triage | 已复现并扩展 | 37 次有效运行、9483 个测试、9 条 triage 记录 | 消融每组 3 次无种子重复并完成 5 种子 ×3 组固定种子运行，但跨配置不是严格配对（同种子第 0 轮部分内容共享、RNG 路径不同、墙钟截断轮次不同），未与基线配对，统计支撑仍有限 |
 | 新 API 类别扩展 | 已扩展 | FFT 16 个 handler、178 个固定契约用例 | 仅系统扩展一个 API 类别；LinAlg 仅作对照 |
@@ -23,7 +23,7 @@
 
 ## 摘要
 
-本报告完成 ArrayDiff（FSE 2026）L3 部分复现与 FFT 扩展，不是论文全量复现（边界见第 0 节）。校验 Zenodo v2 artifact、运行 3 组官方示例并核验 NumPy-27902；为 FFT 类别新增 16 个 handler，在 NumPy 2.2.2 vs 1.26.4 上完成 b100 1 次、b600 3 次主实验，并开展 L3+ 增强实验（统一比较器 b600 ×5、b1800 FFT、LinAlg b600 对照）。统一比较器 b600 ×5 均覆盖 16/16 API，测试数 182.60 ± 14.22，候选差异 5 条且全部为 `np.inf` 输入下的跨版本非有限值模式差异（待确认，非比较器误报）；b1800 生成 458 个测试、3 条同类候选；LinAlg 对照 0 候选、4 个 invalid tests 两版本均为 `Singular matrix`。178 个 `out=` 用例确认 #30909 已修复，并提交 numpy/numpy#33824（open；维护者质疑 AI 生成文本/缺影响分析，待确认）。另完成 3 次默认 216 API 池 b600 重复对照：测试数 288.00 ± 29.44、轮次 16.00 ± 1.73、覆盖官方清单均值 201.0/214 个 API 名（93.9%，并集 203/214），候选差异 2/3/0 共 5 条（去重 3 类：`np.delete` #28824、`np.diagflat` #16477/#27783 为 1.26.4 已存在且 2.x 已修复的已知上游问题；`np.trunc` #26766 为 NumPy 2.1 有意的 API 变更），无无效差异，非新 bug。另在 `--network none` 脱网条件下完成 3 组 600 秒机制消融，每组 3 次独立重复（共 9 次）：`RANDOM` 测试数 299.33 ± 39.26、候选 15 条（5.00 ± 3.61/次，均为同一类 `np.inf` 环境差异）；关闭语义检查 `-e` 测试数 299.33 ± 39.26、invalid tests 43.33 ± 4.73/次（合计 130 个，均为两侧相同输入错误）、候选 2 条（同为该类环境差异）；关闭 custom fitness `-n` 测试数 231.33 ± 83.86、候选 4 条（1.33 ± 2.31/次，同为该类环境差异）。9 次运行均覆盖 16/16 API。另完成固定种子 5 种子（`20261225`–`20261229`）×3 组共 15 次 600 秒离线机制消融：`RANDOM` 测试数 298.20 ± 35.25、候选 20 条（4.00 ± 1.87/次），`no_semantic` 测试数 274.40 ± 34.84、invalid tests 40.80 ± 7.09/次（合计 204 个，均为两侧同错）、候选 3 条（0.60 ± 0.89/次），`no_custom_fitness` 测试数 271.00 ± 51.00、候选 11 条（2.20 ± 1.64/次）；15 次均覆盖 16/16 API，34 条候选全部为同类 `np.inf` 环境差异并在隔离 NumPy 2.5.5 下与 2.2.2 一致。该批次不是严格配对设计：每个种子下 `RANDOM` 与 `no_custom_fitness` 第 0 轮共享 16/33 个相同内容测试（ID 不同），且官方墙钟截断仍导致同种子内三组轮次差 1–3。全部实验 LLM API 调用和 token 成本均为 0。
+本报告完成 ArrayDiff（FSE 2026）L3 部分复现与 FFT 扩展，不是论文全量复现（边界见第 0 节）。校验 Zenodo v2 artifact、运行 3 组官方示例并核验 NumPy-27902；为 FFT 类别新增 16 个 handler，在 NumPy 2.2.2 vs 1.26.4 上完成 b100 1 次、b600 3 次主实验，并开展 L3+ 增强实验（统一比较器 b600 ×5、b1800 FFT、LinAlg b600 对照）。统一比较器 b600 ×5 均覆盖 16/16 API，测试数 182.60 ± 14.22，候选差异 5 条且全部为 `np.inf` 输入下的跨版本非有限值模式差异（待确认，非比较器误报）；b1800 生成 458 个测试、3 条同类候选；LinAlg 对照 0 候选、4 个 invalid tests 两版本均为 `Singular matrix`。178 个 `out=` 用例确认 #30909 已修复，并提交 numpy/numpy#33824（open；维护者质疑 AI 生成文本/缺影响分析，待确认）。另完成 3 次默认 216 API 池 b600 重复对照：测试数 288.00 ± 29.44、轮次 16.00 ± 1.73、覆盖官方清单均值 201.0/214 个 API 名（93.9%，并集 203/214），候选差异 2/3/0 共 5 条（去重 3 类：`np.delete` #28824、`np.diagflat` #16477/#27783 为 1.26.4 已存在且 2.x 已修复的已知上游问题；`np.trunc` #26766 为 NumPy 2.1 有意的 API 变更），无无效差异，非新 bug。另在 `--network none` 脱网条件下完成 3 组 600 秒机制消融，每组 3 次独立重复（共 9 次）：`RANDOM` 测试数 299.33 ± 39.26、候选 15 条（5.00 ± 3.61/次，均为同一类 `np.inf` 环境差异）；关闭语义检查 `-e` 测试数 299.33 ± 39.26、invalid tests 43.33 ± 4.73/次（合计 130 个，均为两侧相同输入错误）、候选 2 条（同为该类环境差异）；关闭 custom fitness `-n` 测试数 231.33 ± 83.86、候选 4 条（1.33 ± 2.31/次，同为该类环境差异）。9 次运行均覆盖 16/16 API。另完成固定种子 5 种子（`20261225`–`20261229`）×3 组共 15 次 600 秒离线机制消融：`RANDOM` 测试数 298.20 ± 35.25、候选 20 条（4.00 ± 1.87/次），`no_semantic` 测试数 274.40 ± 34.84、invalid tests 40.80 ± 7.09/次（合计 204 个，均为两侧同错）、候选 3 条（0.60 ± 0.89/次），`no_custom_fitness` 测试数 271.00 ± 51.00、候选 11 条（2.20 ± 1.64/次）；15 次均覆盖 16/16 API，34 条候选全部为同类 `np.inf` 环境差异并在隔离 NumPy 2.5.5 下与 2.2.2 一致。该批次不是严格配对设计：每个种子下 `RANDOM` 与 `no_custom_fitness` 第 0 轮共享 16/33 个相同内容测试（ID 不同），且官方墙钟截断仍导致同种子内三组轮次差 1–3。前序 37 次 fuzzer 实验 LLM API 调用和 token 成本均为 0；另于同日完成 5 个国产 OpenAI 兼容模型 × 16 个 Octave API 的轻量单提示词需求迁移最小试点（80 对、单次采样、424,752 tokens）：80/80 HTTP 成功、schema 合法 72/80、映射正确 72/80（schema 合法中 72/72），五家模型需求 P/R/F1 分别为 deepseek-flash 0.8824/0.8824/0.8824、qwen3.8-flash 0.8333/0.8824/0.8571、glm-5.3-flash 0.8824/0.8824/0.8824、doubao-seed-2-2-turbo-261215 0.9286/0.7647/0.8387、kimi-k3 0.6154/0.4706/0.5333；8/80 因 reasoning 耗尽 `max_tokens=4096` 截断，13 个 FP 均为参考标签边界族，66 条 TP 描述人工抽查全部语义一致。该试点不接 fuzzer、不产生 bug 结论，不是论文 RQ1 原 5 模型/官方多阶段流程的复现。
 
 ## 1. 引言与目标
 
@@ -111,7 +111,7 @@ print(np.dot(np.array([[np.nan, np.nan]]), np.array(0.)))
 ### 2.5 本节复现范围与未覆盖内容
 
 - 本节已完成：artifact 解压与完整性校验、镜像加载、官方示例三次运行（b10/b60/b300）、典型差异 NumPy-27902 核验、artifact 代码与镜像内代码一致性检查。
-- 本节未覆盖：论文 RQ1 的 5 个模型 API 映射完整重跑、RQ2 全量实验与 5 个框架对复现、CuPy/GPU 与 Octave/跨架构环境搭建、`-b 86400` 量级长时间运行。
+- 本节未覆盖：论文 RQ1 的 5 个原始模型 API 映射完整重跑、RQ2 全量实验与 5 个框架对复现、CuPy/GPU 与 Octave/跨架构环境搭建、`-b 86400` 量级长时间运行。2026-12-25 另做的轻量 LLM 最小试点见 4.8、5.8 节，不改变本节边界。
 - 复现中发现 artifact 文档的小不一致：README 称 RQ2 为 “four experimental testing pairs”，但实际列出并存在 5 项（含 `numpy_archs`）；`rq2/` 还包含 README 未提及的两个 `run_results_*` 目录。
 - 详细记录见 `notes/artifact-readme-notes.md`、`notes/command-log.md` 与 `notes/fuzzer-mechanics.md`。
 
@@ -251,6 +251,26 @@ print(np.dot(np.array([[np.nan, np.nan]]), np.array(0.)))
 | `no_custom_fitness` | 15.00 ± 3.00 / 622.12 ± 17.84 / 271.00 ± 51.00 / 0 / 2.20 ± 1.64 | 11 | 16/16 |
 
 - 验证结论：同一种子在同一配置下可逐字节复现已完成轮次的测试（短预算冒烟/可行性探针）；但不同配置即使种子相同，三组第 0 轮测试 ID 两两交集为 0，按文件内容 SHA-256 检查每个种子下 `RANDOM` 与 `no_custom_fitness` 仍共享 16/33 个字节完全相同的测试（`no_semantic` 与二者交集按 seed 为 0/0、2/2、0/0、2/2、1/1），且官方墙钟预算仍会导致同一种子内三组轮次和测试数不同（同种子轮次差 1–3 轮）。因此固定种子只保证已完成轮次为严格前缀，不是严格 common random numbers 配对；该批次作为 5 种子方向性证据，不并入表 11 的 9 次无种子均值，也不做显著性检验。逐次明细见 5.7 节表 11b。
+
+### 4.8 LLM 需求迁移最小试点设计（2026-12-25）
+
+为在不改动官方 fuzzer、不产生 bug 结论的前提下初步观察国产模型的结构化需求迁移能力与调用成本，2026-12-25 在用户明确批准 80 次调用及费用预估后执行了一个冻结协议的轻量试点。协议与实现分别见 `notes/llm-pilot-protocol.md`、`scripts/llm_pilot_migrate.py`；完整原始记录与汇总输出在 `results/llm_pilot_20261225/`（gitignored）。
+
+- **定位与边界**：试点是对论文 RQ1 需求迁移的**单提示词近似**，不是官方 `api_matcher.py` 的多阶段复现。官方脚本包含 API 匹配、代码等价证明、可选参数提取、需求迁移及逐项代码执行验证等多轮 LLM 调用；本试点仅用一次结构化 JSON 输出测量映射、需求抽取、schema 合法率和 token/延迟，不接 IRA-ACG/MOSA fuzzer，不产生新 bug 或差异结论。5 个模型均为国产 OpenAI 兼容模型扩展验证，**不是论文原始 5 个模型**（deepseek-chat/reasoner、llama-maverick、qwen3-14B/32B）。
+- **模型与 API 矩阵**：5 个 provider × 16 个 Octave API = 80 个 `(provider, octave_api)` 对，每个对冻结为单次采样、`temperature=1.0`、`max_tokens=4096`、`stream=false`。Kimi `kimi-k3` 只接受 `temperature=1`。API key 仅从本机用户级环境变量读取，未写入脚本、日志、笔记或 git。
+
+| provider | 模型 | 角色/说明 |
+|---|---|---|
+| DeepSeek | `deepseek-flash` | OpenAI 兼容接口扩展模型 |
+| 阿里云百炼 | `qwen3.8-flash` | OpenAI 兼容接口扩展模型 |
+| 智谱 | `glm-5.3-flash` | OpenAI 兼容接口扩展模型 |
+| 火山方舟 | `doubao-seed-2-2-turbo-261215` | OpenAI 兼容接口扩展模型 |
+| Moonshot | `kimi-k3` | OpenAI 兼容接口扩展模型；只接受 `temperature=1` |
+
+- **冻结的 16 个 Octave API**：`sum`、`mean`、`sort`、`conv`、`zeros`、`ones`、`diag`、`reshape`、`transpose`、`all`、`diff`、`trace`、`max`、`eye`、`inv`、`sin`。参考 NumPy 映射为 `conv → convolve`、`inv → linalg.inv`，其余同名；参考需求覆盖 17 条取值受约束的可选参数（`sum.dim/type`、`mean.dim/vecdim/all/outtype/nanflag`、`sort.dim/mode`、`conv.shape`、`zeros.class`、`ones.class`、`all.dim`、`diff.k/dim`、`max.dim`、`eye.class`），由官方 Octave 文档与官方 RQ1 输出中跨模型一致项人工/规则冻结，不是新的人工标注研究。`description` 语义事后人工抽查，不纳入自动评分。
+- **输入与输出**：输入为官方 Octave API YAML 原文 + 官方 `library_data` 中 215 个 NumPy API 候选（描述截断为 80 字符）。要求模型只输出一个严格 JSON 对象，包含 `octave_api`、`corresponding_numpy_api`（候选名或 `null`）、`parameters`、`optional_parameters`、`optional_parameter_requirements`（每项 `{name, type, description}`，`type ∈ {dynamic_range, static_range, none}` 且需覆盖全部可选参数）。解析顺序为直接 JSON → 去除 ```json 围栏 → 提取首尾大括号；网络错误/429/5xx 最多 3 次尝试（退避重试），格式错误或 `finish_reason=length` 不重试。
+- **指标**：schema 合法率；映射准确率（分母 16，另报 schema 合法输出中的准确率）；需求 P/R/F1（只在 schema 合法输出上聚合，`TP` 定义为名称与 type 均与参考匹配，`recall = TP / 17`，schema 非法 API 的参考需求计入分母）；命中参考名称条目的 type 准确率；可选参数 requirement 覆盖率（描述性）；HTTP 成功数、重试次数、token 用量与延迟。费用以 API 返回 token 为事实数据，因未采集实时平台单价，只给出 token 总量与按保守混合单价折算的估算，以平台账单为准。
+- **dry-run 估算与执行批准**：80 次请求；单提示词 14,992–16,591 字符（均值 15,637），按 3 字符/token 上界单次输入 ≤ 5,531 tokens；每家输入 ≤ 88,496、输出 ≤ 65,536 tokens，5 家合计上界 770,160 tokens；按 10/30/50 元每百万 token 混合单价估算上界约 7.7/23.1/38.5 元，预计实际明显低于 20 元；并发 4 预计 5–15 分钟。冻结标识：`catalog_sha256=600c24ecd25877642e2d2de457188b0ff8d74be2c2d6f957c10f525227826dd0`、`system_prompt_sha256=8336ee9f0340034317b0d27e2784c6e50234136738344b84129f96c07125086f`（`protocol.json`）。
 
 ## 5. 实验结果
 
@@ -474,7 +494,7 @@ L3+ 的 7 条新候选（r2–r5 各 1 条 + b1800 3 条）在 `results/l3plus_t
 - **无效测试**：204 个全部为 a/b 两侧相同错误，按原因合计 `index -2 is out of bounds for axis 0 with size 1` 123、`axis -2 is out of bounds for array of dimension 1` 40、`Invalid number of FFT data points (0) specified.` 31、`list index out of range` 3、`tuple index out of range` 2、`not enough values to unpack (expected 2, got 0)` 2、`axis -1 is out of bounds for array of dimension 0` 1、`axis -2 is out of bounds for array of dimension 0` 1、`cannot do a non-empty take from an empty axes.` 1。
 - **配对性边界**：同一种子三组第 0 轮测试 ID 两两交集为 0，但按内容 SHA-256 检查，每个种子下 `RANDOM` 与 `no_custom_fitness` 共享 16/33 个字节完全相同的测试（ID 不同），`no_semantic` 与二者交集按 seed 为 0/0、2/2、0/0、2/2、1/1；同种子内三组轮次仍相差 1–3 轮（墙钟截断）。因此固定种子保证已完成轮次为严格前缀，但不是严格配对设计，不用于显著性结论。
 
-表 12：成本与产出汇总口径（全部为本地 CPU + Docker，无 LLM API 调用）
+表 12：fuzzer 实验成本与产出汇总口径（全部为本地 CPU + Docker；不含 5.8 节 LLM 最小试点）
 
 | 实验批次 | 运行次数 | 预算/次 | 总墙钟耗时(s) | 测试总数 | 候选 / 有效 / 无效 | 独立根因类别 | invalid 说明 |
 |---|---:|---:|---:|---:|---|---:|---|
@@ -490,9 +510,37 @@ L3+ 的 7 条新候选（r2–r5 各 1 条 + b1800 3 条）在 `results/l3plus_t
 | 离线消融 `no_custom_fitness` b600 ×3 | 3 | 600s | 1889.42 | 694 | 4 / 4 / 0 | 1（同上） | 0 |
 | 固定种子 5 种子 ×3 组 b600 ×15 | 15 | 600s | 9316.38 | 4218 | 34 / 34 / 0 | 1（`np.inf` 环境差异） | 204 个，两侧同错（均为 `no_semantic`） |
 | **合计（不含失败运行）** | **37** | — | **23792.05** | **9483** | **69 / 68 / 1** | — | — |
-| LLM API 调用 / token 成本 | — | — | — | — | 0 次调用 / 0 token | — | 本复现未调用 LLM API |
+| fuzzer 实验 LLM API 调用 / token 成本 | — | — | — | — | 0 次调用 / 0 token | — | 本表 37 次 fuzzer 运行均未调用 LLM API |
+| 另：LLM 需求迁移最小试点（5.8 节） | 80 对 | 单次采样 | — | — | 80/80 HTTP 成功；schema/映射 72/80 | — | 424,752 tokens（prompt 295,182 / completion 129,570）；不接 fuzzer、不产生 bug 结论 |
 
-注：表 12 中“候选/有效/无效”沿用各运行报告口径；默认池与 `no_semantic` 的 `invalid_test_count` 为内部无效测试数，与“无效差异”不是同一指标。墙钟耗时来自各 `statistics.csv` 的 `time` 字段；离线消融因 `--network none` 与基线本地运行一致，不含网络/API 时间。
+注：表 12 中“候选/有效/无效”沿用各运行报告口径；默认池与 `no_semantic` 的 `invalid_test_count` 为内部无效测试数，与“无效差异”不是同一指标。墙钟耗时来自各 `statistics.csv` 的 `time` 字段；离线消融因 `--network none` 与基线本地运行一致，不含网络/API 时间。另开展的 LLM 需求迁移最小试点独立于本表 fuzzer 运行，其 80 次成功响应 token 合计 424,752，详见 5.8 节。
+
+### 5.8 LLM 需求迁移最小试点结果（2026-12-25）
+
+执行命令为 `/d/Python312/python.exe scripts/llm_pilot_migrate.py --workers 4`（失败恢复与汇总命令见 10.2.10 节）。最终 80 个 `(provider, API)` 对全部得到 HTTP 200 响应，汇总输出为 `results/llm_pilot_20261225/summary.json`、`summary.csv`、`runs.jsonl`、`description_review.txt` 与 `analysis_extras.json`。
+
+表 13：LLM 最小试点逐模型结果（每模型 16 个 Octave API，单次采样；需求 P/R/F1 以 17 条参考需求为分母，schema 非法 API 的参考需求计入 FN）
+
+| 模型 | HTTP 成功 | schema 合法 | 映射正确（全 16） | schema 合法中映射正确 | 需求 TP/FP/FN | 需求 P / R / F1 | type 准确率 | token（prompt / completion / total；reasoning） | 平均 / 最大延迟(s) | 最终记录 attempts |
+|---|---:|---:|---:|---:|---|---|---:|---|---:|---:|
+| `deepseek-flash` | 16/16 | 15/16 (93.75%) | 15/16 (93.75%) | 15/15 (100%) | 15/2/2 | 0.8824 / 0.8824 / 0.8824 | 15/15 (100%) | 57,737 / 17,232 / 74,969；15,755 | 195.893 / 214.678 | 16 |
+| `qwen3.8-flash` | 16/16 | 16/16 (100%) | 16/16 (100%) | 16/16 (100%) | 15/3/2 | 0.8333 / 0.8824 / 0.8571 | 15/15 (100%) | 61,041 / 51,385 / 112,426；49,622 | 83.251 / 219.954 | 16 |
+| `glm-5.3-flash` | 16/16 | 14/16 (87.5%) | 14/16 (87.5%) | 14/14 (100%) | 15/2/2 | 0.8824 / 0.8824 / 0.8824 | 14/15 (93.33%) | 56,430 / 22,231 / 78,661；20,757 | 64.189 / 115.327 | 16 |
+| `doubao-seed-2-2-turbo-261215` | 16/16 | 15/16 (93.75%) | 15/16 (93.75%) | 15/15 (100%) | 13/1/4 | 0.9286 / 0.7647 / 0.8387 | 13/13 (100%) | 62,236 / 11,955 / 74,191；10,846 | 33.990 / 89.126 | 16 |
+| `kimi-k3` | 16/16 | 12/16 (75%) | 12/16 (75%) | 12/12 (100%) | 8/5/9 | 0.6154 / 0.4706 / 0.5333 | 8/8 (100%) | 57,738 / 26,767 / 84,505；25,610 | 35.468 / 96.111 | 19 |
+| **合计/汇总** | **80/80** | **72/80 (90%)** | **72/80 (90%)** | **72/72 (100%)** | — | — | — | **295,182 / 129,570 / 424,752；122,590** | — | 83（另含初次失败与恢复审计约 122 次 HTTP 尝试） |
+
+结果要点与审计：
+
+- **HTTP 与解析可靠性**：80/80 最终 HTTP 200，0 个最终网络错误。72 个非空输出全部为直接 JSON（`parse_modes = direct:72, empty:8`），无 Markdown 围栏/提取模式，也无 JSON 语法错误；8 个 schema 非法记录均为 `finish_reason=length`、`content` 为空、`completion_tokens=4096`，`reasoning_content` 字符数 7,108–20,101，说明是 reasoning 耗尽 `max_tokens=4096` 预算而非 schema 理解或格式错误。具体为：`deepseek` 的 `diag`；`zhipu` 的 `diag`、`zeros`；`ark` 的 `zeros`；`moonshot` 的 `eye`、`max`、`mean`、`ones`。协议规定格式错误或 `finish_reason=length` 不重试，因此保留为截断失败。
+- **429 与执行审计**：初次 4 并发批次共约 105 次 HTTP 尝试，其中 Moonshot 的 12 个 API 连续 3 次返回 HTTP 429（36 次 429 尝试）；失败原始记录保留在 `results/llm_pilot_20261225/raw_initial_429/moonshot__*.json`。随后以 `--providers moonshot --only-missing --workers 1` 单并发恢复 12 个 API，其中 11 个一次成功，`diff` 仍 429 后再次单并发重试成功（9.698 s，schema 合法）。按保留记录与恢复过程估计共约 122 次 HTTP 尝试（初次 105 + 恢复约 17）；429 响应不产生 token，表 13 token 仅统计成功响应。最终成功记录 attempts 合计 83（4 家各 16、Moonshot 19）。
+- **映射**：schema 合法的 72 条输出中，`corresponding_numpy_api` 全部与冻结参考一致（72/72，含 `conv → convolve`、`inv → linalg.inv` 及同名映射）；schema 非法记录无有效映射输出，按 16 分母计入失败，故全分母映射正确为 72/80（90%）。
+- **需求覆盖率**：在 schema 合法且 `optional_parameters` 非空的记录中，`optional_parameter_requirements` 对可选参数的覆盖率均为 1.0，未发现遗漏可选参数需求。
+- **人工 description 抽查**：对全部 66 条命中参考名称的 TP 需求逐条核对 Octave 文档与参考标签，66/66 语义一致、0 个明确描述错误。存在 1 个类型分歧：`zhipu` 将 `diff.k` 判为 `static_range`，冻结参考为 `dynamic_range`，其描述 “non-negative integer, static constraint independent of input array's properties” 本身合理，但按冻结口径计为 type 错误（使 `zhipu` type 准确率为 14/15）。`conv.shape` 与 `mean.outtype` 的 artifact 文档候选值残缺，按要求从宽只核语义方向与是否虚构约束。该抽查不是独立人工标注研究。
+- **FP 与参考标签边界**：13 条 FP 全部属于冻结参考的边界/歧义族，并非明显幻觉：`diag-extra` 5（`ark`/`dashscope` 的 `k`，`moonshot` 的 `k,m,n`）、`reshape-extra` 5（`dashscope`/`deepseek`/`zhipu` 的 `…`，`moonshot` 的 `n, …`）、`flag-like` 2（`dashscope` 的 `ones.like`、`deepseek` 的 `zeros.like`）、`max-y` 1（`zhipu` 的 `max.y`）。冻结协议只把取值受约束的 17 条可选参数计入需求评分，`diag.k`、`max.y`、`zeros/ones.like` 以及 `reshape` 的 `…`/`n` 不在参考中；这些模型预测多数描述本身合理，反映的是“何种取值约束应纳入需求”的标签边界，而非确定性错误。
+- **参考敏感度（事后发现，不替换主口径）**：Octave 文档把 `mean` 的 `all` 描述为 `dim` 的取值（`all` 维度）而非独立可选参数；4 个有效 `mean` 输出均未把 `all` 列为独立需求，官方 4 个有效 RQ1 输出中也有 3 个如此。若将 `mean.all` 从参考需求中排除（参考从 17 降为 16），五家 P/R/F1 变为：`deepseek` 0.8824/0.9375/0.9091、`qwen3.8-flash` 0.8333/0.9375/0.8824、`glm-5.3-flash` 0.8824/0.9375/0.9091、`doubao` 0.9286/0.8125/0.8667、`kimi-k3` 0.6154/0.5000/0.5517。主表保留冻结的 17 条口径，敏感度结果见 `analysis_extras.json`，并在 8.2 节列为威胁。
+- **token 与费用**：实际 token 合计 424,752（prompt 295,182 / completion 129,570；其中 reasoning 122,590，占 completion 的 94.6%），低于 dry-run 上界 770,160。按 10/30/50 元每百万 token 混合单价折算约 4.25/12.74/21.24 元；未采集平台实时单价，实际费用以各平台账单为准，预计明显低于 20 元。
+- **解释边界**：`qwen3.8-flash` schema 与 recall 表现最好且成本最高（112,426 tokens、长推理）；`doubao` precision 最高但 recall 较低且延迟最短；`kimi-k3` 受 4 个 `max_tokens` 截断影响，schema 与需求 recall 最低；`deepseek` 平均延迟最高（约 196 s）。每个模型每个 API 仅 1 次采样、样本量小（16 API），不能据此宣称模型稳定性或排序的统计显著性；试点结果不接入 fuzzer，也不改变“新确认 bug 数为 0”的结论。
 
 ## 6. 差异 Triage
 
@@ -605,7 +653,7 @@ print(np.__version__, r is out, r.shape)
 
 ### 8.1 与论文工作的关系
 
-本扩展复用了官方 artifact 的 Docker 环境、测试执行器、差分比较器、结果目录和统计方式，在此之上新增 FFT handler 与可选的比较器修复；框架对沿用论文表 3 中的 NumPy 2.2.2 vs NumPy 1.26.4。需要明确的是，本项目没有重新运行论文的 LLM 需求迁移步骤（未调用 LLM API），FFT handler 中的类型与形状约束是手工编写的；因此本扩展验证的是论文框架的执行、搜索式生成、差分测试和 triage 流程能否适配新的 API 类别，而不是对 LLM 迁移效果的复现。
+本扩展复用了官方 artifact 的 Docker 环境、测试执行器、差分比较器、结果目录和统计方式，在此之上新增 FFT handler 与可选的比较器修复；框架对沿用论文表 3 中的 NumPy 2.2.2 vs NumPy 1.26.4。需要明确的是，本项目没有运行官方多阶段 LLM 需求迁移流程；FFT handler 中的类型与形状约束仍是手工编写的。2026-12-25 另做的轻量单提示词试点只观察 5 个国产模型对 16 个 Octave API 的映射与需求输出，未接入 fuzzer，不是论文 RQ1 或 LLM 迁移效果的完整复现；因此本扩展验证的是论文框架的执行、搜索式生成、差分测试和 triage 流程能否适配新的 API 类别。
 
 与论文工作相比：
 
@@ -613,22 +661,25 @@ print(np.__version__, r is out, r.shape)
 - **结果量级**：论文在 5 个框架对、10 小时预算和 5 次运行下报告 47 个有效差异、39 个无效差异，其中 23 个被确认为 bug 或文档问题。本项目是 100/600/1800 秒、单一框架对、16 个 API 的 FFT 子集：原始 b600 三次得到候选差异 0/1/1（有效差异 1\* 条且待确认，无效差异 1 条）；L3+ 统一比较器 b600 ×5 得到 5 条同类待确认候选，b1800 得到 3 条同类候选，LinAlg 对照 0 候选；离线机制消融（每组 3 次）中 RANDOM 得到 15 条同类候选、`no_semantic` 得到 130 个两侧同错的 invalid tests 与 2 条同类候选、`no_custom_fitness` 得到 4 条同类候选。结果仍不能与论文直接比较检出能力，主要说明扩展流程端到端可运行、多预算下可稳定覆盖全部 API，并能复现同类非有限值差异。
 - **差异类型**：论文 RQ3 将有效差异归因于程序 bug、API 变更和平台/数值误差，并特别指出 Inf/NaN 等特殊值处理和参数误用容易触发差异；同时其复核的 37 条差异中有 10 条为误报。FFT 扩展中的 1 条跨版本 NaN 模式差异、1 条比较器复无穷大误报，以及系统化 `out=` 探测发现的 #30909（参数被忽略）、空 `axes` 问题族和 #33824（错误形状 `out` 被广播接受），与论文观察到的类型相吻合，同时补充了参数契约/广播边界这一角度。
 - **方法互补**：论文的搜索式测试擅长生成多 API 调用序列，但随机生成难以稳定命中精确的 `out=` 形状、dtype、别名或长度为 1 的未变换轴组合；本项目用 178 个固定用例的契约探测补足了这部分覆盖，并据此发现/核实了上游问题。该探测是手工设计的补充手段，不替代论文的自动测试生成。
+- **LLM 最小试点定位**：5.8 节的 80 对单提示词试点补充了国产模型在结构化需求迁移上的初步工程信号（schema 72/80、schema 合法输出映射 72/72、需求 P/R/F1 0.53–0.88 及约 42.5 万 tokens 成本），但它不是论文 RQ1 的 5 模型多阶段结果，不能与论文 RQ1 指标直接比较，也不影响 fuzzer 的 69 条候选与“新确认 bug 数 0”的口径。
 
 ### 8.2 局限与威胁
 
 - **范围局限**：只覆盖 NumPy 2.2.2 vs 1.26.4 单一 CPU 框架对和 16 个 FFT API；LinAlg b600 仅作为现有官方 handler 的 1 次对照，默认 216 API 池完成 3 次 b600 重复对照（覆盖均值 201.0/214 个清单名称、并集 203/214；共 5 条候选，去重为 `np.delete`/`np.diagflat` 2 类已知上游问题与 `np.trunc` 1 类有意 API 变更），不是完整的新类别实验，也没有复现论文的 CuPy/GPU、Octave 或跨架构框架对以及 10 小时预算下 216 个 NumPy API 的全量实验；因此结果不能直接外推到其他框架、其他 API 类别或论文的总体差异数量。
 - **预算与重复次数有限**：主实验为 100 秒 1 次和 600 秒 3 次；L3+ 追加 4 次 600 秒 FFT、1 次 1800 秒 FFT 和 1 次 600 秒 LinAlg 对照，默认 216 API 池追加 3 次 600 秒重复，另有 3 组各 3 次共 9 次 600 秒无种子离线机制消融与 5 个种子（`20261225`–`20261229`）×3 组共 15 次固定种子消融，合计 37 次有效实验性 ArrayDiff 运行，但仍远小于论文的 10 小时预算和 5 个框架对。600 秒下完整轮次/测试数仍因无固定种子或墙钟预算截断而波动（统一比较器 b600 为 9–11 轮、169–203 个测试，默认池 b600 为 15–18 轮、271–322 个测试，无种子消融三组为 7–18 轮、135–322 个测试，固定种子消融为 12–19 轮、220–339 个测试），FFT 候选差异高度集中在同一类 `np.inf` 非有限值模式，默认池候选去重仅 3 类，无法据此估计稳定的差异检出率，也不足以做显著性检验。
-- **消融设计仍有限**：无种子消融每组各 3 次，固定种子消融完成 5 个种子 ×3 组共 15 次；但无种子 9 次未与基线配对，固定种子 5 种子跨配置也不是严格 common random numbers 配对（同种子第 0 轮部分测试内容共享、三组 RNG 消耗路径不同，墙钟截断导致同种子轮次差 1–3），因此仍无法得出稳定因果结论；`no_custom_fitness` 无种子 3 次测试数方差大（135–288）、固定种子 5 次为 220–322，均与基线重叠；`no_semantic` 关闭后首次因 handler 低维防护缺失而失败，修复后虽成功运行，但修复本身只覆盖 FFT 子集；此外，本项目未调用 LLM API，FFT handler 为手写，因此无法消融 LLM 需求迁移环节。
+- **消融设计仍有限**：无种子消融每组各 3 次，固定种子消融完成 5 个种子 ×3 组共 15 次；但无种子 9 次未与基线配对，固定种子 5 种子跨配置也不是严格 common random numbers 配对（同种子第 0 轮部分测试内容共享、三组 RNG 消耗路径不同，墙钟截断导致同种子轮次差 1–3），因此仍无法得出稳定因果结论；`no_custom_fitness` 无种子 3 次测试数方差大（135–288）、固定种子 5 次为 220–322，均与基线重叠；`no_semantic` 关闭后首次因 handler 低维防护缺失而失败，修复后虽成功运行，但修复本身只覆盖 FFT 子集；此外，FFT handler 为手写，2026-12-25 的 LLM 最小试点仅覆盖单提示词迁移且未接入 fuzzer，因此仍无法消融 LLM 需求迁移环节。
 - **固定随机种子支持已补齐但非严格配对**：原始首轮、repeat2/repeat3 及 L3+ 等运行未传入固定随机种子，是独立重复采样；2026-12-25 已在只读 hook 与消融脚本中加入可选 `ARRAYDIFF_SEED` 并完成 5 个种子（`20261225`–`20261229`）×3 组共 15 次验证。同一种子只保证已完成的随机流可重放，墙钟预算检查发生在轮次之间仍会造成轮次/测试数截断差异；同种子三组第 0 轮测试 ID 无交集，但按内容哈希 `RANDOM` 与 `no_custom_fitness` 仍共享 16/33 个相同测试，跨配置不保证独立或相同初始种群，也未采用固定轮数或 common random numbers 配对机制。
 - **生成器与契约探测的覆盖有限**：FFT handler 限制输入数组大小不超过 128，主要使用 `int64`、`float64` 和 `complex128` 等简单 dtype，搜索式生成未必能命中所有 `n/s/axes/norm/out` 组合；178 个固定用例的 `out=` 探测是手工设计的，不是穷尽所有形状、步长、别名、只读、dtype 转换或异常类型的全覆盖，可能遗漏其他契约问题。
 - **比较器与指标口径**：默认仍使用官方 `np.allclose(..., rtol=1e-7, equal_nan=True)`，其复数非有限值行为会在 NumPy 2.2.x 上产生误报；本项目新增的 `ARRAYDIFF_COMPARE_FIX=1` 修复在 b600 repeat3、整个 L3+ 批次（r2–r5、b1800、LinAlg b600）与默认 216 API 池 3 次运行开启，原始 b100/b600/repeat2 保持官方基线，该修复尚未被上游采纳或验证；“有效差异”包含待确认的环境差异，不等于已确认 bug。
-- **未复现全量 RQ1/RQ2**：未重新运行 5 个 LLM 模型的需求迁移和 5 个框架对的完整实验，也未调用 LLM API；artifact 完整性校验和官方示例只能支持“可加载、可运行、最小基线”的结论，不能支持对论文全量数字的复现结论。
+- **未复现全量 RQ1/RQ2**：未重新运行论文原始 5 个 LLM 模型和官方多阶段 `api_matcher.py` 的需求迁移，也未运行 5 个框架对的完整实验；2026-12-25 的 80 对单提示词试点只评估国产模型的映射/需求与成本，不产生 bug 结论，也不能支持论文全量数字的复现结论。artifact 完整性校验和官方示例只能支持“可加载、可运行、最小基线”的结论。
+- **LLM 最小试点的额外威胁**：每个模型 × API 仅 1 次采样、共 16 个 API，模型排序无统计显著性；8/80 记录因 reasoning 耗尽 `max_tokens=4096` 截断，协议规定不重试，若提高 `max_tokens` 会改变预算与成本口径；冻结参考标签存在边界（`diag.k`、`max.y`、`zeros/ones.like`、`reshape` 额外维度是否计为需求）且事后发现 `mean.all` 可能更适合视为 `dim` 取值，13 个 FP 与五家 recall 都受该口径影响（敏感性见 5.8 节）；`description` 抽查由本报告作者完成，不是独立人工标注；费用仅按 token 与假设混合单价估算，未采集平台实时账单；初次 Moonshot 4 并发触发 429 并以单并发恢复，说明结果受服务端限流与推理预算影响，不宜外推为稳定吞吐。
 - **上游状态未定**：#33824 截至 2026-12-25 仍为 open，2026-12-24 维护者 `ngoldbaum` 评论质疑 issue 文本疑似 AI 生成且缺少真实影响分析，既未确认也未否认 bug，因此不能宣称“已确认新 bug”；关联 PR #33826 由第三方用 Codex 生成，创建约 3 分 35 秒后被 numpy member 依据 AI policy 关闭（未合并，无技术 review 结论）。#30909 的确认和空 `axes` 问题族的判断基于截至该日期的上游版本与 issue 状态，未来版本变化可能使状态过期。
 
 ### 8.3 改进方向
 
 - **固定随机种子并继续增加重复与预算梯度**：L3+ 已将 FFT 的统一比较器重复增加到 5 次 600 秒并补充 1 次 1800 秒；后续可在不改官方基线的前提下增加只读 hook 记录随机来源/测试生成种子，进一步扩展到 300/1800/3600 秒梯度或更多重复，报告样本方差和置信区间，并保留每次运行的完整测试目录以支持回放和去重分析。
 - **扩大并配对机制消融**：已从每组 3 次无种子重复扩展到 5 种子 ×3 组共 15 次固定种子运行；后续可进一步改为固定轮数或 common random numbers（共享初始种群/随机数流），并把种子数增加到 10 个以上、保留无种子对照，以报告均值和置信区间；当前无种子 130 个与固定种子 204 个 `no_semantic` invalid tests 已统一分类且均为两侧同错，后续可进一步结合 handler 分支分析其来源。
+- **扩大并校准 LLM 需求迁移试点**：在获得 API 凭据与预算批准后，下一步应运行官方多阶段 `api_matcher.py`（而不是继续扩展单提示词近似），在论文原始 5 个模型上复现 RQ1，并单独报告国产扩展模型结果；同时扩大 Octave API 样本、对每个 API 做多次采样、分别报告 `max_tokens=4096` 与更高预算下的截断率，并对 `mean.all`、`diag.k`、`max.y`、`like`、`reshape` 额外维度等参考标签边界做人工裁定/双人标注；若将迁移结果接入 FFT fuzzer 做小预算对照，应预注册比较方案并明确它只是迁移质量的下游检验，不替代 RQ1 指标。
 - **扩展到更多 API 类别与框架对**：在 CPU 环境先扩展到 `linalg`、多项式、随机数等论文未系统覆盖或具有复杂输入需求的类别；如硬件和预算允许，再评估 CuPy/GPU 或 Octave 框架对，但需先确认显卡、CUDA 镜像和额外实验成本。
 - **加强 FFT 生成器与契约探测**：在 handler 中增加更多合法 dtype、广播形状、非有限值和参数组合；将固定探测扩展为参数化矩阵（`n/s/axes/norm/out`、别名、非连续 stride、只读、dtype cast、空 `axes`、轴长度 1 等），并把探测结果与搜索式测试结果按 API 和差异类型关联。
 - **改进比较器并推动上游修复**：为本项目已验证的复数非有限值误报补充最小回归测试和更完整的比较器验证，评估其在不同 NumPy 版本上的行为；若上游接受，可提出仅针对非有限值比较语义的测试或文档建议。
@@ -639,9 +690,9 @@ print(np.__version__, r is out, r.shape)
 
 本项目完成了 L3 及 L3+ 的既定目标：在官方 artifact 上核验了文件完整性（2,771,009 个文件与清单匹配，54 个代码文件中 53 个与镜像一致）、Docker 镜像加载、三次官方示例（21/42/152 个测试，候选差异均为 0）和典型差异 NumPy-27902；随后为论文未覆盖的 FFT API 类别新增 16 个 handler 和可选的比较器非有限值修复，在 NumPy 2.2.2 vs 1.26.4 框架对上完成 b100 与三次 b600 主实验，并完成 L3+ 批次（统一比较器 b600 ×5、b1800 FFT、LinAlg b600 对照），最后用 178 个固定用例在三版 NumPy 上系统探测 `out=` 契约。
 
-主要定量结果是：b100 生成 33 个测试、覆盖 12/16 个 API、候选差异 0；原始三次 b600 分别生成 152/169/203 个测试，均覆盖 16/16 个 API，候选差异为 0/1/1（有效差异 0/0/1*，其中 1* 为 `np.inf` 输入下待确认的跨版本 NaN 模式差异；无效差异 0/1/0，为比较器对复无穷大的误报）。L3+ 的统一比较器 b600 ×5 均覆盖 16/16 API，测试数 182.60 ± 14.22、轮次 9.80 ± 0.84、墙钟耗时 624.61 ± 22.63 秒，候选/有效/无效为 5/5/0，且 5 条均为同类待确认环境差异；b1800 生成 458 个测试、444 个含 FFT 测试、覆盖 16/16 API，候选/有效/无效为 3/3/0；LinAlg b600 对照生成 186 个测试、8 个 `np.linalg` API、0 候选，4 个 invalid tests 两版本均为 `Singular matrix`。新增 7 条候选经最小测试重跑与 NumPy 2.5.5 复核，均与 2.2.2 一致、与 1.26.4 不同。系统化探测确认 #30909（`ifft2`/`irfft2`/`hfft` 忽略 `out`）已在 NumPy 2.5.0 中修复，空 `axes` 行为属于已知上游问题族，2.6.0rc1 已修复多轴 `s` 的次要数值问题，并提交了候选契约缺陷 #33824。另于 2026-12-25 完成 3 次默认 216 API 池 b600 重复对照：测试数 271/322/271（288.00 ± 29.44）、轮次 15/18/15（16.00 ± 1.73）、墙钟耗时 613.0/629.62/606.97 秒（616.53 ± 11.73）、覆盖官方清单 200/203/200 个 API 名（均值 201.0/214，93.9%；并集 203/214，94.9%）、候选差异 2/3/0 共 5 条（去重 3 类：`np.delete` #28824、`np.diagflat` #16477/#27783 为 1.26.4 已知上游问题且在 2.x 已修复；`np.trunc` 为 NumPy 2.1 有意的 API 变更 PR #26766），无无效差异。同日在 `--network none` 脱网条件下完成 3 组 600 秒机制消融，每组 3 次共 9 次：`RANDOM` 测试数 299.33 ± 39.26、候选 15 条（均为同一类 `np.inf` 环境差异）；关闭语义检查 `-e` 测试数 299.33 ± 39.26、invalid tests 43.33 ± 4.73/次（合计 130 个，均为两侧同错）、候选 2 条（同类环境差异）；关闭 custom fitness `-n` 测试数 231.33 ± 83.86、候选 4 条（同类环境差异）；9 次均覆盖 16/16 API。另于同日加入可选固定种子支持（`ARRAYDIFF_SEED`）并完成 5 个种子（`20261225`–`20261229`）×3 组共 15 次固定种子离线消融（含此前 seed `20261225` 试点 3 次，不重复计入）：`RANDOM` 测试数 298.20 ± 35.25、候选 20 条（4.00 ± 1.87/次）；`no_semantic` 测试数 274.40 ± 34.84、invalid tests 40.80 ± 7.09/次（合计 204 个，均为两侧同错）、候选 3 条（0.60 ± 0.89/次）；`no_custom_fitness` 测试数 271.00 ± 51.00、候选 11 条（2.20 ± 1.64/次）；15 次均覆盖 16/16 API，34 条候选均为同类 `np.inf` 环境差异并在隔离 NumPy 2.5.5 下与 2.2.2 一致。该批次不是严格配对设计：同种子 `RANDOM` 与 `no_custom_fitness` 第 0 轮共享 16/33 个相同内容测试（ID 不同），且墙钟截断导致同种子轮次差 1–3。全部实验 LLM API 调用和 token 成本为 0；37 次有效运行合计 23792.05 秒、9483 个测试、69 条候选（68 有效 / 1 无效）。
+主要定量结果是：b100 生成 33 个测试、覆盖 12/16 个 API、候选差异 0；原始三次 b600 分别生成 152/169/203 个测试，均覆盖 16/16 个 API，候选差异为 0/1/1（有效差异 0/0/1*，其中 1* 为 `np.inf` 输入下待确认的跨版本 NaN 模式差异；无效差异 0/1/0，为比较器对复无穷大的误报）。L3+ 的统一比较器 b600 ×5 均覆盖 16/16 API，测试数 182.60 ± 14.22、轮次 9.80 ± 0.84、墙钟耗时 624.61 ± 22.63 秒，候选/有效/无效为 5/5/0，且 5 条均为同类待确认环境差异；b1800 生成 458 个测试、444 个含 FFT 测试、覆盖 16/16 API，候选/有效/无效为 3/3/0；LinAlg b600 对照生成 186 个测试、8 个 `np.linalg` API、0 候选，4 个 invalid tests 两版本均为 `Singular matrix`。新增 7 条候选经最小测试重跑与 NumPy 2.5.5 复核，均与 2.2.2 一致、与 1.26.4 不同。系统化探测确认 #30909（`ifft2`/`irfft2`/`hfft` 忽略 `out`）已在 NumPy 2.5.0 中修复，空 `axes` 行为属于已知上游问题族，2.6.0rc1 已修复多轴 `s` 的次要数值问题，并提交了候选契约缺陷 #33824。另于 2026-12-25 完成 3 次默认 216 API 池 b600 重复对照：测试数 271/322/271（288.00 ± 29.44）、轮次 15/18/15（16.00 ± 1.73）、墙钟耗时 613.0/629.62/606.97 秒（616.53 ± 11.73）、覆盖官方清单 200/203/200 个 API 名（均值 201.0/214，93.9%；并集 203/214，94.9%）、候选差异 2/3/0 共 5 条（去重 3 类：`np.delete` #28824、`np.diagflat` #16477/#27783 为 1.26.4 已知上游问题且在 2.x 已修复；`np.trunc` 为 NumPy 2.1 有意的 API 变更 PR #26766），无无效差异。同日在 `--network none` 脱网条件下完成 3 组 600 秒机制消融，每组 3 次共 9 次：`RANDOM` 测试数 299.33 ± 39.26、候选 15 条（均为同一类 `np.inf` 环境差异）；关闭语义检查 `-e` 测试数 299.33 ± 39.26、invalid tests 43.33 ± 4.73/次（合计 130 个，均为两侧同错）、候选 2 条（同类环境差异）；关闭 custom fitness `-n` 测试数 231.33 ± 83.86、候选 4 条（同类环境差异）；9 次均覆盖 16/16 API。另于同日加入可选固定种子支持（`ARRAYDIFF_SEED`）并完成 5 个种子（`20261225`–`20261229`）×3 组共 15 次固定种子离线消融（含此前 seed `20261225` 试点 3 次，不重复计入）：`RANDOM` 测试数 298.20 ± 35.25、候选 20 条（4.00 ± 1.87/次）；`no_semantic` 测试数 274.40 ± 34.84、invalid tests 40.80 ± 7.09/次（合计 204 个，均为两侧同错）、候选 3 条（0.60 ± 0.89/次）；`no_custom_fitness` 测试数 271.00 ± 51.00、候选 11 条（2.20 ± 1.64/次）；15 次均覆盖 16/16 API，34 条候选均为同类 `np.inf` 环境差异并在隔离 NumPy 2.5.5 下与 2.2.2 一致。该批次不是严格配对设计：同种子 `RANDOM` 与 `no_custom_fitness` 第 0 轮共享 16/33 个相同内容测试（ID 不同），且墙钟截断导致同种子轮次差 1–3。前序 37 次 fuzzer 运行 LLM API 调用和 token 成本为 0，合计 23792.05 秒、9483 个测试、69 条候选（68 有效 / 1 无效）。另于 2026-12-25 完成 LLM 需求迁移最小试点：5 个国产模型 × 16 个 Octave API 共 80 对单提示词单次调用，80/80 HTTP 成功，schema 合法与映射正确均为 72/80（schema 合法中映射 72/72），五家需求 P/R/F1 分别为 deepseek-flash 0.8824/0.8824/0.8824、qwen3.8-flash 0.8333/0.8824/0.8571、glm-5.3-flash 0.8824/0.8824/0.8824、doubao-seed-2-2-turbo-261215 0.9286/0.7647/0.8387、kimi-k3 0.6154/0.4706/0.5333；8/80 因 reasoning 耗尽 `max_tokens=4096` 截断，66/66 条 TP 描述人工抽查语义一致，13 个 FP 均属参考标签边界族；成功响应共 424,752 tokens（按 10/30/50 元每百万混合单价约 4.25/12.74/21.24 元，以平台账单为准）。该试点未接入 fuzzer、不产生 bug 结论，也不是论文原始 5 模型/官方多阶段 RQ1 全流程的复现。
 
-Triage 共形成 9 条记录：3 条已确认（上游 #30909 已修复；默认池 `np.delete`/`np.diagflat` 对应 #28824、#16477/#27783，均为已知上游问题、2.x 已修复，未重复提交；默认池 `np.trunc` 对应 NumPy 2.1 有意的 API 变更 PR #26766，不是 bug，未重复提交）、1 条已提交待确认（#33824，截至 2026-12-25 open；维护者评论质疑文本疑似 AI 生成且缺少真实影响分析，未确认也未否认）、1 条非缺陷（比较器误报）、4 条待确认（2 条设计差异、1 条环境差异、1 条已知空 `axes` 上游问题）。环境差异记录现包含 65 条同类候选（含 L3+ 7 条、无种子离线消融 9 次 21 条、固定种子 5 种子 15 次 34 条；统一比较器 FFT 运行 8 条），均为待确认状态，不按独立 bug 计数。本报告没有复现论文 47/39/23 的全量数字，也没有宣称发现或确认新 bug；#33824 的最终分类仍待上游维护者判断。总体而言，FFT 扩展验证了 ArrayDiff 流程适配新 API 类别的可行性，并提供了可复现的定量基线、triage 记录和上游 issue 交付物。
+Triage 共形成 9 条记录：3 条已确认（上游 #30909 已修复；默认池 `np.delete`/`np.diagflat` 对应 #28824、#16477/#27783，均为已知上游问题、2.x 已修复，未重复提交；默认池 `np.trunc` 对应 NumPy 2.1 有意的 API 变更 PR #26766，不是 bug，未重复提交）、1 条已提交待确认（#33824，截至 2026-12-25 open；维护者评论质疑文本疑似 AI 生成且缺少真实影响分析，未确认也未否认）、1 条非缺陷（比较器误报）、4 条待确认（2 条设计差异、1 条环境差异、1 条已知空 `axes` 上游问题）。环境差异记录现包含 65 条同类候选（含 L3+ 7 条、无种子离线消融 9 次 21 条、固定种子 5 种子 15 次 34 条；统一比较器 FFT 运行 8 条），均为待确认状态，不按独立 bug 计数。本报告没有复现论文 47/39/23 的全量数字，也没有宣称发现或确认新 bug；#33824 的最终分类仍待上游维护者判断。LLM 最小试点不产生 bug 结论，故不改变上述 triage 状态与“新确认 bug 数 0”的口径。总体而言，FFT 扩展验证了 ArrayDiff 流程适配新 API 类别的可行性，并提供了可复现的定量基线、triage 记录和上游 issue 交付物。
 
 ## 10. 交付物与复现指南
 
@@ -654,7 +705,8 @@ Triage 共形成 9 条记录：3 条已确认（上游 #30909 已修复；默认
 | `scripts/run_ablation_experiments.sh` | 离线机制消融脚本（`RANDOM`、`no_semantic`、`no_custom_fitness`，均 `--network none`；支持可选 `ARRAYDIFF_SEED`） |
 | `scripts/fft_out_contract_probe.py` | 178 用例 FFT `out=` 契约探测 |
 | `scripts/fft_param_diff_probe.py` | FFT 参数差异探测 |
-| `notes/` | 实验记录、命令日志、机制笔记、issue 草稿 |
+| `scripts/llm_pilot_migrate.py` | LLM 需求迁移最小试点脚本（单提示词结构化迁移、dry-run、原始记录与汇总；API key 仅从环境变量读取） |
+| `notes/` | 实验记录、命令日志、机制笔记、issue 草稿、LLM 试点协议（`notes/llm-pilot-protocol.md`） |
 | `triage/` | 差异 triage 记录与状态规则 |
 | `results/` | 运行日志与探测结果（被 `.gitignore` 忽略，不入 git） |
 | `report/` | 本报告 |
@@ -861,6 +913,24 @@ done
 
 脚本默认顺序运行 `random`、`no_semantic`、`no_custom_fitness` 三组（传入 tag 可只跑指定组，`_repeatN` 后缀自动映射到 `results/ablation_<base>_b600_repeatN`；设置 `ARRAYDIFF_SEED=<seed>` 时同时传入 `PYTHONHASHSEED=0` 并在目录名加 `_seed<seed>` 后缀），每组 600 秒、`--network none`，批次时间线追加到 `results/ablation_batch.log`。9 次无种子结果：`RANDOM` `ga_KydMYn26`（18 轮、630.06s、322 tests、0 invalid、4 候选）、`ga_b0rO7Tt6`（14、631.38、254、0、2）、`ga_Bo2TfmW7`（18、632.91、322、0、9）；`no_semantic` `ga_Sv3Wyy03`（14、615.04、254、38 invalid、0 候选）、`ga_5iQ7LJYE`（18、605.83、322、45、1）、`ga_5xOVSA8q`（18、625.34、322、47、1）；`no_custom_fitness` `ga_0S5z1h8s`（7、638.99、135、0、0）、`ga_cR56BZ44`（16、628.47、288、0、4）、`ga_3b9RR8AA`（15、621.96、271、0、0）。固定种子 15 次结果（seed `20261225` 导入 3 次，seed `20261226`–`20261229` 为 12 次补跑，seed26–29 批次 15:11:16–17:16:16）：15 次均退出码 0、覆盖 16/16 API、日志各含一次 `random seed set: <seed>`，合计 9316.38s、4218 tests、204 invalid、34 条候选（`RANDOM` 20、`no_semantic` 3、`no_custom_fitness` 11）；逐次轮次/耗时/测试/invalid/候选见 5.7 节表 11b。候选复核产物：无种子首轮 `RANDOM` 4 条位于 `results/ablation_random_triage_20261225/`，重复 6 次新增 17 条位于 `results/ablation_triage_20261225/`；固定种子 seed25 5 条位于 `results/ablation_seed_triage_20261225/`，seed26–29 新增 29 条位于 `results/ablation_seed_triage_20261226_20261229/`（含 `review_summary.json`）；全部归入环境差异 triage 记录（合计 65 条）。汇总见 4.7、5.7 节。
 
+#### 10.2.10 LLM 需求迁移最小试点（2026-12-25）
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+# 仅校验依赖/输入目录并估算 token 与费用上界，不发起 API 请求：
+/d/Python312/python.exe scripts/llm_pilot_migrate.py --dry-run
+# 正式 5 家 × 16 API（用户已明确批准 80 次调用与费用预估；API key 仅从用户环境变量读取）：
+/d/Python312/python.exe scripts/llm_pilot_migrate.py --workers 4 > results/llm_pilot_20261225/run.log 2>&1
+# 初次 4 并发批次中 Moonshot 12 个 API 返回 HTTP 429，保留 raw_initial_429/ 后单并发补跑：
+/d/Python312/python.exe scripts/llm_pilot_migrate.py --providers moonshot --only-missing --workers 1 > results/llm_pilot_20261225/run_moonshot_retry.log 2>&1
+# 若 diff 仍 429，再次仅补缺失项：
+/d/Python312/python.exe scripts/llm_pilot_migrate.py --providers moonshot --only-missing --workers 1 > results/llm_pilot_20261225/run_moonshot_diff_retry.log 2>&1
+# 从已落盘的 raw/*.json 重建 summary（不重新调用 API）：
+/d/Python312/python.exe scripts/llm_pilot_migrate.py --summarize-only > results/llm_pilot_20261225/summarize.log 2>&1
+```
+
+脚本默认读取 `results/llm_pilot_ref/library_data`（从镜像 `/run/library_data` 复制，gitignored），输出到 `results/llm_pilot_20261225/`。冻结协议见 `notes/llm-pilot-protocol.md`；试点的 5 个环境变量仅需在用户级环境中设置（变量名见 `scripts/llm_pilot_migrate.py` 的 `PROVIDERS`），不要把明文 key 写入仓库或命令日志。最终结果：80/80 HTTP 200、schema/映射 72/80（schema 合法中 72/72）、成功响应 token 424,752，详见 5.8 节。
+
 ### 10.3 结果文件索引
 
 | 文件 | 说明 |
@@ -893,6 +963,15 @@ done
 | `results/ablation_seed_triage_20261225/` | 固定种子 seed25 5 条候选在隔离 NumPy 2.5.5 下的最小测试复核产物 |
 | `results/ablation_seed_triage_20261226_20261229/` | 固定种子 seed26–29 新增 29 条候选的 a/b/c255 复核产物与 `review_summary.json` |
 | `results/ablation_no_semantic_b600_failed_ga_VaRmKNkl/` | 首次 `no_semantic` 失败运行的保留目录（见 4.7 节） |
+| `results/llm_pilot_ref/api_matcher.py` | 从官方镜像复制的 RQ1 参考脚本（gitignored） |
+| `results/llm_pilot_ref/library_data/` | 从官方镜像复制的 `library_data`（gitignored） |
+| `results/llm_pilot_20261225/protocol.json` | 冻结协议、哈希与 dry-run 估算（5.8 节） |
+| `results/llm_pilot_20261225/raw/` | 80 个最终 `(provider, API)` 原始响应与解析/评分记录（gitignored） |
+| `results/llm_pilot_20261225/raw_initial_429/` | 初次 4 并发批次 Moonshot 12 个 HTTP 429 失败记录（保留审计，不覆盖） |
+| `results/llm_pilot_20261225/summary.json`、`summary.csv`、`runs.jsonl` | 5 家模型汇总指标与逐条结果（5.8 节表 13） |
+| `results/llm_pilot_20261225/description_review.txt` | 66 条 TP 需求描述人工抽查表 |
+| `results/llm_pilot_20261225/analysis_extras.json` | FP 分类、`mean.all` 参考敏感度、截断记录、执行审计与人工 review 摘要 |
+| `results/llm_pilot_20261225/run*.log`、`summarize.log` | 初次批量、Moonshot 单并发恢复与汇总日志（不含 API key） |
 
 ## 附录
 
@@ -980,5 +1059,6 @@ done
 - [x] 补入表 3 并分析 API 覆盖方差。
 - [x] 补写各 triage 小节和两个次要案例。
 - [x] 补写与论文对比、局限与改进方向。
+- [x] 补写 LLM 需求迁移最小试点（4.8、5.8 节、表 12/13、10.2.10、10.3 与复现边界/成本口径同步）。
 - [x] 整理附录 A/B/C。
 - [x] 通读检查所有链接、版本号和状态表述，确保未把“待确认”写成“已确认”。

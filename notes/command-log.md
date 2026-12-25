@@ -987,3 +987,55 @@ done
 - 定位调整：维护者评论既未确认也未否认 bug；triage 状态保持“已提交 / 待确认（疑似真实 bug）”，报告、README、triage 与 issue 草稿均补充该上游反馈；不宣称已确认新 bug，不重复提交 AI 生成 PR，若长期无回复或被否将降级为“待确认行为/设计差异”。
 - 术语口径补充：报告第 0 节与 README 复现边界新增“测试数 → 候选差异 → 去重行为类别 → 有效/无效输入差异 → 确认 bug”漏斗，明确 **新确认 bug 数为 0**；69 条候选中 65 条为同一类 `np.inf` 环境差异、默认池 3 类为已知问题/API 变更、1 条为比较器误报。
 - 更新记录：`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`、`notes/issue-draft-fft-out-wrong-shape-broadcast.md`、`notes/fft-experiment-summary.md`、`report/report.md`、`README.md`、本文件。未新增实验、未调用 LLM API。
+
+## 2026-12-25 LLM 需求迁移最小试点：协议冻结（尚未批量调用）
+
+- 前置（前序会话）：5 个用户级环境变量均已配置且可读，最小冒烟均通过：DeepSeek `deepseek-flash`、阿里云百炼 `qwen3.8-flash`、智谱 `glm-5.3-flash`、火山方舟 `doubao-seed-2-2-turbo-261215`、Moonshot `kimi-k3`；Kimi 只接受 `temperature=1`；冒烟记录未保存 key。
+- 参考脚本与数据：从镜像 `/run/api_matcher.py` 复制到 `results/llm_pilot_ref/api_matcher.py`（994 行，gitignored）；从镜像复制 `/run/library_data` 到 `results/llm_pilot_ref/library_data`（命令：`docker create` + `docker cp <cid>:/run/library_data results/llm_pilot_ref/library_data` + `docker rm`）；查看官方 `rq1/*/exp_1/*.yaml` 输出。
+- 新增实现：`scripts/llm_pilot_migrate.py`；协议：`notes/llm-pilot-protocol.md`。
+- 冻结 16 个 Octave API：`sum, mean, sort, conv, zeros, ones, diag, reshape, transpose, all, diff, trace, max, eye, inv, sin`；候选 NumPy 目录 215 个（官方 `numpy_functions.csv` + YAML，描述截断 80 字符）；参考映射在官方 RQ1 已有输出中一致；17 条取值受约束的可选参数需求作为需求评分参考。
+- 离线校验命令：`/d/Python312/python.exe -m py_compile scripts/llm_pilot_migrate.py`；`/d/Python312/python.exe scripts/llm_pilot_migrate.py --dry-run`；解析/schema/评分函数离线样例测试通过。
+- dry-run 估算：5 providers × 16 APIs = 80 次请求；单提示词 14,992–16,591 字符（均值 15,637），按 3 字符/token 上界单次输入 ≤5,531 tokens；每家输入 ≤88,496 tokens、输出 ≤65,536 tokens（`max_tokens=4096`）；5 家合计 ≤770,160 tokens；按 10/30/50 元每百万 token 混合单价上界约 7.7/23.1/38.5 元，实际预计明显低于 20 元，以平台账单为准；并发 4 预计 5–15 分钟。`temperature=1.0`、单次采样、网络/429/5xx 最多 3 次尝试。
+- 冻结标识：`results/llm_pilot_20261225/protocol.json` 的 `catalog_sha256=600c24ecd25877642e2d2de457188b0ff8d74be2c2d6f957c10f525227826dd0`、`system_prompt_sha256=8336ee9f0340034317b0d27e2784c6e50234136738344b84129f96c07125086f`。
+- 状态：正式批量调用尚未执行；按 AGENTS.md 要求，需用户明确批准上述 80 次调用与费用预估后再运行。未提交 git。
+
+## 2026-12-25 LLM 需求迁移最小试点：80 对批量执行与结果
+
+- 用户批准：dry-run 估算 80 次请求、5 家合计上界 770,160 tokens、预计费用低于 20 元后，用户明确回复“批准执行”。执行期间未打印或写入任何 API key；raw/日志已核对不含明文 key。
+
+执行命令（工作目录 `D:/paper reproduction/arraydiff-l3`）：
+
+```bash
+/d/Python312/python.exe scripts/llm_pilot_migrate.py --workers 4 \
+  > results/llm_pilot_20261225/run.log 2>&1
+# 初次批次 Moonshot 12 个 API HTTP 429；保留 raw_initial_429/ 后单并发补缺失项：
+/d/Python312/python.exe scripts/llm_pilot_migrate.py --providers moonshot --only-missing --workers 1 \
+  > results/llm_pilot_20261225/run_moonshot_retry.log 2>&1
+# 首次恢复后 diff 仍 HTTP 429；再次仅补缺失项：
+/d/Python312/python.exe scripts/llm_pilot_migrate.py --providers moonshot --only-missing --workers 1 \
+  > results/llm_pilot_20261225/run_moonshot_diff_retry.log 2>&1
+# 从 raw/*.json 重建汇总（不重新调用 API）：
+/d/Python312/python.exe scripts/llm_pilot_migrate.py --summarize-only \
+  > results/llm_pilot_20261225/summarize.log 2>&1
+```
+
+- 脚本修复与实现补充（均在 `scripts/llm_pilot_migrate.py`）：
+  - 首次批量任务在写 `summary.csv` 时抛 `ValueError: dict contains fields not in fieldnames: 'parse_error'`（exit 1）；将 `parse_error` 加入 CSV `fields`，并从已落盘 raw 记录重建汇总，避免重复 API 调用。
+  - 新增 `load_raw_records`、`--only-missing`、`--summarize-only`；`run` 结束时重新加载全部 `raw/*.json`，避免筛选重跑后 summary 不完整；`--only-missing` 只补 raw 不存在或 `http_ok=False` 的 pair。
+  - `run_one` 记录非 200 响应的截断 `error_response`（前 1500 字符）用于诊断 429；200 时为 null。
+  - 汇总口径修复：`summarize` 的需求 `req_tp/fp/fn/pred/gt` 改为对全部 16 个 API 的 17 条参考需求累计（schema 非法 API 的参考需求计入 FN，`recall=TP/17`），不再只统计 schema 合法行；修正后 Moonshot recall 0.4706、ark recall 0.7647、zhipu/ark FN 更新。
+  - 生成 `description_review.txt` 时修复 `reqs` 取值错误（之前把需求 dict 当 type 导致全部误标 `TYPE_WRONG`）；重新生成 66 行 TP 描述抽查表并人工核对。
+- 429 与恢复审计：初次 4 并发批次约 105 次 HTTP 尝试（4 家 64 + Moonshot 41，包含 12 个失败 pair ×3 次 = 36 次 429）；Moonshot 失败记录保留在 `raw_initial_429/moonshot__*.json`（12 文件）。单并发恢复 12 个 API：11 个成功，`diff` 仍 429；再单次重试 `diff` 首次成功（9.698s，schema 合法）。按保留记录估计总 HTTP 尝试约 122 次；429 不产生 token。最终 80/80 pair HTTP 200；最终成功记录 attempts 合计 83（4 家各 16、Moonshot 19）。
+- 最终指标（`results/llm_pilot_20261225/summary.json`、`summary.csv`、`runs.jsonl`）：
+  - `deepseek-flash`：HTTP 16/16，schema 15/16，mapping 15/16，TP/FP/FN 15/2/2，P/R/F1 0.8824/0.8824/0.8824，type 15/15，tokens 57,737/17,232/74,969（reasoning 15,755），平均/最大延迟 195.893/214.678s。
+  - `qwen3.8-flash`（阿里云百炼）：HTTP 16/16，schema 16/16，mapping 16/16，15/3/2，0.8333/0.8824/0.8571，type 15/15，tokens 61,041/51,385/112,426（49,622），83.251/219.954s。
+  - `glm-5.3-flash`（智谱）：HTTP 16/16，schema 14/16，mapping 14/16，15/2/2，0.8824/0.8824/0.8824，type 14/15（`diff.k` 判 static_range 与冻结 dynamic_range 不一致），tokens 56,430/22,231/78,661（20,757），64.189/115.327s。
+  - `doubao-seed-2-2-turbo-261215`（火山方舟）：HTTP 16/16，schema 15/16，mapping 15/16，13/1/4，0.9286/0.7647/0.8387，type 13/13，tokens 62,236/11,955/74,191（10,846），33.990/89.126s。
+  - `kimi-k3`（Moonshot）：HTTP 16/16，schema 12/16，mapping 12/16，8/5/9，0.6154/0.4706/0.5333，type 8/8，tokens 57,738/26,767/84,505（25,610），35.468/96.111s，最终记录 attempts 19。
+  - 合计：80/80 HTTP 200；schema 合法 72/80（90%）；映射正确 72/80（90%），schema 合法输出中 72/72（100%）；成功响应 tokens 424,752（prompt 295,182 / completion 129,570；reasoning 122,590，占 completion 94.6%）；所有 72 个非空输出均为 direct JSON，无语法错误；schema 合法且 optional_parameters 非空的记录覆盖率均为 1.0。
+  - 8 个 schema 非法均为 `finish_reason=length`、空 content、completion_tokens=4096（reasoning chars 7,108–20,101）：`deepseek` diag；`zhipu` diag、zeros；`ark` zeros；`moonshot` eye、max、mean、ones。协议规定截断不重试，保留为失败。
+  - 13 条 FP 全属参考标签边界族：`diag-extra` 5、`reshape-extra` 5、`flag-like` 2、`max-y` 1。人工抽查 66 条 TP 描述：66/66 语义一致、0 个明确描述错误；1 个类型分歧即 `zhipu diff.k`；`conv.shape`/`mean.outtype` 文档残缺从宽核对。
+  - 参考敏感度（保留主口径 17 条，不替换）：若排除 `mean.all`（参考 16 条），五家 P/R/F1 为 deepseek 0.8824/0.9375/0.9091、dashscope 0.8333/0.9375/0.8824、zhipu 0.8824/0.9375/0.9091、ark 0.9286/0.8125/0.8667、moonshot 0.6154/0.5000/0.5517；记录于 `analysis_extras.json`。
+  - 费用估算：按 10/30/50 元每百万 token 混合单价折算约 4.25/12.74/21.24 元；未采集平台实时单价，以各平台账单为准。
+- 更新记录：`report/report.md`（第 0 节、摘要、4.8、5.8、表 12、8.1–8.3、9、10.1–10.3）、`README.md`、`notes/llm-pilot-protocol.md`（追加实际执行结果）、`notes/fft-experiment-summary.md`（区分前序 fuzzer 与 LLM 试点成本口径）、本文件；脚本 `scripts/llm_pilot_migrate.py`；结果目录 `results/llm_pilot_20261225/` 与 `results/llm_pilot_ref/` 均 gitignored。
+- 状态：未 commit / 未 push（用户未指示提交）；本次试点不接 fuzzer、不产生 bug 结论，不改变“新确认 bug 数为 0”。
