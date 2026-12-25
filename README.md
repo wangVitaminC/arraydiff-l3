@@ -4,7 +4,7 @@
 
 完整实验设计、结果、案例研究和复现命令见 [report/report.md](report/report.md)。
 
-**复现边界**：本项目是 L3 部分复现 + L3+ FFT 扩展，不是论文全量复现。官方 artifact/baseline、差分测试与 triage 已复现；RQ1 LLM 需求迁移未完整复现（2026-12-25 仅完成 5 个国产模型 × 16 个 Octave API 的 80 对单提示词最小试点，不是官方多阶段 `api_matcher.py` 或论文原 5 模型），5 个框架对/模型与 10 小时预算未复现（详见报告第 0 节复现矩阵与 4.8/5.8 节）。2026-12-25 另做 2 次 120 秒脱网 handler 子集接回验证，但官方 fuzzer 运行时不读取 requirement，仅验证 spec→精确 handler 筛选→离线生成→审计接线与 API/参数语法合规性，不构成 LLM 需求提升检出效果的因果证据。结果口径按“测试数 → 候选差异 → 去重行为类别 → 有效/无效输入差异 → 确认 bug”逐级 triage：本项目**新确认 bug 数为 0**，`numpy/numpy#33824` 仍待上游确认；“有效差异”包含待确认的环境差异，不等于 bug。
+**复现边界**：本项目是 L3 部分复现 + L3+ FFT 扩展，不是论文全量复现。官方 artifact/baseline、差分测试与 triage 已复现；RQ1 LLM 需求迁移未完整复现（2026-12-25 仅完成 5 个国产模型 × 16 个 Octave API 的 80 对单提示词最小试点，不是官方多阶段 `api_matcher.py` 或论文原 5 模型），5 个框架对/模型与 10 小时预算未复现（详见报告第 0 节复现矩阵与 4.8/5.8 节）。2026-12-25 另做 2 次 120 秒脱网 handler 子集接回验证，但官方 fuzzer 运行时不读取 requirement，仅验证 spec→精确 handler 筛选→离线生成→审计接线与 API/参数语法合规性；随后另做 3 arm × 2 seed 共 6 次 120 秒脱网“需求语义进入生成器”小实验，以预设有界规则在内存中 patch handler 采样，只验证规则生效与局部合规性，样本不足以推断检出效果。上述两项均不构成 LLM 需求提升检出效果的因果证据。结果口径按“测试数 → 候选差异 → 去重行为类别 → 有效/无效输入差异 → 确认 bug”逐级 triage：本项目**新确认 bug 数为 0**，`numpy/numpy#33824` 仍待上游确认；“有效差异”包含待确认的环境差异，不等于 bug。
 
 ## 已完成内容
 
@@ -18,6 +18,7 @@
 - 完成 3 组各 3 次共 9 次 600 秒无种子离线机制消融（`--network none`）：`RANDOM` 测试数 299.33 ± 39.26、15 条同类 `np.inf` 候选；`no_semantic` 测试数 299.33 ± 39.26、invalid tests 43.33 ± 4.73/次（合计 130 个，均两侧同错）、2 条同类候选；`no_custom_fitness` 测试数 231.33 ± 83.86、4 条同类候选；9 次均覆盖 16/16 API。另加入可选固定种子支持并完成 5 种子（`20261225`–`20261229`）×3 组共 15 次 600 秒离线消融（含 seed25 试点，不重复计入）：`RANDOM` 测试数 298.20 ± 35.25、20 条同类候选；`no_semantic` 测试数 274.40 ± 34.84、invalid tests 40.80 ± 7.09/次（合计 204 个，均两侧同错）、3 条同类候选；`no_custom_fitness` 测试数 271.00 ± 51.00、11 条同类候选；15 次均覆盖 16/16 API，34 条候选均为同类 `np.inf` 环境差异并在隔离 NumPy 2.5.5 下与 2.2.2 一致。37 次有效实验合计 23792.05 秒、9483 tests、69 条候选（68 有效 / 1 无效），前序 fuzzer 实验 LLM 调用与 token 成本为 0。
 - 完成 **LLM 需求迁移最小试点**（2026-12-25，非官方多阶段 RQ1 复现）：5 个国产 OpenAI 兼容模型（`deepseek-flash`、`qwen3.8-flash`、`glm-5.3-flash`、`doubao-seed-2-2-turbo-261215`、`kimi-k3`）×16 个 Octave API ×1 次采样 = 80 对；80/80 HTTP 成功，schema 合法 72/80、映射正确 72/80（schema 合法中 72/72），需求 P/R/F1 为 0.8824/0.8824/0.8824、0.8333/0.8824/0.8571、0.8824/0.8824/0.8824、0.9286/0.7647/0.8387、0.6154/0.4706/0.5333；8/80 因 reasoning 耗尽 `max_tokens=4096` 截断，66/66 条 TP 描述人工抽查语义一致，13 个 FP 均为参考标签边界族；成功响应共 424,752 tokens（prompt 295,182 / completion 129,570），按 10/30/50 元每百万混合单价约 4.25/12.74/21.24 元，以平台账单为准。该试点本身不产生 bug 结论，不改变“新确认 bug 数为 0”的口径。
 - 完成 **LLM 试点 handler 子集接回验证**（2026-12-25，脱网、无 LLM API 调用）：由冻结 raw 记录生成参考 spec 与 LLM 共识 spec，扩展 `sitecustomize.py` 支持 `ARRAYDIFF_LLM_SPEC_PATH` 精确匹配 handler 类（保留 13 个创建 handler，目标 13 个操作 handler，精确匹配不误伤 `Sinh`/`Sind` 等），两 spec 各运行 1 次 120 秒 MOSA（固定种子 `20261225`、`PYTHONHASHSEED=0`、`ARRAYDIFF_COMPARE_FIX=1`、`-b 120 -i 5 -m 8`）。两次均退出码 0、32 tests、0 invalid、0 候选、14/16 目标 API 覆盖（`np.convolve`/`np.linalg.inv` 未调用）、111 次目标 API 调用、0 次意外 NumPy 调用；可观测参数审计 present/absent 为参考 58/22、共识 64/16，语法违规 0。两 spec 映射 16/16 相同、handler 池相同，同种子 31/32 测试文件字节一致，唯一不同仅交换两个独立赋值语句顺序；官方 fuzzer 不读取 requirement，因此只验证接线/合规性，不能证明需求语义提升检出，也不计入 37 次统计。
+- 完成 **需求语义进入生成器小实验**（2026-12-25，脱网、无 LLM API 调用）：新增 `ARRAYDIFF_REQUIREMENT_SEMANTICS=1` 运行时内存 patch，在不修改官方 artifact/Docker 的前提下按冻结 spec 将已映射 `dynamic_range`/`static_range` 需求约束 `Sum/Mean/All/Max` 的 `axis`、`Sort` 的 `axis`、`Convolve` 的 `mode`、`Diff` 的 `n`/`axis`、共识 `Diag` 的 `k`（创建 handler 的 `dtype` 已始终显式，仅登记）；3 种模式各 200 个固定样本的确定性探针确认已映射参数显式率 100% 且排除 `None`/负轴。3 arm ×2 seed 共 6 次 120 秒 MOSA（`baseline`、`reference_aware`、`consensus_aware`，种子 `20261225`/`20261226`）均退出码 0、0 invalid、0 候选、0 意外 NumPy 调用，合计 232 tests；已观测 mapped requirement 的 AST 合规率 100%、违规 0，但 aware arm 覆盖 10–14/16 与 baseline 15–16/16 的差异受随机路径、墙钟截断和未调用 `np.convolve` 影响，非严格配对且仅 2 个种子，不能推断需求语义改善检出，不计入 37 次统计。
 - 用 178 个固定用例在 NumPy 2.2.2、2.5.5、2.6.0rc1 上探测 `out=` 契约。
 - 形成 9 条 triage 记录，并向 NumPy 上游提交 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)（当前 open；维护者 `ngoldbaum` 2026-12-24 评论质疑文本疑似 AI 生成且缺少真实影响分析，未确认 bug；关联 PR #33826 因 AI policy 被关闭未合并）。
 
@@ -39,13 +40,16 @@
 | 路径 | 内容 |
 |---|---|
 | [report/report.md](report/report.md) | L3 复现与扩展报告（摘要、基线、FFT 扩展、结果、triage、讨论、附录） |
-| [scripts/arraydiff_subset_hook/](scripts/arraydiff_subset_hook/) | FFT handler（`fft_handlers.py`）、可选比较器修复（`array_compare.py`、`sitecustomize.py`） |
+| [scripts/arraydiff_subset_hook/](scripts/arraydiff_subset_hook/) | FFT handler（`fft_handlers.py`）、可选比较器修复（`array_compare.py`、`sitecustomize.py`）、需求语义内存 patch（`requirement_semantics.py`） |
 | [scripts/run_l3plus_experiments.sh](scripts/run_l3plus_experiments.sh) | L3+ 增强实验批次脚本（4×b600 FFT、b1800 FFT、LinAlg b600 对照） |
 | [scripts/run_ablation_experiments.sh](scripts/run_ablation_experiments.sh) | 600 秒离线机制消融脚本（`RANDOM`、`no_semantic`、`no_custom_fitness`，均 `--network none`；支持可选 `ARRAYDIFF_SEED`） |
 | [scripts/fft_out_contract_probe.py](scripts/fft_out_contract_probe.py) | 178 个固定用例的 FFT `out=` 契约探测 |
 | [scripts/fft_param_diff_probe.py](scripts/fft_param_diff_probe.py) | FFT 参数差异探测 |
 | [scripts/llm_pilot_migrate.py](scripts/llm_pilot_migrate.py) | LLM 需求迁移最小试点（单提示词、结构化 JSON、dry-run/汇总；key 仅从环境变量读取） |
 | [scripts/llm_pilot_to_fuzzer.py](scripts/llm_pilot_to_fuzzer.py) | 冻结试点输出 → handler 选择 spec（参考/共识）、离线 AST 审计与对比汇总 |
+| [scripts/requirement_semantics_probe.py](scripts/requirement_semantics_probe.py) | 需求语义确定性 handler 采样探针（200 固定样本） |
+| [scripts/analyze_requirement_semantics.py](scripts/analyze_requirement_semantics.py) | 聚合 6 份需求语义运行审计 JSON |
+| [notes/requirement-semantics-experiment.md](notes/requirement-semantics-experiment.md) | 需求语义进入生成器小实验：规则、探针、运行、审计与边界 |
 | [notes/llm-pilot-protocol.md](notes/llm-pilot-protocol.md) | LLM 最小试点冻结协议、参考标签与费用估算 |
 | [notes/llm-pilot-fuzzer-validation.md](notes/llm-pilot-fuzzer-validation.md) | LLM 试点 handler 子集接回验证：实现、命令、结果、可观测参数审计与边界 |
 | [scripts/arraydiff_compare_probe.py](scripts/arraydiff_compare_probe.py) | 比较器修复验证脚本 |
@@ -153,6 +157,22 @@
 - 可观测可选参数映射（AST keyword 层）：`dim→axis`、`shape→mode`、`class→dtype`、`diff.k→n`、`diag.k→k`；参考/共识活跃 requirement 均 17 条、已映射 11 条、未映射 6 条（Octave 专有或 handler 不输出），present/absent 参考 58/22、共识 64/16，语法违规 0。该“0 违规”不表示已验证 Octave 语义。
 - 两 spec 映射 16/16 相同、handler 池相同；需求层共识缺 `mean.all`、`diff.k`，新增 `diag.k`、`reshape.…`（均属试点 FP 边界族），0 conflict。同种子下 31/32 测试文件字节一致，唯一不同文件仅交换两个独立赋值语句顺序（原因待确认）。**新确认 bug 数仍为 0**，本次不计入 37 次主统计。
 
+### 需求语义进入生成器小实验（2026-12-25，脱网）
+
+在不修改官方 artifact/Docker 的前提下，`sitecustomize.py` 在 `ARRAYDIFF_REQUIREMENT_SEMANTICS=1` 时加载 `requirement_semantics.py`，按冻结 spec 在运行时内存 patch 现有 handler，将已映射 requirement 约束到参数采样（`dynamic_range` 从合法数组/形状相关范围采样，`static_range` 取固定合法集合，`none`/未映射保持官方默认）。这是预设有界操作化，不是官方 `api_matcher.py` 多阶段 RQ1 复现或通用 IRA-ACG 重建。详见报告 4.9、5.8.2 节与 [notes/requirement-semantics-experiment.md](notes/requirement-semantics-experiment.md)。
+
+确定性探针（每个 handler 200 固定样本，`seed=20261225`）确认 patch 生效：`Sum/Mean/All/Max` 的 `axis`、`Convolve` 的 `mode`、`Diff` 的 `axis`/`n` 在 aware 模式下由 baseline 的 129–167/200 提升为 200/200 显式合法值；`Sort` 的 `axis` keyword 虽始终输出，但 baseline 值含 `-1`/`-2` 与字符串 `"None"`，aware 模式为 200/200 的 `0`/`1`；共识独有的 `Diag` `k` 由 192/200（含 `None`）变为 200/200 显式值（范围 `-4..4`）；创建 handler 的 `dtype` 保持 200/200 `int64`。
+
+| Arm（seed 20261225 / 20261226） | 运行 ID | 轮次 | 测试数 | invalid | 目标 API 覆盖 | 目标调用 | 意外 np 调用 | 候选 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `baseline`（reference spec，语义=0） | `ga_259Ricc5` / `ga_8KZWuV7t` | 4 / 4 | 40 / 40 | 0 / 0 | 16/16 / 15/16 | 195 / 141 | 0 / 0 | 0 / 0 |
+| `reference_aware`（reference spec，语义=1） | `ga_259Ricc5` / `ga_8KZWuV7t` | 3 / 4 | 32 / 40 | 0 / 0 | 10/16 / 12/16 | 63 / 125 | 0 / 0 | 0 / 0 |
+| `consensus_aware`（consensus spec，语义=1） | `ga_259Ricc5` / `ga_8KZWuV7t` | 4 / 4 | 40 / 40 | 0 / 0 | 11/16 / 14/16 | 118 / 117 | 0 / 0 | 0 / 0 |
+
+- 6 次均 `--network none`、`PYTHONHASHSEED=0`、`ARRAYDIFF_COMPARE_FIX=1`、`-b 120 -i 5 -m 8`，合计 232 tests、0 invalid、0 候选；两个 aware arm 日志含 `requirement semantics active from ...`，baseline 不含该行。
+- AST 审计：已观测的 mapped requirement（`sum/mean/sort/all/max.dim`、`conv.shape`、`diff.k/dim`、`diag.k`、`zeros/ones/eye.class`）均显式出现、违规 0；`conv.shape` 在两个 aware arm 的 120 秒运行中因未调用 `np.convolve` 无 fuzzer 观察，由探针覆盖（200/200 显式，`full`/`same`/`valid` 均出现）。
+- 边界：同种子各 arm 因随机数消耗不同不是严格配对；aware arm 覆盖与目标调用数低于 baseline，并受 `reference_aware` seed25 仅 3 轮 32 tests、未调用 `np.convolve` 等影响；2 个种子不足以推断检出效果，**不产生 bug 结论**，不计入 37 次主统计，0 次 LLM API 调用/0 token 成本，**新确认 bug 数仍为 0**。
+
 ## Triage 与上游状态
 
 Triage 记录共 9 条，状态规则见 [triage/README.md](triage/README.md)：
@@ -208,7 +228,7 @@ for seed in 20261225 20261226 20261227 20261228 20261229; do
 done
 ```
 
-`out=` 契约探测、NumPy 2.5.5/2.6.0rc1 隔离安装、L3+、默认 216 API 池 b600 对照、离线消融（含固定种子 5 种子）、LLM 最小试点（10.2.10 节）与 handler 子集接回验证（10.2.11 节）命令见报告 10.2.3–10.2.11 节；完整实验命令与输出摘要记录在 [notes/command-log.md](notes/command-log.md)。
+`out=` 契约探测、NumPy 2.5.5/2.6.0rc1 隔离安装、L3+、默认 216 API 池 b600 对照、离线消融（含固定种子 5 种子）、LLM 最小试点（10.2.10 节）、handler 子集接回验证（10.2.11 节）与需求语义进入生成器小实验（10.2.12 节）命令见报告 10.2.3–10.2.12 节；完整实验命令与输出摘要记录在 [notes/command-log.md](notes/command-log.md)。
 
 LLM 最小试点（需先在用户级环境变量配置 5 家 API key；脚本 dry-run 不发起请求）：
 
@@ -232,6 +252,15 @@ cd "D:/paper reproduction/arraydiff-l3"
 /d/Python312/python.exe scripts/llm_pilot_to_fuzzer.py build
 ```
 
+需求语义进入生成器小实验（离线，不调用 LLM API；3 个确定性探针 + 3 arm ×2 seed 共 6 次 120 秒运行 + AST 审计，完整 Docker/审计命令见报告 10.2.12 节和 [notes/requirement-semantics-experiment.md](notes/requirement-semantics-experiment.md)）：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+/d/Python312/python.exe -m py_compile scripts/arraydiff_subset_hook/sitecustomize.py \
+  scripts/arraydiff_subset_hook/requirement_semantics.py scripts/requirement_semantics_probe.py \
+  scripts/analyze_requirement_semantics.py
+```
+
 ## 干净环境复现检查
 
 2026-12-24 在全新容器和全新输出目录中运行了官方示例与 FFT 子集 b10 冒烟（不覆盖既有主实验结果）：
@@ -250,6 +279,7 @@ cd "D:/paper reproduction/arraydiff-l3"
 - 命令日志：[notes/command-log.md](notes/command-log.md)
 - LLM 最小试点协议：[notes/llm-pilot-protocol.md](notes/llm-pilot-protocol.md)
 - LLM 试点 handler 子集接回验证：[notes/llm-pilot-fuzzer-validation.md](notes/llm-pilot-fuzzer-validation.md)
+- 需求语义进入生成器小实验：[notes/requirement-semantics-experiment.md](notes/requirement-semantics-experiment.md)
 - 运行机制笔记：[notes/fuzzer-mechanics.md](notes/fuzzer-mechanics.md)
 - Issue 草稿与状态：[notes/issue-draft-fft-out-wrong-shape-broadcast.md](notes/issue-draft-fft-out-wrong-shape-broadcast.md)
 - 上游 issue：<https://github.com/numpy/numpy/issues/33824>

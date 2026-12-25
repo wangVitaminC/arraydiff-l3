@@ -73,7 +73,8 @@ def _install_hooks():
     spec_classes, spec_path = _llm_spec_classes()
     enable_fft = os.environ.get("ARRAYDIFF_ENABLE_FFT", "").strip() == "1"
     fix_compare = os.environ.get("ARRAYDIFF_COMPARE_FIX", "").strip() == "1"
-    if tokens is None and not enable_fft and not fix_compare and not spec_path:
+    req_semantics = os.environ.get("ARRAYDIFF_REQUIREMENT_SEMANTICS", "").strip() == "1"
+    if tokens is None and not enable_fft and not fix_compare and not spec_path and not req_semantics:
         return
 
     cwd = os.getcwd()
@@ -84,6 +85,19 @@ def _install_hooks():
         import chromosome.base as base
     except ImportError:
         return
+
+    if req_semantics:
+        try:
+            import requirement_semantics
+
+            requirement_semantics.install_from_env()
+        except Exception as exc:
+            print(
+                f"[arraydiff-hook] ERROR installing requirement semantics: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
+            raise
 
     if fix_compare:
         import array_compare

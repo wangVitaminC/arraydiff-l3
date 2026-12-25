@@ -1103,3 +1103,87 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-llm-spec-cons
 - 统计口径：本次为独立接线验证，**不计入前序 37 次有效运行**（23792.05s / 9483 tests / 69 候选）；**新确认 bug 数仍为 0**，无 LLM API 调用或费用。
 - 更新记录：新增 `scripts/llm_pilot_to_fuzzer.py`、`notes/llm-pilot-fuzzer-validation.md`；修改 `scripts/arraydiff_subset_hook/sitecustomize.py`、`report/report.md`（第 0 节、摘要、4.8、表 12、5.8.1、8.1–8.3、9、10.1、10.2.11、10.3）、`README.md`、`notes/llm-pilot-protocol.md`、`notes/fft-experiment-summary.md`、本文件；结果位于 `results/llm_pilot_to_fuzzer/`（gitignored）。
 - 状态：已按用户指示“先提交并推送当前改动”提交并推送（commit `bd19c07`，`main -> origin/main`）；提交前已扫描改动文件、未发现明文 key/token。
+
+## 2026-12-25 需求语义进入生成器小实验（脱网，无 LLM API 调用）
+
+- 批准与范围：用户先要求“先做需求语义进入生成器的小实验”，只读分析并展示方案后回复“开始实现”。不修改官方 artifact/Docker；新增 `ARRAYDIFF_REQUIREMENT_SEMANTICS=1` 内存 patch，`dynamic_range` 显式并从合法范围采样、`static_range` 显式并取固定合法集合、`none`/未映射保持默认；0 次 LLM API 调用/0 token 成本，不计入前序 37 次有效运行。
+- 实现并编译：新增 `scripts/arraydiff_subset_hook/requirement_semantics.py`、`scripts/requirement_semantics_probe.py`、`scripts/analyze_requirement_semantics.py`，修改 `scripts/arraydiff_subset_hook/sitecustomize.py`；编译命令：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+/d/Python312/python.exe -m py_compile scripts/arraydiff_subset_hook/sitecustomize.py \
+  scripts/arraydiff_subset_hook/requirement_semantics.py scripts/requirement_semantics_probe.py \
+  scripts/analyze_requirement_semantics.py
+```
+
+- 确定性探针（3 次，`--network none`、`--entrypoint python3`、`PYTHONHASHSEED=0`、`--samples 200 --seed 20261225`）：`baseline` 使用 `spec_reference.json`、不设 `ARRAYDIFF_REQUIREMENT_SEMANTICS`；`reference_aware` 使用 `spec_reference.json` + 开关=1；`consensus_aware` 使用 `spec_llm_consensus.json` + 开关=1；输出至 `results/requirement_semantics/probes/`。示例命令：
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-req-probe-baseline --entrypoint python3 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_LLM_SPEC_PATH=/spec/spec_reference.json -e PYTHONHASHSEED=0 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts,target=/probe_scripts,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/llm_pilot_to_fuzzer/specs,target=/spec,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/requirement_semantics/probes,target=/target,type=bind' \
+  arraydiff-numpy-222-1264:latest -u /probe_scripts/requirement_semantics_probe.py \
+  --output /target/probe_baseline.json --samples 200 --seed 20261225
+```
+
+  两次 aware 探针命令同上，增加 `-e ARRAYDIFF_REQUIREMENT_SEMANTICS=1`，分别将 `ARRAYDIFF_LLM_SPEC_PATH` 设为 `/spec/spec_reference.json`、`/spec/spec_llm_consensus.json`，输出 `probe_reference_aware.json`、`probe_consensus_aware.json`。
+- 探针结果（200 固定样本）：baseline `Sum/Mean/All/Max` axis 显式 129/200（`None` 71）、`Sort` 值含 `"None"` 45/200 与负轴、`Convolve` mode 显式 148/200、`Diff` axis 165/200 / n 167/200、`Diag` k 192/200（含 `None` 8）；reference_aware 对应 `Sum/Mean/All/Max` 200/200（`0` 105、`1` 95）、`Sort` 200/200（`0` 94、`1` 106）、`Convolve` 200/200（`full` 61、`same` 69、`valid` 70）、`Diff` axis 200/200、n 200/200（`0..7`），`Diag` 与 baseline 相同；consensus_aware 前三者同 reference，`Diff` axis 200/200、n 167/200（保持默认），`Diag` k 200/200（`-4..4`）；创建 `Zeros/Ones/Eye` dtype 均 200/200 `int64`。
+- 端到端 fuzzer：3 arm ×2 seed 共 6 次串行运行，均 `--network none`、`PYTHONHASHSEED=0`、`ARRAYDIFF_COMPARE_FIX=1`、`-b 120 -i 5 -m 8 -r /target`；命令见 `notes/requirement-semantics-experiment.md` 与报告 10.2.12 节：
+
+```bash
+for seed in 20261225 20261226; do
+  for arm in baseline reference_aware consensus_aware; do
+    case "$arm" in
+      baseline) spec=spec_reference.json; sem=0 ;;
+      reference_aware) spec=spec_reference.json; sem=1 ;;
+      consensus_aware) spec=spec_llm_consensus.json; sem=1 ;;
+    esac
+    out="results/requirement_semantics/runs/${arm}_${seed}"
+    mkdir -p "$out"
+    MSYS_NO_PATHCONV=1 docker run --rm --network none --name "arraydiff-req-${arm}-${seed}" \
+      -e PYTHONPATH=/hook -e ARRAYDIFF_LLM_SPEC_PATH="/spec/$spec" \
+      -e ARRAYDIFF_REQUIREMENT_SEMANTICS="$sem" \
+      -e ARRAYDIFF_COMPARE_FIX=1 -e ARRAYDIFF_SEED="$seed" -e PYTHONHASHSEED=0 \
+      --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+      --mount 'src=D:/paper reproduction/arraydiff-l3/results/llm_pilot_to_fuzzer/specs,target=/spec,type=bind,readonly' \
+      --mount "src=D:/paper reproduction/arraydiff-l3/results/requirement_semantics/runs/${arm}_${seed},target=/target,type=bind" \
+      arraydiff-numpy-222-1264:latest -b 120 -i 5 -m 8 -r /target \
+      > "results/requirement_semantics/runs/${arm}_${seed}.log" 2>&1
+  done
+done
+```
+
+- 运行结果（均退出码 0、0 invalid、0 候选、0 意外 np 调用）：
+  - baseline seed `20261225`：`ga_259Ricc5`，time 141.31s，4 轮，40 tests，覆盖 16/16，目标调用 195；seed `20261226`：`ga_8KZWuV7t`，time 150.04s，4 轮，40 tests，覆盖 15/16（缺 `np.linalg.inv`），调用 141。
+  - reference_aware seed `20261225`：`ga_259Ricc5`，time 136.41s，3 轮，32 tests，覆盖 10/16，调用 63；seed `20261226`：`ga_8KZWuV7t`，time 139.75s，4 轮，40 tests，覆盖 12/16，调用 125。
+  - consensus_aware seed `20261225`：`ga_259Ricc5`，time 146.89s，4 轮，40 tests，覆盖 11/16，调用 118；seed `20261226`：`ga_8KZWuV7t`，time 138.84s，4 轮，40 tests，覆盖 14/16，调用 117。
+  - 合计 232 tests、0 invalid、0 候选；aware arm 日志含 `requirement semantics active from ...`，baseline 不含。
+- AST 审计与聚合：
+
+```bash
+for seed in 20261225 20261226; do
+  for arm in baseline reference_aware consensus_aware; do
+    case "$arm" in
+      baseline|reference_aware) spec=spec_reference.json ;;
+      consensus_aware) spec=spec_llm_consensus.json ;;
+    esac
+    /d/Python312/python.exe scripts/llm_pilot_to_fuzzer.py audit \
+      --run-dir "results/requirement_semantics/runs/${arm}_${seed}" \
+      --spec "results/llm_pilot_to_fuzzer/specs/$spec" \
+      --output "results/requirement_semantics/audits/${arm}_${seed}.json" \
+      > "results/requirement_semantics/audits/${arm}_${seed}.log" 2>&1
+  done
+done
+/d/Python312/python.exe scripts/analyze_requirement_semantics.py \
+  --audits-dir results/requirement_semantics/audits \
+  --output-dir results/requirement_semantics \
+  > results/requirement_semantics/summarize.log 2>&1
+```
+
+- 审计结果：所有已观测 mapped requirement 显式出现、违规 0；`sum.dim` baseline 18/19 → aware 12/12；`mean.dim` 6/13 → 22/22、28/28；`sort.dim` 21/21 → 12/12、13/13；`all.dim` 18/23 → reference 0/0（无调用）、consensus 6/6；`diff.dim` 10/26 → 6/6、13/13；`diff.k` 12/26 → reference 6/6、consensus 无此需求；`max.dim` 13/25 → 27/27、24/24；`conv.shape` baseline 4/6，两个 aware arm 均未调用 `np.convolve`（0/0，探针已覆盖）；`diag.k` consensus 10/10；创建 handler dtype 全 100% 显式。
+- 产物：`results/requirement_semantics/probes/`（3 探针 JSON/日志）、`runs/`（6 次运行与日志）、`audits/`（6 份 JSON/日志）、`summary.json`、`summary.md`、`summarize.log`，均 gitignored。
+- 更新文档：`notes/requirement-semantics-experiment.md`、`report/report.md`（第 0 节、摘要、4.9、5.8.2、8.1–8.3、表 12 注、9、10.1、10.2.12、10.3）、`README.md`、本文件。
+- 边界与状态：同种子各 arm 因 RNG 消耗不同不是严格配对；aware arm 覆盖 10–14/16 低于 baseline 15–16/16，受墙钟截断（reference seed25 3 轮 32 tests）和未覆盖 API 影响；2 个种子不足以推断检出效果，不产生 bug 结论。**新确认 bug 数仍为 0**；未获提交指示，本轮未 `git add`/commit/push；工作区保留未提交改动。
