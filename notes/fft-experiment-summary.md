@@ -188,9 +188,45 @@ PY
 | `no_custom_fitness` | `-n` | `ga_0S5z1h8s` / `ga_cR56BZ44` / `ga_3b9RR8AA` | 629.81 ± 8.59 | 12.67 ± 4.93 | 231.33 ± 83.86 | 0 | 4 / 4 / 0 | 16/16 |
 
 - 单次明细：`RANDOM` 322/254/322 tests、4/2/9 候选；`no_semantic` 254/322/322 tests、38/45/47 invalid、0/1/1 候选；`no_custom_fitness` 135/288/271 tests、0/4/0 候选。
-- 三组 9 次共 21 条候选全部为既有 `np.inf` 非有限值环境差异，未产生新根因类别；`RANDOM` 15 条、`no_semantic` 2 条、`no_custom_fitness` 4 条均在最小测试重跑与隔离 NumPy 2.5.5 下与 2.2.2 一致、与 1.26.4 不一致（新增 17 条与 2.2.2 逐元素一致，`results/ablation_triage_20261225/`；首轮 4 条在 `results/ablation_random_triage_20261225/`）。已追加至 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`（该记录共 31 条同类候选）。
+- 三组 9 次共 21 条候选全部为既有 `np.inf` 非有限值环境差异，未产生新根因类别；`RANDOM` 15 条、`no_semantic` 2 条、`no_custom_fitness` 4 条均在最小测试重跑与隔离 NumPy 2.5.5 下与 2.2.2 一致、与 1.26.4 不一致（新增 17 条与 2.2.2 逐元素一致，`results/ablation_triage_20261225/`；首轮 4 条在 `results/ablation_random_triage_20261225/`）。已追加至 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`（加上固定种子 5 种子 34 条后该记录共 65 条同类候选）。
 - `no_semantic`：130 个 invalid 全部为 a/b 同错：66 个 `index -2 is out of bounds for axis 0 with size 1`、27 个 `axis -2 is out of bounds for array of dimension 1`、28 个 `Invalid number of FFT data points (0) specified.`、3 个 `cannot do a non-empty take from an empty axes.`、4 个 `tuple index out of range`、2 个 `list index out of range`。语义检查主要抑制非法输入。
 - `no_custom_fitness`：3 次测试数 135–288，均值 231.33 ± 83.86，与基线 182.60 ± 14.22 重叠且方差大，不能判断 custom fitness 降低生成规模；仅 1/3 次命中 4 条同类候选。
 - 首次 `no_semantic` 在 round 4 失败（134s，运行 ID `ga_VaRmKNkl`）：关闭语义约束后选到 0 维变量，FFT handler 的 `range(-ndim, ndim)` 为空触发 `IndexError`。已为 `fft_handlers.py` 增加低维/0 维防护并保留失败目录 `results/ablation_no_semantic_b600_failed_ga_VaRmKNkl`；重跑 `no_semantic` 与 `no_custom_fitness` 均成功。
 - 解释边界：三组各 3 次、无固定随机种子、与基线 5 次样本不配对，只作方向性消融，不做显著性结论。
-- 成本口径：22 次有效运行（不含失败运行）共 16359.76s、5976 tests、35 条候选（34 有效 / 1 无效）；全部实验 LLM API 调用 0 次、token 0。
+### 7.5 固定种子 5 种子机制消融（2026-12-25，脱网）
+
+- 实现：正式 `scripts/arraydiff_subset_hook/sitecustomize.py` 读取 `ARRAYDIFF_SEED` 并在导入官方搜索代码前调用标准库 `random.seed`；`scripts/run_ablation_experiments.sh` 设置 `PYTHONHASHSEED=0`、向容器传入 `ARRAYDIFF_SEED`、输出目录追加 `_seed<seed>`。未修改官方 artifact/Docker，未加入固定轮数机制，仍使用官方 `-b 600 -i 6 -m 16` 墙钟预算。
+- 种子与批次：保留试点 seed `20261225`，补跑 seed `20261226`、`20261227`、`20261228`、`20261229`；每个种子运行 `RANDOM`、`no_semantic`、`no_custom_fitness` 三组，共 15 次有效运行。批次日志 `results/ablation_batch.log`，2026-12-25 15:11:16 至 17:16:16 完成 seed26–29 的 12 次补跑，全部退出码 0；每份 run log 均记录一次 `[arraydiff-hook] random seed set: <seed>`。
+- 汇总（每组 n=5，均值 ± 样本标准差，ddof=1）：
+
+| 配置 | 墙钟耗时(s) | 完成轮次 | 测试数 | invalid / 次 | 候选 / 次 | 候选合计 | 含 FFT 测试数 | API 覆盖 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `RANDOM` | 619.69 ± 12.24 | 16.60 ± 2.07 | 298.20 ± 35.25 | 0.00 ± 0.00 | 4.00 ± 1.87 | 20 | 279.00 ± 32.56 | 16/16 |
+| `no_semantic` | 621.46 ± 17.08 | 15.20 ± 2.05 | 274.40 ± 34.84 | 40.80 ± 7.09 | 0.60 ± 0.89 | 3 | 260.80 ± 36.81 | 16/16 |
+| `no_custom_fitness` | 622.12 ± 17.84 | 15.00 ± 3.00 | 271.00 ± 51.00 | 0.00 ± 0.00 | 2.20 ± 1.64 | 11 | 250.40 ± 47.39 | 16/16 |
+
+- 15 次明细：
+
+| seed | 配置 | 运行 ID | 轮次 | 墙钟耗时(s) | 测试数 | invalid | 候选 |
+|---|---|---|---:|---:|---:|---:|---:|
+| 20261225 | `RANDOM` | `ga_259Ricc5` | 19 | 621.43 | 339 | 0 | 3 |
+| 20261225 | `no_semantic` | `ga_259Ricc5` | 17 | 611.51 | 305 | 45 | 1 |
+| 20261225 | `no_custom_fitness` | `ga_259Ricc5` | 15 | 620.23 | 271 | 0 | 1 |
+| 20261226 | `RANDOM` | `ga_8KZWuV7t` | 17 | 609.19 | 305 | 0 | 4 |
+| 20261226 | `no_semantic` | `ga_8KZWuV7t` | 16 | 607.17 | 288 | 49 | 0 |
+| 20261226 | `no_custom_fitness` | `ga_8KZWuV7t` | 18 | 617.62 | 322 | 0 | 2 |
+| 20261227 | `RANDOM` | `ga_83WO8F8W` | 18 | 624.00 | 322 | 0 | 7 |
+| 20261227 | `no_semantic` | `ga_83WO8F8W` | 17 | 636.13 | 305 | 43 | 0 |
+| 20261227 | `no_custom_fitness` | `ga_83WO8F8W` | 18 | 606.25 | 322 | 0 | 5 |
+| 20261228 | `RANDOM` | `ga_tB6zy3aQ` | 14 | 606.80 | 254 | 0 | 2 |
+| 20261228 | `no_semantic` | `ga_tB6zy3aQ` | 13 | 608.89 | 237 | 32 | 0 |
+| 20261228 | `no_custom_fitness` | `ga_tB6zy3aQ` | 12 | 613.90 | 220 | 0 | 2 |
+| 20261229 | `RANDOM` | `ga_MV4pLd2E` | 15 | 637.05 | 271 | 0 | 4 |
+| 20261229 | `no_semantic` | `ga_MV4pLd2E` | 13 | 643.60 | 237 | 35 | 2 |
+| 20261229 | `no_custom_fitness` | `ga_MV4pLd2E` | 12 | 652.61 | 220 | 0 | 1 |
+
+- 合计与方向性结论：15 次共 9316.38s、4218 tests（其中含 FFT 测试 3951）、204 invalid、34 条候选（RANDOM 20、no_semantic 3、no_custom_fitness 11）。三次方向与无种子 9 次消融一致（`RANDOM` 候选率最高，`no_semantic` 产生全部 invalid 且候选最少），但每组仅 5 个种子、且不是严格配对设计，仍只作方向性描述，不做显著性结论。
+- 无效测试：204 个全部为 a/b 两侧相同错误，按原因合计 `index -2 is out of bounds for axis 0 with size 1` 123、`axis -2 is out of bounds for array of dimension 1` 40、`Invalid number of FFT data points (0) specified.` 31、`list index out of range` 3、`tuple index out of range` 2、`not enough values to unpack (expected 2, got 0)` 2、`axis -1 is out of bounds for array of dimension 0` 1、`axis -2 is out of bounds for array of dimension 0` 1、`cannot do a non-empty take from an empty axes.` 1。
+- 候选复核：全部 34 条（seed25 5 条 + seed26–29 29 条）输入含 `np.inf`，a/b 两侧 `result.txt` 均为 `1`，输出 shape/dtype 相同，差异集中在 NaN/Inf 掩码位置或总数（有限元素最大绝对差约 `7.11e-15`）。seed26–29 新增 29 条复制到 `results/ablation_seed_triage_20261226_20261229/<ch>/c255`，在宿主隔离 NumPy 2.5.5 下 29/29 退出码 0、`result.txt=1`，shape/dtype、NaN/Inf 掩码与有限元素均与 2.2.2 侧完全一致（`max_abs_diff=0.0`），与 1.26.4 侧存在差异，汇总见 `review_summary.json`；seed25 5 条复核产物在 `results/ablation_seed_triage_20261225/`。34 条按 API：`fftn` 6、`ifft` 5、`fft` 4、`ifft2` 4、`irfft2` 4、`rfftn` 3、`ifftn` 3、`irfftn` 2、`rfft2` 2、`fft2` 1，共 33 个不同 `locate` 字符串。已全部追加至 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`，该记录同类候选总数 65。
+- 配对性限制（重要更正）：同一种子三组第 0 轮测试 ID 两两交集为 0；但按测试文件内容 SHA-256 检查，每个种子下 `RANDOM` 与 `no_custom_fitness` 第 0 轮共享 16/33 个字节完全相同的测试（文件名/ID 不同），`no_semantic` 与这两组的内容交集按 seed 依次为 0/0、2/2、0/0、2/2、1/1。这说明初始种群存在部分共享内容，但三组 RNG 消耗路径不同，不是严格 common random numbers 配对；同时官方墙钟截断只在每轮开头检查，种子相同仍可能轮次数不同（同种子内三组轮次差 1–3），固定种子只保证已完成轮次为严格前缀。此前“第 0 轮测试 ID/内容无交集”的表述不准确，已更正。
+- 成本口径：当前全部有效运行 37 次（含固定种子 15 次、无种子消融 9 次，不含失败运行）共 23792.05s（约 6 小时 37 分）、9483 tests、69 条候选（68 有效 / 1 无效）；全部实验 LLM API 调用 0 次、token 0。早期 22/25/37 次合计曾把无种子消融首轮 3 次（1884.09s、711 tests）重复计入，已按逐运行 `statistics.csv` 更正。

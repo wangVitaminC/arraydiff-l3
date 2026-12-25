@@ -1,6 +1,13 @@
 import os
 import sys
 
+_SEED_RAW = os.environ.get("ARRAYDIFF_SEED", "").strip()
+if _SEED_RAW:
+    import random
+    _SEED = int(_SEED_RAW)
+    random.seed(_SEED)
+    print(f"[arraydiff-hook] random seed set: {_SEED}", file=sys.stderr, flush=True)
+
 
 _CREATE_HANDLERS = {
     "CreateArray",

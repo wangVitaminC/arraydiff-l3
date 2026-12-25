@@ -877,5 +877,99 @@ bash scripts/run_ablation_experiments.sh \
 - 3 次汇总（首轮 + 两次重复；均值 ± 样本标准差）：`RANDOM` 测试 299.33 ± 39.26、轮次 16.67 ± 2.31、耗时 631.45 ± 1.43s、候选 15 条（5.00 ± 3.61/次）；`no_semantic` 测试 299.33 ± 39.26、轮次 16.67 ± 2.31、耗时 615.40 ± 9.76s、invalid 43.33 ± 4.73/次（合计 130）、候选 2 条（0.67 ± 0.58/次）；`no_custom_fitness` 测试 231.33 ± 83.86、轮次 12.67 ± 4.93、耗时 629.81 ± 8.59s、候选 4 条（1.33 ± 2.31/次）。9 次均覆盖 16/16 FFT API。
 - 新增 17 条候选（RANDOM 2+9、no_semantic 1+1、no_custom_fitness 4）输入均含 `np.inf`，a/b 两侧 `result.txt=1`，输出 shape/dtype 相同，差异集中在 NaN/Inf 掩码；有限元素最大差 ≤ 1.3e-14。最小测试在 `results/ablation_triage_20261225/<ch>/c255` 下用隔离 NumPy 2.5.5 重跑，17 条输出均与 2.2.2 侧逐元素一致、与 1.26.4 不一致。`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md` 已追加 17 条表格，同类候选总数 14 → 31。
 - `no_semantic` 130 个 invalid 全部为 a/b 同错：66 个 `index -2 is out of bounds for axis 0 with size 1`、27 个 `axis -2 is out of bounds for array of dimension 1`、28 个 `Invalid number of FFT data points (0) specified.`、3 个 `cannot do a non-empty take from an empty axes.`、4 个 `tuple index out of range`、2 个 `list index out of range`。
-- 成本口径更新：22 次有效运行共 16359.76s、5976 tests、35 条候选（34 有效 / 1 无效）；LLM 调用 0、token 0。
+- 成本口径更新（2026-12-25 更正：原写 16359.76s、5976 tests，重复计入了无种子消融首轮 3 次 1884.09s/711 tests）：22 次有效运行共 14475.67s、5265 tests、35 条候选（34 有效 / 1 无效）；LLM 调用 0、token 0。
 - 更新记录：`scripts/run_ablation_experiments.sh`、`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`、`report/report.md`、`README.md`、`notes/fft-experiment-summary.md`、本文件。
+
+## 2026-12-25 固定种子消融增强可行性检查（未修改正式代码）
+
+- 检查结论：官方 `/run` 代码的随机源全部是 Python 标准库 `random`（`chromosome/*`、`ga/*`、`utils/helper.py`），没有 `np.random`/`numpy.random`；没有 seed CLI 或配置文件入口。`uuid.uuid4()` 仅用于 `Statements` 的 fitness 缓存键，不进入测试代码或文件名。
+- 临时探针：在 `results/seed_probe_hook/` 复制只读 overlay，并在 `sitecustomize.py` 导入 `chromosome.base` 前加入 `ARRAYDIFF_SEED` → `random.seed(int(...))`；同一临时副本还加入可选的 `ARRAYDIFF_MAX_ROUNDS` → 包装 `ga.base.GA.is_end`。未修改 `scripts/arraydiff_subset_hook/`、镜像或 artifact。
+- 代表性命令（均 `--network none`、`PYTHONPATH=/hook`、FFT subset、比较器修复、临时 hook 挂载）：
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm --network none \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft -e ARRAYDIFF_COMPARE_FIX=1 \
+  -e ARRAYDIFF_SEED=20261225 -e PYTHONHASHSEED=0 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/seed_probe_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/seed_probe_mosa_h0_a,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 5 -i 4 -m 3 -n -r /target
+```
+
+- 短预算单轮（`-b 5 -i 4 -m 3`，6 个测试）：`mosa_h0_a`/`mosa_h0_b`（同 seed 20261225、`PYTHONHASHSEED=0`）测试 ID 与文件 SHA-256 逐字节一致；`mosa_h1_a`（`PYTHONHASHSEED=1`）仍一致；`random_h0_a`/`random_h0_b`（`-a RANDOM`）逐字节一致；`nosem_a`/`nosem_b`（`-e`，2 个 invalid）逐字节一致。
+- 多轮（`-b 30 -i 4 -m 3 -n`，seed 20261225）：`multi_s1_a` 完成 4 轮 15 个测试、`multi_s1_b` 完成 3 轮 12 个测试；前 12 个测试的 ID 与内容逐字节一致（时间截断导致的超集关系）。`multi_s1_nohash` 不设置 `PYTHONHASHSEED` 仍与 `multi_s1_a` 的 15 个测试完全一致。不同 seed 20261226 的 15 个测试与 seed 20261225 的 30 个测试内容哈希 0 重叠。
+- 固定轮数探针（`-b 600 -i 4 -m 3 -n`，`ARRAYDIFF_MAX_ROUNDS=3`，seed 20261225）：`maxrounds_a`/`maxrounds_b` 均 `round=3, test_count=12`（耗时 21.35s/23.13s），12 个测试文件逐字节一致。
+- 开销估算：现有 9 次 b600 消融结果共 450MB（单次 21–65MB，均值约 50MB）；5 个种子 × 3 组 = 15 次 b600 约 2.6 小时、约 0.75GB；D 盘空闲 233GB。
+- 风险边界：`random.seed` 只能保证随机流一致；官方预算按墙钟时间截断，同一种子仍可能出现轮数差 1–2 轮（本次探针已复现），但已完成的轮次是严格前缀。若要完全配对同测试数，可用 `ARRAYDIFF_MAX_ROUNDS` 固定轮数，或在分析时截取各组共同轮次前缀；这两种做法需在扩展实验说明中标注为不同于官方预算语义。
+
+## 2026-12-25 固定种子 1 种子三组验证（seed=20261225，试点）
+
+- 正式代码改动：
+  - `scripts/arraydiff_subset_hook/sitecustomize.py`：导入阶段读取可选 `ARRAYDIFF_SEED`，非空时 `int(...)` 并调用标准库 `random.seed`，向 stderr 输出 `[arraydiff-hook] random seed set: <seed>`。
+  - `scripts/run_ablation_experiments.sh`：支持可选环境变量 `ARRAYDIFF_SEED`；设为整数时向 Docker 传入 `ARRAYDIFF_SEED` 与 `PYTHONHASHSEED=0`，输出目录追加 `_seed<seed>` 后缀，`ablation_batch.log` 的批次/START 行记录 seed；未设置时行为与 `7440ecb` 一致。
+  - `bash -n scripts/run_ablation_experiments.sh`、`git diff --check` 通过（仅 CRLF 提示）。
+- 冒烟验证（正式 hook，`-b 5 -i 4 -m 3 -n`，`ARRAYDIFF_SEED=20261225`、`PYTHONHASHSEED=0`，输出 `results/seed_formal_smoke`）：退出码 0，日志仅 1 行 `random seed set: 20261225`；6 个 a-side `test_*.py` 的 SHA-256 与可行性探针 `results/seed_probe_mosa_h0_a` 逐字节一致。
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+ARRAYDIFF_SEED=20261225 bash scripts/run_ablation_experiments.sh \
+  random no_semantic no_custom_fitness
+```
+
+- 批次时间线（`results/ablation_batch.log`）：`random` 14:27:30–14:37:53（623s）、`no_semantic` 14:37:53–14:48:06（613s）、`no_custom_fitness` 14:48:06–14:58:29（622s）；3 次均退出码 0、`--network none`，日志各出现 1 次 `random seed set: 20261225`。
+- `statistics.csv`、候选与 API 覆盖：
+
+| tag | 输出目录 | 运行 ID | round | time(s) | test_count | invalid | 候选 | API 覆盖 |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| `random` | `results/ablation_random_b600_seed20261225` | `ga_259Ricc5` | 19 | 621.43 | 339 | 0 | 3 | 16/16 |
+| `no_semantic` | `results/ablation_no_semantic_b600_seed20261225` | `ga_259Ricc5` | 17 | 611.51 | 305 | 45 | 1 | 16/16 |
+| `no_custom_fitness` | `results/ablation_no_custom_fitness_b600_seed20261225` | `ga_259Ricc5` | 15 | 620.23 | 271 | 0 | 1 | 16/16 |
+
+- 3 次合计 915 tests、1853.17s、5 条候选（均有效）；
+  - `random`：`ch_VyFaTE8f`（`np.fft.ifft(a13, axis=0)`）、`ch_7DqcYN5B`（`np.fft.fftn(a13, axes=(0,))`）、`ch_7XCBD8DQ`（`np.fft.irfftn(a13, axes=(0, 1), s=(8, 2))`）
+  - `no_semantic`：`ch_062LODbz`（`np.fft.fftn(a812, axes=(0, 3, 1, 2, 4), norm='backward', s=(8, 2, 6, 8, 2))`）
+  - `no_custom_fitness`：`ch_fr44GkWy`（`np.fft.irfft2(a1646, axes=(2, 1), s=(8, 1))`）
+- 候选复核：5 条输入均含 `np.inf`，a/b 两侧 `result.txt=1`，输出 shape/dtype 相同，差异集中在 NaN/Inf 掩码；宿主隔离 NumPy 2.5.5 下与 2.2.2 侧 shape/dtype、NaN/Inf 掩码和有限元素逐项一致，与 1.26.4 侧不同（复核产物 `results/ablation_seed_triage_20261225/<ch>/c255`）。已追加至 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`，该记录同类候选 31 → 36。
+- `no_semantic` 45 个 invalid（a/b 同错，每测试 2 个 `error.txt`）：28 个 `index -2 is out of bounds for axis 0 with size 1`、8 个 `Invalid number of FFT data points (0) specified.`、7 个 `axis -2 is out of bounds for array of dimension 1`、2 个 `tuple index out of range`。
+- 配对性检查（2026-12-25 更正）：同一种子在同一配置下可重放已完成轮次（短预算冒烟/探针）。此前记录的“三组第 0 轮测试 ID 与内容互不相同（任一两组交集 0）”不准确：ID 确实两两无交集，但按测试文件内容 SHA-256 检查，`RANDOM` 与 `no_custom_fitness` 共享 16/33 个字节完全相同的内容（ID 不同），`no_semantic` 与二者交集为 0/0；5 个种子合并看，`no_semantic` 与 `RANDOM`/`no_custom_fitness` 的内容交集为 0/0、2/2、0/0、2/2、1/1。墙钟预算还导致同种子三组轮次/测试数不同（seed25 为 19/17/15 轮、339/305/271 tests）。因此固定种子不是严格 common random numbers 配对，只作方向性证据，不并入表 11 的 3 次无种子均值，也不做配对显著性结论。
+- 成本口径更新（2026-12-25 更正：原写 18212.93s、6891 tests，同样重复计入首轮 3 次）：25 次有效运行（含本次 3 次，不含失败运行）共 16328.84s、6180 tests、40 条候选（39 有效 / 1 无效）；LLM 调用 0、token 0。
+- 更新记录：`scripts/arraydiff_subset_hook/sitecustomize.py`、`scripts/run_ablation_experiments.sh`、`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`、`report/report.md`、`README.md`、`notes/fft-experiment-summary.md`、本文件。
+
+## 2026-12-25 固定种子扩展至 5 种子（seed 20261225–20261229 ×3 组，b600 离线消融）
+
+- 运行命令（seed25 已在上节完成，本节补跑 seed26–29 共 12 次；实际后台执行为逐 seed 循环，追加写 `results/ablation_batch.log`）：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+for seed in 20261225 20261226 20261227 20261228 20261229; do
+  ARRAYDIFF_SEED="$seed" bash scripts/run_ablation_experiments.sh random no_semantic no_custom_fitness
+done
+```
+
+- 批次时间线（`results/ablation_batch.log`）：seed26 15:11:16–15:42:02、seed27 15:42:02–16:13:16、seed28 16:13:16–16:43:54、seed29 16:43:55–17:16:16；12 次退出码均 0，`--network none`，全部日志各含 1 次 `random seed set: <seed>`；后台任务最终输出 `Ablation batch complete`。连同 seed25 的 3 次，共 15 次全部成功。
+- `statistics.csv` 汇总（seed25 3 行与上节相同，列出以避免重复计数）：
+
+| seed | 配置 | 运行 ID | round | time(s) | test_count | invalid | 候选 |
+|---|---|---|---:|---:|---:|---:|---:|
+| 20261225 | `RANDOM` | `ga_259Ricc5` | 19 | 621.43 | 339 | 0 | 3 |
+| 20261225 | `no_semantic` | `ga_259Ricc5` | 17 | 611.51 | 305 | 45 | 1 |
+| 20261225 | `no_custom_fitness` | `ga_259Ricc5` | 15 | 620.23 | 271 | 0 | 1 |
+| 20261226 | `RANDOM` | `ga_8KZWuV7t` | 17 | 609.19 | 305 | 0 | 4 |
+| 20261226 | `no_semantic` | `ga_8KZWuV7t` | 16 | 607.17 | 288 | 49 | 0 |
+| 20261226 | `no_custom_fitness` | `ga_8KZWuV7t` | 18 | 617.62 | 322 | 0 | 2 |
+| 20261227 | `RANDOM` | `ga_83WO8F8W` | 18 | 624.00 | 322 | 0 | 7 |
+| 20261227 | `no_semantic` | `ga_83WO8F8W` | 17 | 636.13 | 305 | 43 | 0 |
+| 20261227 | `no_custom_fitness` | `ga_83WO8F8W` | 18 | 606.25 | 322 | 0 | 5 |
+| 20261228 | `RANDOM` | `ga_tB6zy3aQ` | 14 | 606.80 | 254 | 0 | 2 |
+| 20261228 | `no_semantic` | `ga_tB6zy3aQ` | 13 | 608.89 | 237 | 32 | 0 |
+| 20261228 | `no_custom_fitness` | `ga_tB6zy3aQ` | 12 | 613.90 | 220 | 0 | 2 |
+| 20261229 | `RANDOM` | `ga_MV4pLd2E` | 15 | 637.05 | 271 | 0 | 4 |
+| 20261229 | `no_semantic` | `ga_MV4pLd2E` | 13 | 643.60 | 237 | 35 | 2 |
+| 20261229 | `no_custom_fitness` | `ga_MV4pLd2E` | 12 | 652.61 | 220 | 0 | 1 |
+
+- 5 种子分组汇总（均值 ± 样本标准差，ddof=1；API 覆盖均 16/16）：`RANDOM` 轮次 16.60 ± 2.07、耗时 619.69 ± 12.24s、测试 298.20 ± 35.25、候选 4.00 ± 1.87/次（合计 20）、含 FFT 测试 279.00 ± 32.56（合计 1395）；`no_semantic` 轮次 15.20 ± 2.05、耗时 621.46 ± 17.08s、测试 274.40 ± 34.84、invalid 40.80 ± 7.09/次（合计 204）、候选 0.60 ± 0.89/次（合计 3）、含 FFT 测试 260.80 ± 36.81（合计 1304）；`no_custom_fitness` 轮次 15.00 ± 3.00、耗时 622.12 ± 17.84s、测试 271.00 ± 51.00、候选 2.20 ± 1.64/次（合计 11）、含 FFT 测试 250.40 ± 47.39（合计 1252）。
+- 15 次合计：9316.38s、4218 tests（含 FFT 测试 3951）、204 个 invalid tests、34 条候选（均有效）。其中 seed25 3 次 1853.17s/915 tests/5 候选，seed26–29 12 次 7463.21s/3303 tests/29 候选。
+- 204 个 invalid 全部来自 `no_semantic`（逐 seed 45/49/43/32/35），且均为 a/b 两侧完全相同错误：`index -2 is out of bounds for axis 0 with size 1` 123、`axis -2 is out of bounds for array of dimension 1` 40、`Invalid number of FFT data points (0) specified.` 31、`list index out of range` 3、`tuple index out of range` 2、`not enough values to unpack (expected 2, got 0)` 2、`axis -1 is out of bounds for array of dimension 0` 1、`axis -2 is out of bounds for array of dimension 0` 1、`cannot do a non-empty take from an empty axes.` 1。
+- 候选复核：34 条输入均含 `np.inf`（seed25 `ch_fr44GkWy` 还含 3 个 NaN），a/b 两侧 `result.txt=1`，输出 shape/dtype 相同，有限元素最大绝对差约 7.11e-15，差异集中在 NaN/Inf 掩码。seed26–29 新增 29 条在宿主隔离 NumPy 2.5.5 下重跑，29/29 `result.txt=1`、退出码 0、与 2.2.2 侧 shape/dtype、NaN/Inf 掩码及有限元素完全一致（`max_abs_diff=0.0`），与 1.26.4 不一致（29 条中 19 条同时有 Inf 掩码位置差异）；复核产物 `results/ablation_seed_triage_20261226_20261229/review_summary.json` 与 `<ch>/c255`。34 条 API 分布：`fftn` 6、`ifft` 5、`fft` 4、`ifft2` 4、`irfft2` 4、`rfftn` 3、`ifftn` 3、`irfftn` 2、`rfft2` 2、`fft2` 1（33 个 distinct `locate`）。`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md` 追加 29 条，同类候选总数 36 → 65（repeat3 1 + 干净环境 2 + L3+ 7 + 无种子消融 21 + 固定种子 34）。
+- 配对性复核：5 个种子中每种子的三组第 0 轮测试 ID 两两交集为 0；但按内容 SHA-256，`RANDOM` 与 `no_custom_fitness` 每个种子共享 16/33 个字节完全相同的第 0 轮测试内容（ID 不同），`no_semantic` 与这两组的内容交集按 seed25–29 依次为 0/0、2/2、0/0、2/2、1/1。同种子三组轮次差 1–3，墙钟截断导致测试数不同；因此这是方向性重复证据，不是严格配对（common random numbers）实验，不并入无种子 9 次均值。
+- 成本口径（唯一合计，更正重复计数后）：37 次有效运行（不含失败运行）= 无种子等 22 次 14475.67s/5265 tests/35 候选 + 固定种子 15 次 9316.38s/4218 tests/34 候选 = **23792.05s、9483 tests、69 条候选（68 有效 / 1 无效）**，约 6 小时 37 分；全部实验 LLM API 调用 0 次、token 0。
+- 更新记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`、`notes/fft-experiment-summary.md`、`report/report.md`、`README.md`、本文件；复核产物 `results/ablation_seed_triage_20261226_20261229/`（`results/` 不入 git）。
