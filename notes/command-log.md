@@ -1102,4 +1102,4 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-llm-spec-cons
 - 同种子生成内容：31/32 测试文件字节相同；唯一不同 `2/ch_BwHZC2mb/a/test_BwHZC2mb.py` 仅交换 `a8=np.eye(...)` 与 `a9=np.full(...)` 两个独立赋值及返回/保存顺序，原因待确认，未作因果归因。
 - 统计口径：本次为独立接线验证，**不计入前序 37 次有效运行**（23792.05s / 9483 tests / 69 候选）；**新确认 bug 数仍为 0**，无 LLM API 调用或费用。
 - 更新记录：新增 `scripts/llm_pilot_to_fuzzer.py`、`notes/llm-pilot-fuzzer-validation.md`；修改 `scripts/arraydiff_subset_hook/sitecustomize.py`、`report/report.md`（第 0 节、摘要、4.8、表 12、5.8.1、8.1–8.3、9、10.1、10.2.11、10.3）、`README.md`、`notes/llm-pilot-protocol.md`、`notes/fft-experiment-summary.md`、本文件；结果位于 `results/llm_pilot_to_fuzzer/`（gitignored）。
-- 状态：未 commit / 未 push（用户未指示提交）。
+- 状态：已按用户指示“先提交并推送当前改动”提交并推送（commit `bd19c07`，`main -> origin/main`）；提交前已扫描改动文件、未发现明文 key/token。
