@@ -4,6 +4,8 @@
 
 完整实验设计、结果、案例研究和复现命令见 [report/report.md](report/report.md)。
 
+**复现边界**：本项目是 L3 部分复现 + L3+ FFT 扩展，不是论文全量复现。官方 artifact/baseline、差分测试与 triage 已复现；RQ1 LLM 需求迁移、5 个框架对/模型与 10 小时预算未复现（详见报告第 0 节复现矩阵）。
+
 ## 已完成内容
 
 - 校验官方 Zenodo v2 artifact：2,771,009 个文件与清单匹配，54 个代码文件中 53 个与 Docker 镜像一致。
@@ -13,6 +15,7 @@
 - 完成 1 次 b100、3 次独立 b600 主实验；三次 b600 均覆盖 16/16 个 FFT API。
 - 完成 L3+ 增强实验：统一比较器 b600 ×5（含 repeat3）、b1800 FFT 和 LinAlg b600 对照；L3+ 新增 7 条候选全部复核为同类 `np.inf` 非有限值模式差异。
 - 完成 3 次默认 216 API 池 b600 重复对照：测试数 288.00 ± 29.44、覆盖官方清单均值 201.0/214 个 API 名（93.9%，并集 203/214），候选差异 2/3/0 共 5 条（去重 3 类：`np.delete` #28824、`np.diagflat` #16477/#27783 为 1.26.4 已知上游问题；`np.trunc` 为 NumPy 2.1 有意 API 变更），无无效差异。
+- 完成 3 组 600 秒离线机制消融（`--network none`）：`RANDOM` 322 个测试/4 条同类 `np.inf` 候选；`no_semantic` 254 个测试/38 个两侧同错 invalid/0 候选；`no_custom_fitness` 135 个测试/0 候选；全部实验 LLM 调用与 token 成本为 0。
 - 用 178 个固定用例在 NumPy 2.2.2、2.5.5、2.6.0rc1 上探测 `out=` 契约。
 - 形成 9 条 triage 记录，并向 NumPy 上游提交 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)（当前 open，待维护者确认；关联 PR #33826 因 AI policy 被关闭未合并）。
 
@@ -36,6 +39,7 @@
 | [report/report.md](report/report.md) | L3 复现与扩展报告（摘要、基线、FFT 扩展、结果、triage、讨论、附录） |
 | [scripts/arraydiff_subset_hook/](scripts/arraydiff_subset_hook/) | FFT handler（`fft_handlers.py`）、可选比较器修复（`array_compare.py`、`sitecustomize.py`） |
 | [scripts/run_l3plus_experiments.sh](scripts/run_l3plus_experiments.sh) | L3+ 增强实验批次脚本（4×b600 FFT、b1800 FFT、LinAlg b600 对照） |
+| [scripts/run_ablation_experiments.sh](scripts/run_ablation_experiments.sh) | 600 秒离线机制消融脚本（`RANDOM`、`no_semantic`、`no_custom_fitness`，均 `--network none`） |
 | [scripts/fft_out_contract_probe.py](scripts/fft_out_contract_probe.py) | 178 个固定用例的 FFT `out=` 契约探测 |
 | [scripts/fft_param_diff_probe.py](scripts/fft_param_diff_probe.py) | FFT 参数差异探测 |
 | [scripts/arraydiff_compare_probe.py](scripts/arraydiff_compare_probe.py) | 比较器修复验证脚本 |
@@ -87,14 +91,29 @@
 - 19 个 invalid tests（2/9/8）均为 a/b 两侧相同错误（15 个 `Singular matrix`、2 个 `Series must have maximum degree of at least 1.`、2 个 `array must not contain infs or NaNs`），不是跨版本差异；三次均无效差异 0。
 - 记录：[triage/20261225-numpy-222-1264-default-delete-diagflat.md](triage/20261225-numpy-222-1264-default-delete-diagflat.md)、[triage/20261225-numpy-222-1264-default-trunc-int-out.md](triage/20261225-numpy-222-1264-default-trunc-int-out.md)；命令见报告 10.2.8 节。
 
+### 机制消融与成本口径（2026-12-25，脱网）
+
+在 FFT 16 API 子集上以 Docker `--network none` 各运行一次 600 秒消融（无 LLM API 调用，token 成本为 0）；每组 1 次、无固定种子，仅作方向性对照，详见报告 4.7、5.7 节。
+
+| 配置 | 运行 ID | 轮次 | 墙钟(s) | 测试数 | 无效测试数 | 候选 / 有效 / 无效 | API 覆盖 |
+|---|---|---:|---:|---:|---:|---|---:|
+| 基线（统一比较器 b600 ×5） | 见 5.5.1 | 9.80 ± 0.84 | 624.61 ± 22.63 | 182.60 ± 14.22 | 0 | 5 / 5 / 0 | 16/16 |
+| `RANDOM`（`-a RANDOM`） | `ga_KydMYn26` | 18 | 630.06 | 322 | 0 | 4 / 4 / 0 | 16/16 |
+| `no_semantic`（`-e`） | `ga_Sv3Wyy03` | 14 | 615.04 | 254 | 38 | 0 / 0 / 0 | 16/16 |
+| `no_custom_fitness`（`-n`） | `ga_0S5z1h8s` | 7 | 638.99 | 135 | 0 | 0 / 0 / 0 | 16/16 |
+
+- `RANDOM` 的 4 条候选全部属于 `np.inf` 非有限值环境差异，4 条均在隔离 NumPy 2.5.5 下与 2.2.2 一致、与 1.26.4 不一致，已补入 [triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md](triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md)（该记录共 14 条同类候选）。
+- `no_semantic` 的 38 个 invalid 均为 a/b 两侧相同错误（25 个轴索引越界、7 个维度越界、6 个 FFT 数据点数为 0）；首次运行因关闭语义后选到 0 维变量触发 hook `IndexError`，已为 FFT handler 增加低维/0 维防护后重跑，失败目录保留在 `results/ablation_no_semantic_b600_failed_ga_VaRmKNkl`。
+- 成本口径：16 次有效运行（不含失败运行）共 10729.78 秒、3486 个测试、18 条候选（17 有效 / 1 无效）；所有实验 LLM API 调用 0 次、token 0。
+
 ## Triage 与上游状态
 
 Triage 记录共 9 条，状态规则见 [triage/README.md](triage/README.md)：
 
 - **已确认（3 条）**：`ifft2`/`irfft2` 忽略 `out` 参数，对应上游已有 issue [#30909](https://github.com/numpy/numpy/issues/30909)，已在 NumPy 2.5.0 中修复，未重复提交；默认池 `np.delete`/`np.diagflat` 标量输入差异对应 [#28824](https://github.com/numpy/numpy/issues/28824)、[#16477](https://github.com/numpy/numpy/issues/16477)/[#27783](https://github.com/numpy/numpy/issues/27783)，均为 1.26.4 已知上游问题且 2.x 已修复，未重复提交；默认池 `np.trunc` 整数输入配整数 `out` 的差异是 NumPy 2.1 有意的 API 变更（PR [#26766](https://github.com/numpy/numpy/pull/26766)），不是 bug，未重复提交。
-- **已提交（1 条）**：`numpy/numpy#33824` 报告 FFT 函数在长度为 1 的未变换轴上接受错误形状的 `out` 并静默广播；截至 2026-12-24 状态为 `open`，无 labels、无 comments；同日关联 PR [#33826](https://github.com/numpy/numpy/pull/33826)（第三方 AI 生成）因 NumPy AI policy 被关闭未合并。分类保持“待确认（疑似真实 bug）”。
+- **已提交（1 条）**：`numpy/numpy#33824` 报告 FFT 函数在长度为 1 的未变换轴上接受错误形状的 `out` 并静默广播；截至 2026-12-24 状态为 `open`，无 labels、无 comments；同日关联 PR [#33826](https://github.com/numpy/numpy/pull/33826)（第三方 AI 生成）因 NumPy AI policy 被关闭未合并。分类保持“待确认（疑似真实 bug）”。证据链：最小复现 `fft([[1,2,3]], out=(4,3))`；1.26.4 无 `out` 参数，2.2.2/2.5.1/2.5.5/2.6.0rc1 均复现，178 个固定用例中 2.5.5/2.6.0rc1 为 14/14 API、2.2.2 为 11/14；源码在 `_raw_fft` 仅校验被变换轴。SciPy 1.18.0 无 `out` 关键字，不能作为直接对照。
 - **非缺陷（1 条）**：复数 `inf + finite*j` 场景下的比较器误报，分类为“无效输入或测试问题”。
-- **待确认（4 条）**：2 条设计差异（`out` 参数、`freq`/`device` 参数）、1 条环境差异（`np.inf` 输入下跨版本 NaN/Inf 模式，记录包含原始 repeat3、干净环境与 L3+ 共 10 条同类候选）、1 条已知空 `axes` 上游问题族（#28890、#32973、#33654）。
+- **待确认（4 条）**：2 条设计差异（`out` 参数、`freq`/`device` 参数）、1 条环境差异（`np.inf` 输入下跨版本 NaN/Inf 模式，记录包含原始 repeat3、干净环境、L3+ 与 RANDOM 消融共 14 条同类候选）、1 条已知空 `axes` 上游问题族（#28890、#32973、#33654）。
 
 ## 快速复现
 
@@ -126,7 +145,14 @@ cd "D:/paper reproduction/arraydiff-l3"
 bash scripts/run_l3plus_experiments.sh > results/l3plus_batch_stdout.log 2>&1
 ```
 
-`out=` 契约探测、NumPy 2.5.5/2.6.0rc1 隔离安装、L3+、默认 216 API 池 b600 对照与结果检查命令见报告 10.2.3–10.2.8 节；完整实验命令与输出摘要记录在 [notes/command-log.md](notes/command-log.md)。
+运行 3 组 600 秒离线机制消融（约 32 分钟，Docker `--network none`）：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+bash scripts/run_ablation_experiments.sh
+```
+
+`out=` 契约探测、NumPy 2.5.5/2.6.0rc1 隔离安装、L3+、默认 216 API 池 b600 对照、离线消融与结果检查命令见报告 10.2.3–10.2.9 节；完整实验命令与输出摘要记录在 [notes/command-log.md](notes/command-log.md)。
 
 ## 干净环境复现检查
 

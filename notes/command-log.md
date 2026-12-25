@@ -798,3 +798,55 @@ done
 - repeat2 候选 3：`8/ch_B7nOYbS9` 为 `np.trunc(a695, out=a697)`，其中 `a695 = np.linspace(-12, -44, 12, dtype="int64")`、`a697 = np.empty((12), dtype="int64", order="F")`；a-side `result.txt=1`，b-side `result.txt=0`，错误为 `Cannot cast ufunc 'trunc' output from dtype('float64') to dtype('int64') with casting rule 'same_kind'`。隔离复现确认：1.26.4 的 `np.trunc(int64_array)` 返回 `float64`，`float64→int64` 的 `out` 触发 same_kind 拒绝；2.2.2 的 `np.trunc(int64_array)` 返回 `int64`（`out` 成功写入 `[-12 ... -44]`）；`float64` 输入配 `int64` 输出在两侧均报同类错误。上游 PR #26766（`ENH: Support integer dtype inputs in rounding functions`，2024-07-23 合并，进入 NumPy 2.1.0）为 `floor`/`ceil`/`trunc` 增加整数/布尔输入循环；issue #19464、文档 issue #27969。宿主 NumPy 2.5.1 与 2.2.2 一致。结论：**有意 API 变更，不是 bug，不提交 issue**；新增 `triage/20261225-numpy-222-1264-default-trunc-int-out.md`（已确认；设计差异（NumPy 2.1 有意的 API 变更））。
 - invalid tests：repeat2 共 9 个（`ch_dfB123oN`、`ch_rpO3m2Yu` 为双侧 `array must not contain infs or NaNs`；`ch_zi98Rv39`、`ch_pUXlmBtQ` 为双侧 `Series must have maximum degree of at least 1.`；其余 5 个 `ch_hT3GF5VU`、`ch_WNV7eXg1`、`ch_AEPG2GrS`、`ch_pXF6WJv1`、`ch_FZfpls9Z` 为双侧 `Singular matrix`）；repeat3 共 8 个（`ch_c6fZ0S0c`、`ch_4Fj8zBG0`、`ch_foN9fsLO`、`ch_QOQECZHx`、`ch_7zlIxCDd`、`ch_lW2eQ7fW`、`ch_DV1J4RUT`、`ch_VYSP1Rml`，均为双侧 `Singular matrix`）。全部为 a/b 两侧相同错误，不是跨版本差异；三次默认池无效差异均为 0。
 - 更新记录：`triage/20261225-numpy-222-1264-default-trunc-int-out.md`、`report/report.md`、`README.md`、`notes/fft-experiment-summary.md`、本文件。默认池三次运行结果位于被 `.gitignore` 忽略的 `results/`。
+
+## 2026-12-25 离线机制消融（RANDOM、no_semantic、no_custom_fitness）
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+bash scripts/run_ablation_experiments.sh
+```
+
+脚本对每组运行 600 秒、`-i 6 -m 16`，Docker 加 `--network none`，并设置与 L3+ FFT 相同的 hook 环境变量（`PYTHONPATH=/hook`、`ARRAYDIFF_ENABLE_FFT=1`、`ARRAYDIFF_API_SUBSET=Fft`、`ARRAYDIFF_COMPARE_FIX=1`），参数分别为 `-a RANDOM`、`-e`、`-n`。总日志 `results/ablation_batch.log` 使用追加写。
+
+首次运行与失败：
+
+- `RANDOM` 正常完成（11:52:53–12:03:30，批次墙钟 637s）。
+- `no_semantic` 在 round 4 以退出码 1 失败（耗时 134s）：关闭语义约束后选到 0 维变量，`FftTransformManipulation.on_variable_chosen` 中 `range(-ndim, ndim)` 为空，触发 `IndexError: Cannot choose from an empty sequence`。
+- 修复：在 `scripts/arraydiff_subset_hook/fft_handlers.py` 为 `FftTransformManipulation`、`FftRealInverse`、`Fft2RealInverse`、`FftNTransformManipulation`、`FftNRealInverse`、`FftShiftTransformManipulation` 增加 `ndim >= 1`/`ndim >= 2` 或 `if not shapes: return` 防护；语义开启时这些分支不可达，基线行为不变。`python -m py_compile` 通过。
+- 保留失败目录并移出结果路径：`results/ablation_no_semantic_b600_failed_ga_VaRmKNkl`（原运行 ID `ga_VaRmKNkl` 已不在 `ablation_no_semantic_b600` 下）。
+- 修改脚本支持只重跑指定 tag：`bash scripts/run_ablation_experiments.sh no_semantic no_custom_fitness`。重跑两组均退出码 0；批次日志时间线：`no_semantic` 12:33:59–12:44:21（622s），`no_custom_fitness` 12:44:21–12:55:02（641s）。
+
+结果（`statistics.csv`）：
+
+| 配置 | 运行 ID | round | time(s) | test_count | invalid_test_count | 候选 / 有效 / 无效 | API 覆盖 |
+|---|---|---:|---:|---:|---:|---|---:|
+| `RANDOM` | `ga_KydMYn26` | 18 | 630.06 | 322 | 0 | 4 / 4 / 0 | 16/16 |
+| `no_semantic` | `ga_Sv3Wyy03` | 14 | 615.04 | 254 | 38 | 0 / 0 / 0 | 16/16 |
+| `no_custom_fitness` | `ga_0S5z1h8s` | 7 | 638.99 | 135 | 0 | 0 / 0 / 0 | 16/16 |
+
+- `RANDOM` 4 条候选：`8/ch_qW6xlIuY`（`np.fft.ifftn(a779, norm='ortho', axes=(0,1), s=(8,7))`，输入 `(3,1)` 含 1 个 inf，输出 `a926 (8,7) complex128`，2.2.2 NaN/Inf=0/56 vs 1.26.4=28/56）、`9/ch_s2P268FI`（`np.fft.irfftn(a1278, axes=(1,0,2), norm='forward', s=(8,1,2))`，输入 `(1,8,1)` 含 2 inf，输出 `a1284 (1,8,2) float64`，2/14 vs 10/6）、`16/ch_ih7VE2WZ`（`np.fft.fftn(a2225, axes=(2,1,0), s=(2,8,8))`，输入 `(6,1,2)` 含 4 inf，输出 `a4088 (8,8,2) complex128`，88/56 vs 104/40）、`17/ch_1r0xgy80`（`np.fft.ifft2(a4373, axes=(2,3), norm='forward', s=(8,8))`，输入 `(2,1,2,4,2)` 含 5 inf，输出 `a4479 (2,1,8,8,2) complex128`，36/44 vs 248/232）。4 条最小测试在隔离 NumPy 2.5.5 下输出与 2.2.2 一致、与 1.26.4 不一致；复核产物位于 `results/ablation_random_triage_20261225/<ch>/c255`。已追加至 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md` 的 RANDOM 补充章节，该记录共 14 条同类候选（原始 repeat3 1 + 干净环境 2 + L3+ 7 + RANDOM 4）。
+- `no_semantic` 的 38 个 invalid 全部为 a/b 同错：25 个 `index -2 is out of bounds for axis 0 with size 1`、7 个 `axis -2 is out of bounds for array of dimension 1`、6 个 `Invalid number of FFT data points (0) specified.`。它们是两侧相同错误，不是跨版本差异；0 候选。
+- `no_custom_fitness`：135 tests、7 轮、0 invalid、0 候选，轮次和测试数低于基线均值（9.80 ± 0.84 轮、182.60 ± 14.22 tests）。
+- 解释边界：三组各 1 次，无固定随机种子，且与基线 5 次样本不是配对设计，只作方向性消融，不做显著性结论；全部为本地 CPU + Docker，无 LLM API 调用，LLM/token 成本为 0。
+- 成本口径：16 次有效运行（不含失败运行）共 10729.78s、3486 tests、18 条候选（17 有效/1 无效），全部实验 LLM 调用 0、token 0。
+- 更新记录：`scripts/arraydiff_subset_hook/fft_handlers.py`、`scripts/run_ablation_experiments.sh`、`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`、`report/report.md`、`README.md`、`notes/fft-experiment-summary.md`、本文件。消融结果位于被 `.gitignore` 忽略的 `results/`。
+
+## 2026-12-25 复现矩阵与 #33824 证据链补强
+
+- 报告新增第 0 节“复现边界与复现矩阵”，将项目性质明确为 L3 部分复现 + L3+ FFT 扩展，并更新 1.2 节口径。
+- #33824 最小复现与版本矩阵核验命令：
+
+```bash
+# 宿主 NumPy 2.5.1 与 SciPy 1.18.0 对照
+/d/Python312/python.exe -I -c "import numpy as np, scipy; print(np.__version__, scipy.__version__); x=np.array([[1.,2.,3.]]); out=np.full((4,3),-1.0,dtype=np.complex128); r=np.fft.fft(x,axis=-1,out=out); print(r is out, r.shape)"
+
+# Docker 内 NumPy 1.26.4
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/envs/py_310_numpy_1264/bin/python arraydiff-numpy-222-1264:latest -c "import numpy as np; x=np.array([[1.,2.,3.]]); out=np.full((4,3),-1.0,dtype=np.complex128); r=np.fft.fft(x,axis=-1,out=out)"
+
+# 隔离 NumPy 2.5.5 / 2.6.0rc1（sys.path.insert + python -I）
+/d/Python312/python.exe -I -c "import sys; sys.path.insert(0, r'C:/Users/Len/AppData/Local/Temp/arraydiff-numpy255'); import numpy as np; x=np.array([[1.,2.,3.]]); out=np.full((4,3),-1.0,dtype=np.complex128); r=np.fft.fft(x,axis=-1,out=out); print(np.__version__, r is out, r.shape)"
+```
+
+- 结果：宿主 NumPy 2.5.1 与隔离 2.5.5、2.6.0rc1 均返回 `r is out=True`、`r.shape=(4,3)`、4 行相同；Docker 1.26.4 抛 `TypeError: fft() got an unexpected keyword argument 'out'`。宿主 SciPy 1.18.0 的 `scipy.fft.fft` / `fftn` 也抛 `TypeError: ... unexpected keyword argument 'out'`，因此 SciPy 不能作为 `out` 契约的直接对照。
+- 判断修正：内部一致性证据使用同版本 `wrong_shape_axis`、`wrong_shape_other_axis` 均报错，而 size-1 未变换轴的 `wrong_shape_broadcastable` 静默接受；未做 `git bisect`。
+- 文档更新：`report/report.md`（第 0 节、7.1 节版本矩阵与可复用 178 用例说明）、`README.md`（复现边界与 #33824 证据链摘要）、`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`（补充核验章节）、本文件；随后做冻结提交。

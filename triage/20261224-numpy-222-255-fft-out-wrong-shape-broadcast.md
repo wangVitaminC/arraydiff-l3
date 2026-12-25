@@ -153,3 +153,9 @@ MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/envs/py_310_numpy_222
 - issue 状态：numpy/numpy#33824 仍为 `open`，labels、assignees、milestone 均为空，`comments=0`，`timelineItems.totalCount=0`；`updatedAt` 仍为创建时间 `2026-12-24T09:02:04Z`，尚无维护者在该 issue 下直接回复。
 - 关联 PR：numpy/numpy#33826（“BUG: Validate full output shape in numpy.fft”，作者 `ege-arhan`）于 2026-12-24T11:56:00Z 创建，正文写明 `Fixes #33824`；AI Disclosure 说明补丁和测试由 Codex 生成、尚未经人工审核。GitHub bot 于 11:56:14Z 添加 label `00 - Bug`；numpy member `jorenham` 于 11:59:35Z 评论引用 “They have not yet been reviewed by a human” 并提示阅读 NumPy AI policy（https://numpy.org/devdocs/dev/ai_policy.html），同日关闭该 PR（state=CLOSED，未合并）。
 - 影响：issue #33824 本身未被关闭，仍等待维护者确认；本次核实未改变本条 triage 状态（已提交 / 待确认）。后续仅在维护者要求补充信息时响应，不重复提交 AI 生成 PR。
+
+## 补充核验（2026-12-25）
+
+- 版本矩阵补充：宿主 NumPy 2.5.1 主复现同样返回 `out`、`shape=(4,3)`、无异常；隔离 NumPy 2.5.5 与 2.6.0rc1 再次确认 `is_out=True`、`shape=(4,3)`、4 行均为 `fft(x)` 广播副本；Docker 内 NumPy 1.26.4 对 `out=` 抛 `TypeError: fft() got an unexpected keyword argument 'out'`（`out` 参数尚未引入，不能作为行为对照）。
+- 外部对照：宿主 SciPy 1.18.0 的 `scipy.fft.fft` / `fftn` 同样不接受 `out` 关键字（`TypeError: fft() got an unexpected keyword argument 'out'`），因此 SciPy 不能作为 `out` 契约的直接对照；本条的内部一致性证据改为同版本 `wrong_shape_axis`、`wrong_shape_other_axis` 用例均报错，而 size-1 未变换轴的 `wrong_shape_broadcastable` 不报错。
+- 证据链状态：最小复现、5 个 NumPy 版本（1.26.4 无 `out`、2.2.2、2.5.1、2.5.5、2.6.0rc1）、178 用例探测、`_raw_fft` 源码位置、上游 issue 状态与 #33826 关闭原因均已记录；未做 `git bisect`。

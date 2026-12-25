@@ -174,3 +174,22 @@ PY
   - `np.trunc`（第 2 次 `ch_B7nOYbS9`：`np.trunc(np.linspace(-12,-44,12,dtype="int64"), out=np.empty(12,dtype="int64",order="F"))`；2.2.2 成功、1.26.4 报 `Cannot cast ufunc 'trunc' output from dtype('float64') to dtype('int64') with casting rule 'same_kind'`；根因是 NumPy 2.1 为 `floor`/`ceil`/`trunc` 增加整数输入循环，PR #26766，属于有意 API 变更，不是 bug）。宿主 NumPy 2.5.1 与 2.2.2 一致。
 - 无效测试：19 个（2/9/8），均为 a/b 两侧相同错误（15 个 `Singular matrix`、2 个 `Series must have maximum degree of at least 1.`、2 个 `array must not contain infs or NaNs`），不是跨版本差异。
 - 记录：`triage/20261225-numpy-222-1264-default-delete-diagflat.md`（已确认；真实 bug（已知上游问题，2.x 已修复）；未重复提交）；`triage/20261225-numpy-222-1264-default-trunc-int-out.md`（已确认；设计差异（NumPy 2.1 有意 API 变更，非 bug）；未重复提交）。
+
+### 7.4 机制消融（2026-12-25，脱网）
+
+- 运行方式：Docker `--network none`，FFT 16 API 子集，参数 `-b 600 -i 6 -m 16`，`PYTHONPATH=/hook`、`ARRAYDIFF_ENABLE_FFT=1`、`ARRAYDIFF_API_SUBSET=Fft`、`ARRAYDIFF_COMPARE_FIX=1`；三组各 1 次，无 LLM API 调用。
+- 脚本与日志：`scripts/run_ablation_experiments.sh`；批次时间线 `results/ablation_batch.log`。
+
+| 配置 | 参数 | 运行 ID | 墙钟耗时(s) | 完成轮次 | 测试数 | invalid | 候选 / 有效 / 无效 | 覆盖 API |
+|---|---|---|---:|---:|---:|---:|---|---:|
+| 基线（统一比较器 b600 ×5） | MOSA + 语义 + custom fitness | 见 7.1 | 624.61 ± 22.63 | 9.80 ± 0.84 | 182.60 ± 14.22 | 0 | 5 / 5 / 0 | 16/16 |
+| `RANDOM` | `-a RANDOM` | `ga_KydMYn26` | 630.06 | 18 | 322 | 0 | 4 / 4 / 0 | 16/16 |
+| `no_semantic` | `-e` | `ga_Sv3Wyy03` | 615.04 | 14 | 254 | 38 | 0 / 0 / 0 | 16/16 |
+| `no_custom_fitness` | `-n` | `ga_0S5z1h8s` | 638.99 | 7 | 135 | 0 | 0 / 0 / 0 | 16/16 |
+
+- `RANDOM`：322 tests 为三组最高，但 4 条候选（`ch_qW6xlIuY`、`ch_s2P268FI`、`ch_ih7VE2WZ`、`ch_1r0xgy80`）全部为既有 `np.inf` 非有限值环境差异，未产生新根因类别；4 条在隔离 NumPy 2.5.5 下均与 2.2.2 一致、与 1.26.4 不一致。复核产物在 `results/ablation_random_triage_20261225/`，已追加至 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`（该记录共 14 条同类候选）。
+- `no_semantic`：38 个 invalid 全部为 a/b 同错：25 个 `index -2 is out of bounds for axis 0 with size 1`、7 个 `axis -2 is out of bounds for array of dimension 1`、6 个 `Invalid number of FFT data points (0) specified.`；0 候选。说明语义检查主要抑制非法输入。
+- `no_custom_fitness`：135 tests、7 轮、0 invalid、0 候选，生成/选择规模明显低于基线。
+- 首次 `no_semantic` 在 round 4 失败（134s，运行 ID `ga_VaRmKNkl`）：关闭语义约束后选到 0 维变量，FFT handler 的 `range(-ndim, ndim)` 为空触发 `IndexError`。已为 `fft_handlers.py` 增加低维/0 维防护并保留失败目录 `results/ablation_no_semantic_b600_failed_ga_VaRmKNkl`；重跑 `no_semantic` 与 `no_custom_fitness` 均成功。
+- 解释边界：三组各仅 1 次、无固定随机种子、与基线 5 次样本不配对，只作方向性消融，不做显著性结论。
+- 成本口径：16 次有效运行（不含失败运行）共 10729.78s、3486 tests、18 条候选（17 有效 / 1 无效）；全部实验 LLM API 调用 0 次、token 0。

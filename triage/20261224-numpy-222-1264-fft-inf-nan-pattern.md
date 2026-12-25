@@ -142,3 +142,18 @@ real_close False imag_close True
 
 - 其中 `ch_UEMcYY26`、`ch_VcZkoE8x` 的 Inf 掩码数量也不同（不仅 NaN 掩码），但两侧均有限的元素仍完全一致；结合 2.2.2/2.5.5 与 1.26.4 的版本差异，仍归类为同一类跨版本非有限值输出模式差异，不宣称新 bug。
 - 结论：L3+ 批次新增的 7 条候选均归入本记录；加上 repeat3 的 `ch_kX5u4nQU`，在统一比较器下共有 8 条同类候选（5 条 b600、3 条 b1800）。状态保持“待确认”，分类“环境差异”，未提交上游 issue。
+
+## 补充：RANDOM 消融 4 条同类差异（2026-12-25）
+
+- 来源：离线机制消融 `-a RANDOM`（`--network none`，`-b 600 -i 6 -m 16`，其余 FFT hook 与比较器修复设置同 L3+）；运行 `results/ablation_random_b600/ga_KydMYn26`，候选时间 290.78–630.02 秒。
+- 复核方式：原始 `a`/`b` 输出已保存；再将各 `reports/bugs/<ch>_minimal/a` 下的最小测试复制到 `results/ablation_random_triage_20261225/<ch>/c255`，用宿主隔离的 NumPy 2.5.5 重跑。4 条输出在 `np.allclose(rtol=1e-7, equal_nan=True)` 下均与 2.2.2 一致、与 1.26.4 不一致。
+- 共同特征：4 条最小测试输入均含 `np.inf`；两版本输出 shape/dtype 相同，差异均为 NaN/Inf 掩码位置或数量，不是比较器 `inf + finite*j` 误报。
+
+| 候选 | 调用 | 输入（shape，`np.inf` 数） | 输出（shape，dtype） | NaN 数 2.2.2 / 1.26.4 | Inf 数 2.2.2 / 1.26.4 | 2.5.5 复核 |
+|---|---|---|---:|---:|---:|---|
+| `8/ch_qW6xlIuY` | `np.fft.ifftn(a779, norm='ortho', axes=(0, 1), s=(8, 7))` | `a779` `(3, 1)`，1 | `a926` `(8, 7)` complex128 | 0 / 28 | 56 / 56 | 与 2.2.2 一致 |
+| `9/ch_s2P268FI` | `np.fft.irfftn(a1278, axes=(1, 0, 2), norm='forward', s=(8, 1, 2))` | `a1278` `(1, 8, 1)`，2 | `a1284` `(1, 8, 2)` float64 | 2 / 10 | 14 / 6 | 与 2.2.2 一致 |
+| `16/ch_ih7VE2WZ` | `np.fft.fftn(a2225, axes=(2, 1, 0), s=(2, 8, 8))` | `a2225` `(6, 1, 2)`，4 | `a4088` `(8, 8, 2)` complex128 | 88 / 104 | 56 / 40 | 与 2.2.2 一致 |
+| `17/ch_1r0xgy80` | `np.fft.ifft2(a4373, axes=(2, 3), norm='forward', s=(8, 8))` | `a4373` `(2, 1, 2, 4, 2)`，5 | `a4479` `(2, 1, 8, 8, 2)` complex128 | 36 / 44 | 248 / 232 | 与 2.2.2 一致 |
+
+- 结论：RANDOM 消融新增的 4 条候选均归入本记录；加上 repeat3、干净环境 2 条与 L3+ 7 条，本记录共收录 14 条同类候选（原始 repeat3 1 条、干净环境 2 条、L3+ 7 条、RANDOM 消融 4 条）。状态保持“待确认”，分类“环境差异”，不提交上游 issue。

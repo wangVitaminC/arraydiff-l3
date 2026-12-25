@@ -35,11 +35,11 @@ class FftTransformManipulation(ExecTransformManipulation):
     def on_variable_chosen(self):
         self.opts = {}
         ndim = len(self.chosen_variable.shapes)
-        if random.random() < 0.5:
+        if ndim >= 1 and random.random() < 0.5:
             self.opts["axis"] = random.choice(list(range(-ndim, ndim)))
         if random.random() < 0.5:
             self.opts["norm"] = random.choice(FFT_NORMS)
-        if random.random() < 0.35:
+        if ndim >= 1 and random.random() < 0.35:
             self.opts["n"] = random.randint(1, 8)
 
     def get_opt_str(self):
@@ -88,9 +88,12 @@ class FftRealInverse(FftTransformManipulation):
 
     def on_variable_chosen(self):
         super().on_variable_chosen()
+        shapes = self.chosen_variable.shapes
+        if not shapes:
+            return
         if "n" not in self.opts:
             axis = self.opts.get("axis", -1)
-            if self.chosen_variable.shapes[axis] < 2:
+            if shapes[axis] < 2:
                 self.opts["n"] = 2
 
     def get_output_dtype(self):
@@ -165,9 +168,11 @@ class Fft2RealInverse(Fft2TransformManipulation):
 
     def on_variable_chosen(self):
         super().on_variable_chosen()
+        shapes = self.chosen_variable.shapes
+        if len(shapes) < 2:
+            return
         if "s" not in self.opts:
             axes = self.opts.get("axes", (-2, -1))
-            shapes = self.chosen_variable.shapes
             if shapes[axes[-1]] < 2:
                 self.opts["s"] = tuple([shapes[a] for a in axes[:-1]] + [2])
 
@@ -191,13 +196,13 @@ class FftNTransformManipulation(ExecTransformManipulation):
         self.opts = {}
         ndim = len(self.chosen_variable.shapes)
         axes = None
-        if random.random() < 0.6:
+        if ndim >= 1 and random.random() < 0.6:
             k = random.randint(1, ndim)
             axes = tuple(random.sample(range(ndim), k))
             self.opts["axes"] = axes
         if random.random() < 0.5:
             self.opts["norm"] = random.choice(FFT_NORMS)
-        if random.random() < 0.35:
+        if ndim >= 1 and random.random() < 0.35:
             if axes is None:
                 axes = tuple(range(ndim))
                 self.opts["axes"] = axes
@@ -249,11 +254,13 @@ class FftNRealInverse(FftNTransformManipulation):
 
     def on_variable_chosen(self):
         super().on_variable_chosen()
+        shapes = self.chosen_variable.shapes
+        if not shapes:
+            return
         if "s" not in self.opts:
             axes = self.opts.get("axes")
             if axes is None:
-                axes = tuple(range(len(self.chosen_variable.shapes)))
-            shapes = self.chosen_variable.shapes
+                axes = tuple(range(len(shapes)))
             if shapes[axes[-1]] < 2:
                 if "axes" not in self.opts:
                     self.opts["axes"] = axes
@@ -278,7 +285,7 @@ class FftShiftTransformManipulation(ExecTransformManipulation):
     def on_variable_chosen(self):
         self.opts = {}
         ndim = len(self.chosen_variable.shapes)
-        if random.random() < 0.5:
+        if ndim >= 1 and random.random() < 0.5:
             k = random.randint(1, ndim)
             self.opts["axes"] = tuple(random.sample(range(ndim), k))
 
