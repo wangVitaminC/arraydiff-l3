@@ -15,13 +15,13 @@
 | 官方 artifact / baseline | 已复现 | 2,771,009 个文件校验；Docker 镜像与 3 组官方示例；NumPy-27902 核验 | — |
 | RQ1 LLM 需求迁移 | 未复现 | 无 LLM 调用；报告中明确标注 | FFT handler 为手写，未做 LLM 迁移 |
 | 5 个框架对 / 5 个模型 / 10 小时预算 | 部分/未复现 | 仅 NumPy 2.2.2 vs 1.26.4 单一 CPU 框架对；b100/b600/b1800 | 无 CuPy/GPU、Octave、跨架构框架对及 5 模型 |
-| 差分测试与 triage | 已复现并扩展 | 16 次有效运行、3486 个测试、9 条 triage 记录 | 消融每组仅 1 次，统计支撑有限 |
+| 差分测试与 triage | 已复现并扩展 | 22 次有效运行、5976 个测试、9 条 triage 记录 | 消融每组 3 次但无固定种子、未与基线配对，统计支撑仍有限 |
 | 新 API 类别扩展 | 已扩展 | FFT 16 个 handler、178 个固定契约用例 | 仅系统扩展一个 API 类别；LinAlg 仅作对照 |
 | 上游工作 | 有提交与核验 | 已提交 #33824（open）；核实 #30909/#30910、#28824、#16477/#27783、#26766 | #33824 尚待维护者确认，不是已确认新 bug |
 
 ## 摘要
 
-本报告完成 ArrayDiff（FSE 2026）L3 部分复现与 FFT 扩展，不是论文全量复现（边界见第 0 节）。校验 Zenodo v2 artifact、运行 3 组官方示例并核验 NumPy-27902；为 FFT 类别新增 16 个 handler，在 NumPy 2.2.2 vs 1.26.4 上完成 b100 1 次、b600 3 次主实验，并开展 L3+ 增强实验（统一比较器 b600 ×5、b1800 FFT、LinAlg b600 对照）。统一比较器 b600 ×5 均覆盖 16/16 API，测试数 182.60 ± 14.22，候选差异 5 条且全部为 `np.inf` 输入下的跨版本非有限值模式差异（待确认，非比较器误报）；b1800 生成 458 个测试、3 条同类候选；LinAlg 对照 0 候选、4 个 invalid tests 两版本均为 `Singular matrix`。178 个 `out=` 用例确认 #30909 已修复，并提交 numpy/numpy#33824（open，待确认）。另完成 3 次默认 216 API 池 b600 重复对照：测试数 288.00 ± 29.44、轮次 16.00 ± 1.73、覆盖官方清单均值 201.0/214 个 API 名（93.9%，并集 203/214），候选差异 2/3/0 共 5 条（去重 3 类：`np.delete` #28824、`np.diagflat` #16477/#27783 为 1.26.4 已存在且 2.x 已修复的已知上游问题；`np.trunc` #26766 为 NumPy 2.1 有意的 API 变更），无无效差异，非新 bug。另在 `--network none` 脱网条件下完成 3 组 600 秒机制消融：`RANDOM` 生成 322 个测试、4 条候选（均为同一类 `np.inf` 环境差异）；关闭语义检查 `-e` 生成 254 个测试但出现 38 个 invalid tests（均为两侧相同输入错误）、0 候选；关闭 custom fitness `-n` 生成 135 个测试、0 候选。全部实验 LLM API 调用和 token 成本均为 0。
+本报告完成 ArrayDiff（FSE 2026）L3 部分复现与 FFT 扩展，不是论文全量复现（边界见第 0 节）。校验 Zenodo v2 artifact、运行 3 组官方示例并核验 NumPy-27902；为 FFT 类别新增 16 个 handler，在 NumPy 2.2.2 vs 1.26.4 上完成 b100 1 次、b600 3 次主实验，并开展 L3+ 增强实验（统一比较器 b600 ×5、b1800 FFT、LinAlg b600 对照）。统一比较器 b600 ×5 均覆盖 16/16 API，测试数 182.60 ± 14.22，候选差异 5 条且全部为 `np.inf` 输入下的跨版本非有限值模式差异（待确认，非比较器误报）；b1800 生成 458 个测试、3 条同类候选；LinAlg 对照 0 候选、4 个 invalid tests 两版本均为 `Singular matrix`。178 个 `out=` 用例确认 #30909 已修复，并提交 numpy/numpy#33824（open，待确认）。另完成 3 次默认 216 API 池 b600 重复对照：测试数 288.00 ± 29.44、轮次 16.00 ± 1.73、覆盖官方清单均值 201.0/214 个 API 名（93.9%，并集 203/214），候选差异 2/3/0 共 5 条（去重 3 类：`np.delete` #28824、`np.diagflat` #16477/#27783 为 1.26.4 已存在且 2.x 已修复的已知上游问题；`np.trunc` #26766 为 NumPy 2.1 有意的 API 变更），无无效差异，非新 bug。另在 `--network none` 脱网条件下完成 3 组 600 秒机制消融，每组 3 次独立重复（共 9 次）：`RANDOM` 测试数 299.33 ± 39.26、候选 15 条（5.00 ± 3.61/次，均为同一类 `np.inf` 环境差异）；关闭语义检查 `-e` 测试数 299.33 ± 39.26、invalid tests 43.33 ± 4.73/次（合计 130 个，均为两侧相同输入错误）、候选 2 条（同为该类环境差异）；关闭 custom fitness `-n` 测试数 231.33 ± 83.86、候选 4 条（1.33 ± 2.31/次，同为该类环境差异）。9 次运行均覆盖 16/16 API。全部实验 LLM API 调用和 token 成本均为 0。
 
 ## 1. 引言与目标
 
@@ -228,17 +228,17 @@ print(np.dot(np.array([[np.nan, np.nan]]), np.array(0.)))
 
 ### 4.7 机制消融实验（2026-12-25）
 
-为区分语义检查、搜索算法和 custom fitness 的作用，在 FFT 16 API 子集上追加 3 组 600 秒机制消融。Artifact 的 `__main__.py` 原生支持 `-a RANDOM`、`-e/--no_semantic`、`-n/--no_custom_fitness`，因此无需修改官方代码或调用 LLM API。三组均设置 `PYTHONPATH=/hook`、`ARRAYDIFF_ENABLE_FFT=1`、`ARRAYDIFF_API_SUBSET=Fft`、`ARRAYDIFF_COMPARE_FIX=1`，并额外加 Docker `--network none` 验证脱网可运行；基线为 5 次统一比较器 b600 FFT 运行（MOSA + 语义检查 + custom fitness）。
+为区分语义检查、搜索算法和 custom fitness 的作用，在 FFT 16 API 子集上完成 3 组 600 秒机制消融，每组 3 次独立重复（首轮 + repeat2 + repeat3，共 9 次）。Artifact 的 `__main__.py` 原生支持 `-a RANDOM`、`-e/--no_semantic`、`-n/--no_custom_fitness`，因此无需修改官方代码或调用 LLM API。三组均设置 `PYTHONPATH=/hook`、`ARRAYDIFF_ENABLE_FFT=1`、`ARRAYDIFF_API_SUBSET=Fft`、`ARRAYDIFF_COMPARE_FIX=1`，并额外加 Docker `--network none` 验证脱网可运行；基线为 5 次统一比较器 b600 FFT 运行（MOSA + 语义检查 + custom fitness）。
 
-| 配置 | 额外参数 | 输出目录 | 日志 | 运行 ID |
+| 配置 | 额外参数 | 输出目录 | 日志 | 运行 ID（首轮 / repeat2 / repeat3） |
 |---|---|---|---|---|
-| RANDOM（关闭搜索式进化） | `-a RANDOM` | `results/ablation_random_b600` | `results/ablation_random_b600_run.log` | `ga_KydMYn26` |
-| no_semantic（关闭语义检查） | `-e` | `results/ablation_no_semantic_b600` | `results/ablation_no_semantic_b600_run.log` | `ga_Sv3Wyy03` |
-| no_custom_fitness（关闭 custom fitness） | `-n` | `results/ablation_no_custom_fitness_b600` | `results/ablation_no_custom_fitness_b600_run.log` | `ga_0S5z1h8s` |
+| RANDOM（关闭搜索式进化） | `-a RANDOM` | `results/ablation_random_b600`（重复加 `_repeat2`、`_repeat3`） | 同名 `_run.log` | `ga_KydMYn26` / `ga_b0rO7Tt6` / `ga_Bo2TfmW7` |
+| no_semantic（关闭语义检查） | `-e` | `results/ablation_no_semantic_b600`（重复加 `_repeat2`、`_repeat3`） | 同名 `_run.log` | `ga_Sv3Wyy03` / `ga_5iQ7LJYE` / `ga_5xOVSA8q` |
+| no_custom_fitness（关闭 custom fitness） | `-n` | `results/ablation_no_custom_fitness_b600`（重复加 `_repeat2`、`_repeat3`） | 同名 `_run.log` | `ga_0S5z1h8s` / `ga_cR56BZ44` / `ga_3b9RR8AA` |
 
-- 批次脚本：`scripts/run_ablation_experiments.sh`，时间线 `results/ablation_batch.log`。三组均退出码 0；日志时间线显示 `statistics.csv` 耗时分别为 630.06、615.04、638.99 秒。
+- 批次脚本：`scripts/run_ablation_experiments.sh`，时间线 `results/ablation_batch.log`。支持 `_repeatN` 后缀 tag（如 `random_repeat2`）；9 次运行均退出码 0。
 - 首次 `no_semantic` 运行（`results/ablation_no_semantic_b600_failed_ga_VaRmKNkl`，运行 134 秒后失败）在关闭语义约束后选到 0 维变量，FFT handler 的 `range(-ndim, ndim)` 为空导致 `IndexError: Cannot choose from an empty sequence`。已在 `scripts/arraydiff_subset_hook/fft_handlers.py` 为 1D/2D/N-D/real/shift handler 增加低维和 0 维防护后重跑；语义开启时这些分支不可达，因此不改变已有基线行为。
-- 三组均只运行 1 次且程序无随机种子参数，结果作为方向性消融证据，不用于显著性检验。
+- 程序无固定随机种子参数，3 次重复为独立采样；结果按均值 ± 样本标准差（`ddof=1`）报告，与基线 5 次样本不是配对设计，仍作为方向性证据，不用于显著性检验。
 
 ## 5. 实验结果
 
@@ -418,19 +418,19 @@ L3+ 的 7 条新候选（r2–r5 各 1 条 + b1800 3 条）在 `results/l3plus_t
 
 ### 5.7 机制消融与成本口径（2026-12-25）
 
-表 11：FFT 16 API 子集 600 秒离线机制消融（每组 1 次，均 `--network none`）
+表 11：FFT 16 API 子集 600 秒离线机制消融（每组 3 次独立重复，均 `--network none`；数值为均值 ± 样本标准差）
 
-| 配置 | 运行 ID | 完成轮次 | 墙钟耗时(s) | 测试数 | 无效测试数 | 候选 / 有效 / 无效 | API 覆盖 | 说明 |
-|---|---|---:|---:|---:|---:|---|---:|---|
-| 基线（统一比较器 b600 ×5） | 见 5.5.1 | 9.80 ± 0.84 | 624.61 ± 22.63 | 182.60 ± 14.22 | 0 | 5 / 5 / 0 | 16/16 | MOSA + 语义检查 + custom fitness |
-| `RANDOM`（关闭搜索式进化） | `ga_KydMYn26` | 18 | 630.06 | 322 | 0 | 4 / 4 / 0 | 16/16 | 4 条均为 `np.inf` 环境差异 |
-| `no_semantic`（关闭语义检查） | `ga_Sv3Wyy03` | 14 | 615.04 | 254 | 38 | 0 / 0 / 0 | 16/16 | 38 个 invalid 均为两侧同错 |
-| `no_custom_fitness`（关闭 custom fitness） | `ga_0S5z1h8s` | 7 | 638.99 | 135 | 0 | 0 / 0 / 0 | 16/16 | 生成规模明显下降 |
+| 配置 | 完成轮次 | 墙钟耗时(s) | 测试数 | 无效测试数 | 候选 / 有效 / 无效（3 次合计；括号为每/次） | API 覆盖 | 说明 |
+|---|---:|---:|---:|---:|---|---:|---|
+| 基线（统一比较器 b600 ×5） | 9.80 ± 0.84 | 624.61 ± 22.63 | 182.60 ± 14.22 | 0 | 5 / 5 / 0（1.00 ± 0.00/次） | 16/16 | MOSA + 语义检查 + custom fitness |
+| `RANDOM`（关闭搜索式进化） | 16.67 ± 2.31 | 631.45 ± 1.43 | 299.33 ± 39.26 | 0 | 15 / 15 / 0（5.00 ± 3.61/次） | 16/16 | 15 条均为 `np.inf` 环境差异；范围 2–9 条/次 |
+| `no_semantic`（关闭语义检查） | 16.67 ± 2.31 | 615.40 ± 9.76 | 299.33 ± 39.26 | 43.33 ± 4.73 | 2 / 2 / 0（0.67 ± 0.58/次） | 16/16 | 130 个 invalid 均为两侧同错；2 条候选为同类环境差异 |
+| `no_custom_fitness`（关闭 custom fitness） | 12.67 ± 4.93 | 629.81 ± 8.59 | 231.33 ± 83.86 | 0 | 4 / 4 / 0（1.33 ± 2.31/次） | 16/16 | 4 条候选均为同类环境差异；范围 0–4 条/次 |
 
-- **RANDOM**：18 轮生成 322 个测试，是三组中测试数最高的配置，但 4 条候选全部归入既有 `np.inf` 非有限值环境差异（`8/ch_qW6xlIuY`、`9/ch_s2P268FI`、`16/ch_ih7VE2WZ`、`17/ch_1r0xgy80`），未产生新的差异根因类别；4 条经隔离 NumPy 2.5.5 复核均与 2.2.2 一致、与 1.26.4 不一致。
-- **no_semantic**：14 轮生成 254 个测试，其中 38 个 invalid tests（约 15.0%），0 候选。38 个 invalid 全部为 a/b 两侧相同错误：25 个 `index -2 is out of bounds for axis 0 with size 1`、7 个 `axis -2 is out of bounds for array of dimension 1`、6 个 `Invalid number of FFT data points (0) specified.`；说明语义约束主要用于抑制非法输入，而不是直接提高已执行测试中的差异数量。
-- **no_custom_fitness**：7 轮生成 135 个测试，0 invalid、0 候选，轮次和测试数均低于基线均值，提示 custom fitness 影响本轮搜索的生成/选择规模。
-- **解释边界**：三组各仅 1 次，且程序没有固定随机种子；与基线 5 次样本不是配对设计，因此只作为方向性消融，不做显著性结论。
+- **RANDOM**：3 次分别生成 322/254/322 个测试、完成 18/14/18 轮、耗时 630.06/631.38/632.91 秒，候选 4/2/9 条，共 15 条全部归入既有 `np.inf` 非有限值环境差异，未产生新的差异根因类别；15 条（首轮 4 条及重复 11 条）经最小测试重跑与隔离 NumPy 2.5.5 复核均与 2.2.2 一致、与 1.26.4 不一致。
+- **no_semantic**：3 次分别生成 254/322/322 个测试、完成 14/18/18 轮、耗时 615.04/605.83/625.34 秒，invalid 38/45/47 个（约 11.8%–14.5%），候选 0/1/1 条（2 条均为同类 `np.inf` 环境差异）。130 个 invalid 全部为 a/b 两侧相同错误：66 个 `index -2 is out of bounds for axis 0 with size 1`、27 个 `axis -2 is out of bounds for array of dimension 1`、28 个 `Invalid number of FFT data points (0) specified.`、3 个 `cannot do a non-empty take from an empty axes.`、4 个 `tuple index out of range`、2 个 `list index out of range`；说明语义约束仍主要抑制非法输入，而不是直接提高差异数量。
+- **no_custom_fitness**：3 次分别生成 135/288/271 个测试、完成 7/16/15 轮、耗时 638.99/628.47/621.96 秒，候选 0/4/0 条（4 条均为同类 `np.inf` 环境差异）。其测试数均值高于基线但方差大（135–288），与基线 5 次样本重叠，不能据此判断 custom fitness 降低了生成规模；仅能说明本次 3 次重复中 1 次命中 4 条同类候选。
+- **解释边界**：三组各 3 次，程序无固定随机种子，且与基线 5 次样本不是配对设计；仅作方向性消融，不做显著性结论。本轮新增 17 条候选复核产物位于 `results/ablation_triage_20261225/`，已补入环境差异 triage 记录（该记录共 31 条同类候选）。
 
 表 12：成本与产出汇总口径（全部为本地 CPU + Docker，无 LLM API 调用）
 
@@ -443,13 +443,13 @@ L3+ 的 7 条新候选（r2–r5 各 1 条 + b1800 3 条）在 `results/l3plus_t
 | FFT b1800 | 1 | 1800s | 1812.26 | 458 | 3 / 3 / 0 | 1（同上） | 0 |
 | LinAlg b600 对照 | 1 | 600s | 656.10 | 186 | 0 / 0 / 0 | 0 | 4 个，两侧均为 `Singular matrix` |
 | 默认 216 API 池 b600 ×3 | 3 | 600s | 1849.59 | 864 | 5 / 5 / 0 | 3（`np.delete`、`np.diagflat`、`np.trunc`） | 0 无效差异（invalid tests 2/9/8 均为两侧同错） |
-| 离线消融 `RANDOM` b600 | 1 | 600s | 630.06 | 322 | 4 / 4 / 0 | 1（`np.inf` 环境差异） | 0 |
-| 离线消融 `no_semantic` b600 | 1 | 600s | 615.04 | 254 | 0 / 0 / 0 | 0 | 38 个，两侧同错 |
-| 离线消融 `no_custom_fitness` b600 | 1 | 600s | 638.99 | 135 | 0 / 0 / 0 | 0 | 0 |
-| **合计（不含失败运行）** | **16** | — | **10729.78** | **3486** | **18 / 17 / 1** | — | — |
+| 离线消融 `RANDOM` b600 ×3 | 3 | 600s | 1894.35 | 898 | 15 / 15 / 0 | 1（`np.inf` 环境差异） | 0 |
+| 离线消融 `no_semantic` b600 ×3 | 3 | 600s | 1846.21 | 898 | 2 / 2 / 0 | 1（同上） | 130 个，两侧同错 |
+| 离线消融 `no_custom_fitness` b600 ×3 | 3 | 600s | 1889.42 | 694 | 4 / 4 / 0 | 1（同上） | 0 |
+| **合计（不含失败运行）** | **22** | — | **16359.76** | **5976** | **35 / 34 / 1** | — | — |
 | LLM API 调用 / token 成本 | — | — | — | — | 0 次调用 / 0 token | — | 本复现未调用 LLM API |
 
-注：表 12 中“候选/有效/无效”沿用各运行报告口径；默认池 `invalid_test_count` 为内部无效测试数，与“无效差异”不是同一指标。墙钟耗时来自各 `statistics.csv` 的 `time` 字段；离线消融因 `--network none` 与基线本地运行一致，不含网络/API 时间。
+注：表 12 中“候选/有效/无效”沿用各运行报告口径；默认池与 `no_semantic` 的 `invalid_test_count` 为内部无效测试数，与“无效差异”不是同一指标。墙钟耗时来自各 `statistics.csv` 的 `time` 字段；离线消融因 `--network none` 与基线本地运行一致，不含网络/API 时间。
 
 ## 6. 差异 Triage
 
@@ -461,7 +461,7 @@ L3+ 的 7 条新候选（r2–r5 各 1 条 + b1800 3 条）在 `results/l3plus_t
 | FFT `freq`/`device` 参数差异 | 待确认 | 设计差异 | 否 |
 | FFT `out` 参数差异 | 待确认 | 设计差异 | 否 |
 | `fftn` `inf+finite*j` 比较器误报 | 非缺陷 | 无效输入或测试问题 | 否 |
-| `np.inf` 输入下跨版本 NaN/Inf 模式差异 | 待确认 | 环境差异 | 否（记录包含原始 repeat3、干净环境、L3+ 与 RANDOM 消融共 14 条同类候选） |
+| `np.inf` 输入下跨版本 NaN/Inf 模式差异 | 待确认 | 环境差异 | 否（记录包含原始 repeat3、干净环境、L3+ 与 3 组消融 9 次共 31 条同类候选） |
 | 空 `axes=()` 下返回输入/忽略 `out`/`IndexError` | 待确认 | 已知上游问题（#28890、#32973、#33654） | 否（不重复提交） |
 | 错误形状 `out` 在 size-1 未变换轴上被广播接受 | 已提交 | 待确认（疑似真实 bug） | 是：numpy/numpy#33824（open） |
 | 默认 216 API 池 `np.delete`/`np.diagflat` 标量输入差异 | 已确认 | 真实 bug（已知上游问题，2.x 已修复） | 否（已有 #28824、#16477/#27783） |
@@ -486,7 +486,7 @@ L3+ 的 7 条新候选（r2–r5 各 1 条 + b1800 3 条）在 `results/l3plus_t
 - 可能来源：NumPy 2.0 的 pocketfft gufunc 重构（PR `numpy/numpy#25536`），但尚未做源码级逐调用验证，标记为待确认。
 - 提交判断：输入含 `np.inf` 时 FFT 结果在数学上未定义，NumPy 文档未承诺 NaN/Inf 传播模式，维护者可能视为实现细节。因此分类为“环境差异（待确认）”，不宣称新 bug，不提交 issue。记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`。
 - 干净环境补充：4.4 节 FFT b10 冒烟中，`np.fft.fft2(a47, norm='forward')`（`a47` 含 `np.inf`、形状 `(8, 5)`）也出现同类跨版本非有限值模式差异：2.2.2 侧 NaN 37 个 / Inf 11 个，1.26.4 侧 NaN 39 个 / Inf 11 个，位置 `[3,0]` 与 `[5,0]` 为 `inf±infj` vs `nan±infj`。已补充至同一 triage 记录，状态仍为待确认/环境差异。
-- L3+ 补充：r2–r5 与 b1800 新增 7 条候选（`ch_IICzp2aZ`、`ch_PPkjg02S`、`ch_59Vk6DYS`、`ch_LYHXmBKu`、`ch_5dt2pNrB`、`ch_UEMcYY26`、`ch_VcZkoE8x`），涉及 `ifft`、`rfft2`、`ifft2`、`irfftn`、`fftn`、`fft`，输入均含 `np.inf`。在 Docker 内分别用 NumPy 2.2.2/1.26.4 重跑最小测试均可复现；输出 shape/dtype 相同，两侧均有限的元素 `max_abs_diff=0.0`，差异集中在 NaN/Inf 掩码位置（其中 `ch_UEMcYY26`、`ch_VcZkoE8x` 还伴随 Inf 掩码数量差）。宿主隔离 NumPy 2.5.5 下 7 条输出均与 2.2.2 一致、与 1.26.4 不一致。加上 repeat3 与干净环境 2 条，同一 triage 记录中共有 10 条同类候选（统一比较器 FFT 运行 8 条：5 条 b600 + 3 条 b1800）。2026-12-25 的 `RANDOM` 消融又产生 4 条同类候选（`ch_qW6xlIuY`、`ch_s2P268FI`、`ch_ih7VE2WZ`、`ch_1r0xgy80`），最小测试重跑及隔离 NumPy 2.5.5 复核均与 2.2.2 一致、与 1.26.4 不一致；目前该记录共 14 条同类候选。仍全部保持“待确认 / 环境差异”，不宣称新 bug、不提交上游 issue；详细表格见 5.5.3、5.7 节及 triage 记录补充章节。
+- L3+ 补充：r2–r5 与 b1800 新增 7 条候选（`ch_IICzp2aZ`、`ch_PPkjg02S`、`ch_59Vk6DYS`、`ch_LYHXmBKu`、`ch_5dt2pNrB`、`ch_UEMcYY26`、`ch_VcZkoE8x`），涉及 `ifft`、`rfft2`、`ifft2`、`irfftn`、`fftn`、`fft`，输入均含 `np.inf`。在 Docker 内分别用 NumPy 2.2.2/1.26.4 重跑最小测试均可复现；输出 shape/dtype 相同，两侧均有限的元素 `max_abs_diff=0.0`，差异集中在 NaN/Inf 掩码位置（其中 `ch_UEMcYY26`、`ch_VcZkoE8x` 还伴随 Inf 掩码数量差）。宿主隔离 NumPy 2.5.5 下 7 条输出均与 2.2.2 一致、与 1.26.4 不一致。加上 repeat3 与干净环境 2 条，同一 triage 记录中共有 10 条同类候选（统一比较器 FFT 运行 8 条：5 条 b600 + 3 条 b1800）。2026-12-25 的 3 组消融 9 次运行共产生 21 条同类候选（`RANDOM` 15 条、`no_semantic` 2 条、`no_custom_fitness` 4 条），其中首轮 4 条与重复 6 次新增 17 条均经最小测试重跑及隔离 NumPy 2.5.5 复核，与 2.2.2 一致、与 1.26.4 不一致（17 条新增候选的 2.5.5 输出与 2.2.2 侧逐元素一致，差异仅在 NaN/Inf 掩码）。目前该记录共 31 条同类候选（原始 repeat3 1 + 干净环境 2 + L3+ 7 + 离线消融 21）。仍全部保持“待确认 / 环境差异”，不宣称新 bug、不提交上游 issue；详细表格见 5.5.3、5.7 节及 triage 记录补充章节。
 
 ### 6.4 系统化 `out=` 契约探测发现
 
@@ -567,15 +567,15 @@ print(np.__version__, r is out, r.shape)
 与论文工作相比：
 
 - **补充范围**：论文的 216 个 NumPy API 主题集中在创建、操作和基础数学运算，官方默认 handler 池没有系统性的 FFT 家族；本项目加入 16 个 FFT handler，覆盖 1D/2D/N-D 正逆变换、实数变换、shift 和 freq，并在 600 秒内稳定覆盖全部 16 个 API，说明 ArrayDiff 的测试序列框架可以承载新 API 类别。
-- **结果量级**：论文在 5 个框架对、10 小时预算和 5 次运行下报告 47 个有效差异、39 个无效差异，其中 23 个被确认为 bug 或文档问题。本项目是 100/600/1800 秒、单一框架对、16 个 API 的 FFT 子集：原始 b600 三次得到候选差异 0/1/1（有效差异 1\* 条且待确认，无效差异 1 条）；L3+ 统一比较器 b600 ×5 得到 5 条同类待确认候选，b1800 得到 3 条同类候选，LinAlg 对照 0 候选；离线机制消融中 RANDOM 得到 4 条同类候选、`no_semantic` 得到 38 个两侧同错的 invalid tests 且 0 候选、`no_custom_fitness` 得到 135 个测试且 0 候选。结果仍不能与论文直接比较检出能力，主要说明扩展流程端到端可运行、多预算下可稳定覆盖全部 API，并能复现同类非有限值差异。
+- **结果量级**：论文在 5 个框架对、10 小时预算和 5 次运行下报告 47 个有效差异、39 个无效差异，其中 23 个被确认为 bug 或文档问题。本项目是 100/600/1800 秒、单一框架对、16 个 API 的 FFT 子集：原始 b600 三次得到候选差异 0/1/1（有效差异 1\* 条且待确认，无效差异 1 条）；L3+ 统一比较器 b600 ×5 得到 5 条同类待确认候选，b1800 得到 3 条同类候选，LinAlg 对照 0 候选；离线机制消融（每组 3 次）中 RANDOM 得到 15 条同类候选、`no_semantic` 得到 130 个两侧同错的 invalid tests 与 2 条同类候选、`no_custom_fitness` 得到 4 条同类候选。结果仍不能与论文直接比较检出能力，主要说明扩展流程端到端可运行、多预算下可稳定覆盖全部 API，并能复现同类非有限值差异。
 - **差异类型**：论文 RQ3 将有效差异归因于程序 bug、API 变更和平台/数值误差，并特别指出 Inf/NaN 等特殊值处理和参数误用容易触发差异；同时其复核的 37 条差异中有 10 条为误报。FFT 扩展中的 1 条跨版本 NaN 模式差异、1 条比较器复无穷大误报，以及系统化 `out=` 探测发现的 #30909（参数被忽略）、空 `axes` 问题族和 #33824（错误形状 `out` 被广播接受），与论文观察到的类型相吻合，同时补充了参数契约/广播边界这一角度。
 - **方法互补**：论文的搜索式测试擅长生成多 API 调用序列，但随机生成难以稳定命中精确的 `out=` 形状、dtype、别名或长度为 1 的未变换轴组合；本项目用 178 个固定用例的契约探测补足了这部分覆盖，并据此发现/核实了上游问题。该探测是手工设计的补充手段，不替代论文的自动测试生成。
 
 ### 8.2 局限与威胁
 
 - **范围局限**：只覆盖 NumPy 2.2.2 vs 1.26.4 单一 CPU 框架对和 16 个 FFT API；LinAlg b600 仅作为现有官方 handler 的 1 次对照，默认 216 API 池完成 3 次 b600 重复对照（覆盖均值 201.0/214 个清单名称、并集 203/214；共 5 条候选，去重为 `np.delete`/`np.diagflat` 2 类已知上游问题与 `np.trunc` 1 类有意 API 变更），不是完整的新类别实验，也没有复现论文的 CuPy/GPU、Octave 或跨架构框架对以及 10 小时预算下 216 个 NumPy API 的全量实验；因此结果不能直接外推到其他框架、其他 API 类别或论文的总体差异数量。
-- **预算与重复次数有限**：主实验为 100 秒 1 次和 600 秒 3 次；L3+ 追加 4 次 600 秒 FFT、1 次 1800 秒 FFT 和 1 次 600 秒 LinAlg 对照，默认 216 API 池追加 3 次 600 秒重复，另有 3 次 600 秒离线机制消融，合计 16 次实验性 ArrayDiff 运行，但仍远小于论文的 10 小时预算和 5 个框架对。600 秒下完整轮次/测试数仍因无固定种子而波动（统一比较器 b600 为 9–11 轮、169–203 个测试，默认池 b600 为 15–18 轮、271–322 个测试，消融三组为 7–18 轮、135–322 个测试），FFT 候选差异高度集中在同一类 `np.inf` 非有限值模式，默认池候选去重仅 3 类，无法据此估计稳定的差异检出率，也不足以做显著性检验。
-- **消融设计不完整**：3 组消融各仅运行 1 次，未与基线做配对重复，也没有固定随机种子；`no_semantic` 关闭后首次因 handler 低维防护缺失而失败，修复后虽成功运行，但修复本身只覆盖 FFT 子集；此外，本项目未调用 LLM API，FFT handler 为手写，因此无法消融 LLM 需求迁移环节。
+- **预算与重复次数有限**：主实验为 100 秒 1 次和 600 秒 3 次；L3+ 追加 4 次 600 秒 FFT、1 次 1800 秒 FFT 和 1 次 600 秒 LinAlg 对照，默认 216 API 池追加 3 次 600 秒重复，另有 3 组各 3 次共 9 次 600 秒离线机制消融，合计 22 次有效实验性 ArrayDiff 运行，但仍远小于论文的 10 小时预算和 5 个框架对。600 秒下完整轮次/测试数仍因无固定种子而波动（统一比较器 b600 为 9–11 轮、169–203 个测试，默认池 b600 为 15–18 轮、271–322 个测试，消融三组为 7–18 轮、135–322 个测试），FFT 候选差异高度集中在同一类 `np.inf` 非有限值模式，默认池候选去重仅 3 类，无法据此估计稳定的差异检出率，也不足以做显著性检验。
+- **消融设计仍有限**：3 组消融已各运行 3 次，但未与基线做配对重复，也没有固定随机种子；`no_custom_fitness` 3 次测试数方差大（135–288），与基线重叠，无法得出稳定因果结论；`no_semantic` 关闭后首次因 handler 低维防护缺失而失败，修复后虽成功运行，但修复本身只覆盖 FFT 子集；此外，本项目未调用 LLM API，FFT handler 为手写，因此无法消融 LLM 需求迁移环节。
 - **缺少固定随机种子**：程序未提供/未传入固定随机种子，三次 b600 是独立重复采样；虽然记录了样本标准差，但不能逐测试精确重放，轮次和测试数的波动也主要来自预算检查发生在轮次之间的机制。
 - **生成器与契约探测的覆盖有限**：FFT handler 限制输入数组大小不超过 128，主要使用 `int64`、`float64` 和 `complex128` 等简单 dtype，搜索式生成未必能命中所有 `n/s/axes/norm/out` 组合；178 个固定用例的 `out=` 探测是手工设计的，不是穷尽所有形状、步长、别名、只读、dtype 转换或异常类型的全覆盖，可能遗漏其他契约问题。
 - **比较器与指标口径**：默认仍使用官方 `np.allclose(..., rtol=1e-7, equal_nan=True)`，其复数非有限值行为会在 NumPy 2.2.x 上产生误报；本项目新增的 `ARRAYDIFF_COMPARE_FIX=1` 修复在 b600 repeat3、整个 L3+ 批次（r2–r5、b1800、LinAlg b600）与默认 216 API 池 3 次运行开启，原始 b100/b600/repeat2 保持官方基线，该修复尚未被上游采纳或验证；“有效差异”包含待确认的环境差异，不等于已确认 bug。
@@ -585,7 +585,7 @@ print(np.__version__, r is out, r.shape)
 ### 8.3 改进方向
 
 - **固定随机种子并继续增加重复与预算梯度**：L3+ 已将 FFT 的统一比较器重复增加到 5 次 600 秒并补充 1 次 1800 秒；后续可在不改官方基线的前提下增加只读 hook 记录随机来源/测试生成种子，进一步扩展到 300/1800/3600 秒梯度或更多重复，报告样本方差和置信区间，并保留每次运行的完整测试目录以支持回放和去重分析。
-- **扩大并配对机制消融**：在固定种子或配对运行条件下，对 `RANDOM`、`no_semantic`、`no_custom_fitness` 各重复 5 次以上，并补测 LLM 迁移环节的可分离边界（例如手工迁移与 LLM 迁移的 handler 对比），以报告均值和方差；同时对 `no_semantic` 产生的 invalid tests 做统一分类，区分生成器非法输入与参考实现差异。
+- **扩大并配对机制消融**：在固定种子或配对运行条件下，对 `RANDOM`、`no_semantic`、`no_custom_fitness` 各重复 5 次以上（当前已完成每组 3 次），并补测 LLM 迁移环节的可分离边界（例如手工迁移与 LLM 迁移的 handler 对比），以报告均值和方差；当前 130 个 `no_semantic` invalid tests 已统一分类且均为两侧同错，后续可进一步结合 handler 分支分析其来源。
 - **扩展到更多 API 类别与框架对**：在 CPU 环境先扩展到 `linalg`、多项式、随机数等论文未系统覆盖或具有复杂输入需求的类别；如硬件和预算允许，再评估 CuPy/GPU 或 Octave 框架对，但需先确认显卡、CUDA 镜像和额外实验成本。
 - **加强 FFT 生成器与契约探测**：在 handler 中增加更多合法 dtype、广播形状、非有限值和参数组合；将固定探测扩展为参数化矩阵（`n/s/axes/norm/out`、别名、非连续 stride、只读、dtype cast、空 `axes`、轴长度 1 等），并把探测结果与搜索式测试结果按 API 和差异类型关联。
 - **改进比较器并推动上游修复**：为本项目已验证的复数非有限值误报补充最小回归测试和更完整的比较器验证，评估其在不同 NumPy 版本上的行为；若上游接受，可提出仅针对非有限值比较语义的测试或文档建议。
@@ -596,9 +596,9 @@ print(np.__version__, r is out, r.shape)
 
 本项目完成了 L3 及 L3+ 的既定目标：在官方 artifact 上核验了文件完整性（2,771,009 个文件与清单匹配，54 个代码文件中 53 个与镜像一致）、Docker 镜像加载、三次官方示例（21/42/152 个测试，候选差异均为 0）和典型差异 NumPy-27902；随后为论文未覆盖的 FFT API 类别新增 16 个 handler 和可选的比较器非有限值修复，在 NumPy 2.2.2 vs 1.26.4 框架对上完成 b100 与三次 b600 主实验，并完成 L3+ 批次（统一比较器 b600 ×5、b1800 FFT、LinAlg b600 对照），最后用 178 个固定用例在三版 NumPy 上系统探测 `out=` 契约。
 
-主要定量结果是：b100 生成 33 个测试、覆盖 12/16 个 API、候选差异 0；原始三次 b600 分别生成 152/169/203 个测试，均覆盖 16/16 个 API，候选差异为 0/1/1（有效差异 0/0/1*，其中 1* 为 `np.inf` 输入下待确认的跨版本 NaN 模式差异；无效差异 0/1/0，为比较器对复无穷大的误报）。L3+ 的统一比较器 b600 ×5 均覆盖 16/16 API，测试数 182.60 ± 14.22、轮次 9.80 ± 0.84、墙钟耗时 624.61 ± 22.63 秒，候选/有效/无效为 5/5/0，且 5 条均为同类待确认环境差异；b1800 生成 458 个测试、444 个含 FFT 测试、覆盖 16/16 API，候选/有效/无效为 3/3/0；LinAlg b600 对照生成 186 个测试、8 个 `np.linalg` API、0 候选，4 个 invalid tests 两版本均为 `Singular matrix`。新增 7 条候选经最小测试重跑与 NumPy 2.5.5 复核，均与 2.2.2 一致、与 1.26.4 不同。系统化探测确认 #30909（`ifft2`/`irfft2`/`hfft` 忽略 `out`）已在 NumPy 2.5.0 中修复，空 `axes` 行为属于已知上游问题族，2.6.0rc1 已修复多轴 `s` 的次要数值问题，并提交了候选契约缺陷 #33824。另于 2026-12-25 完成 3 次默认 216 API 池 b600 重复对照：测试数 271/322/271（288.00 ± 29.44）、轮次 15/18/15（16.00 ± 1.73）、墙钟耗时 613.0/629.62/606.97 秒（616.53 ± 11.73）、覆盖官方清单 200/203/200 个 API 名（均值 201.0/214，93.9%；并集 203/214，94.9%）、候选差异 2/3/0 共 5 条（去重 3 类：`np.delete` #28824、`np.diagflat` #16477/#27783 为 1.26.4 已知上游问题且在 2.x 已修复；`np.trunc` 为 NumPy 2.1 有意的 API 变更 PR #26766），无无效差异。同日在 `--network none` 脱网条件下完成 3 组 600 秒机制消融：`RANDOM` 生成 322 个测试、4 条候选（均为同一类 `np.inf` 环境差异）；关闭语义检查 `-e` 生成 254 个测试、38 个两侧同错的 invalid tests、0 候选；关闭 custom fitness `-n` 生成 135 个测试、0 候选；全部实验 LLM API 调用和 token 成本为 0。
+主要定量结果是：b100 生成 33 个测试、覆盖 12/16 个 API、候选差异 0；原始三次 b600 分别生成 152/169/203 个测试，均覆盖 16/16 个 API，候选差异为 0/1/1（有效差异 0/0/1*，其中 1* 为 `np.inf` 输入下待确认的跨版本 NaN 模式差异；无效差异 0/1/0，为比较器对复无穷大的误报）。L3+ 的统一比较器 b600 ×5 均覆盖 16/16 API，测试数 182.60 ± 14.22、轮次 9.80 ± 0.84、墙钟耗时 624.61 ± 22.63 秒，候选/有效/无效为 5/5/0，且 5 条均为同类待确认环境差异；b1800 生成 458 个测试、444 个含 FFT 测试、覆盖 16/16 API，候选/有效/无效为 3/3/0；LinAlg b600 对照生成 186 个测试、8 个 `np.linalg` API、0 候选，4 个 invalid tests 两版本均为 `Singular matrix`。新增 7 条候选经最小测试重跑与 NumPy 2.5.5 复核，均与 2.2.2 一致、与 1.26.4 不同。系统化探测确认 #30909（`ifft2`/`irfft2`/`hfft` 忽略 `out`）已在 NumPy 2.5.0 中修复，空 `axes` 行为属于已知上游问题族，2.6.0rc1 已修复多轴 `s` 的次要数值问题，并提交了候选契约缺陷 #33824。另于 2026-12-25 完成 3 次默认 216 API 池 b600 重复对照：测试数 271/322/271（288.00 ± 29.44）、轮次 15/18/15（16.00 ± 1.73）、墙钟耗时 613.0/629.62/606.97 秒（616.53 ± 11.73）、覆盖官方清单 200/203/200 个 API 名（均值 201.0/214，93.9%；并集 203/214，94.9%）、候选差异 2/3/0 共 5 条（去重 3 类：`np.delete` #28824、`np.diagflat` #16477/#27783 为 1.26.4 已知上游问题且在 2.x 已修复；`np.trunc` 为 NumPy 2.1 有意的 API 变更 PR #26766），无无效差异。同日在 `--network none` 脱网条件下完成 3 组 600 秒机制消融，每组 3 次共 9 次：`RANDOM` 测试数 299.33 ± 39.26、候选 15 条（均为同一类 `np.inf` 环境差异）；关闭语义检查 `-e` 测试数 299.33 ± 39.26、invalid tests 43.33 ± 4.73/次（合计 130 个，均为两侧同错）、候选 2 条（同类环境差异）；关闭 custom fitness `-n` 测试数 231.33 ± 83.86、候选 4 条（同类环境差异）；9 次均覆盖 16/16 API。全部实验 LLM API 调用和 token 成本为 0；22 次有效运行合计 16359.76 秒、5976 个测试、35 条候选（34 有效 / 1 无效）。
 
-Triage 共形成 9 条记录：3 条已确认（上游 #30909 已修复；默认池 `np.delete`/`np.diagflat` 对应 #28824、#16477/#27783，均为已知上游问题、2.x 已修复，未重复提交；默认池 `np.trunc` 对应 NumPy 2.1 有意的 API 变更 PR #26766，不是 bug，未重复提交）、1 条已提交待确认（#33824，截至 2026-12-24 open、无维护者反馈）、1 条非缺陷（比较器误报）、4 条待确认（2 条设计差异、1 条环境差异、1 条已知空 `axes` 上游问题）。环境差异记录现包含 14 条同类候选（含 L3+ 7 条、RANDOM 消融 4 条；统一比较器 FFT 运行 8 条），均为待确认状态，不按独立 bug 计数。本报告没有复现论文 47/39/23 的全量数字，也没有宣称发现或确认新 bug；#33824 的最终分类仍待上游维护者判断。总体而言，FFT 扩展验证了 ArrayDiff 流程适配新 API 类别的可行性，并提供了可复现的定量基线、triage 记录和上游 issue 交付物。
+Triage 共形成 9 条记录：3 条已确认（上游 #30909 已修复；默认池 `np.delete`/`np.diagflat` 对应 #28824、#16477/#27783，均为已知上游问题、2.x 已修复，未重复提交；默认池 `np.trunc` 对应 NumPy 2.1 有意的 API 变更 PR #26766，不是 bug，未重复提交）、1 条已提交待确认（#33824，截至 2026-12-24 open、无维护者反馈）、1 条非缺陷（比较器误报）、4 条待确认（2 条设计差异、1 条环境差异、1 条已知空 `axes` 上游问题）。环境差异记录现包含 31 条同类候选（含 L3+ 7 条、离线消融 9 次 21 条；统一比较器 FFT 运行 8 条），均为待确认状态，不按独立 bug 计数。本报告没有复现论文 47/39/23 的全量数字，也没有宣称发现或确认新 bug；#33824 的最终分类仍待上游维护者判断。总体而言，FFT 扩展验证了 ArrayDiff 流程适配新 API 类别的可行性，并提供了可复现的定量基线、triage 记录和上游 issue 交付物。
 
 ## 10. 交付物与复现指南
 
@@ -805,9 +805,14 @@ done
 ```bash
 cd "D:/paper reproduction/arraydiff-l3"
 bash scripts/run_ablation_experiments.sh
+# 已完成的首轮之外再补 2 次重复（每组共 3 次）：
+bash scripts/run_ablation_experiments.sh \
+  random_repeat2 random_repeat3 \
+  no_semantic_repeat2 no_semantic_repeat3 \
+  no_custom_fitness_repeat2 no_custom_fitness_repeat3
 ```
 
-脚本默认顺序运行 `random`、`no_semantic`、`no_custom_fitness` 三组（传入 tag 可只跑指定组），每组 600 秒、`--network none`，输出目录分别为 `results/ablation_random_b600`、`results/ablation_no_semantic_b600`、`results/ablation_no_custom_fitness_b600`，批次时间线追加到 `results/ablation_batch.log`。三组结果：`ga_KydMYn26`（18 轮、630.06s、322 tests、0 invalid、4 候选）、`ga_Sv3Wyy03`（14 轮、615.04s、254 tests、38 invalid、0 候选）、`ga_0S5z1h8s`（7 轮、638.99s、135 tests、0 invalid、0 候选），详见 4.7、5.7 节；`RANDOM` 4 条候选复核产物位于 `results/ablation_random_triage_20261225/`。
+脚本默认顺序运行 `random`、`no_semantic`、`no_custom_fitness` 三组（传入 tag 可只跑指定组，`_repeatN` 后缀自动映射到 `results/ablation_<base>_b600_repeatN`），每组 600 秒、`--network none`，批次时间线追加到 `results/ablation_batch.log`。9 次结果：`RANDOM` `ga_KydMYn26`（18 轮、630.06s、322 tests、0 invalid、4 候选）、`ga_b0rO7Tt6`（14、631.38、254、0、2）、`ga_Bo2TfmW7`（18、632.91、322、0、9）；`no_semantic` `ga_Sv3Wyy03`（14、615.04、254、38 invalid、0 候选）、`ga_5iQ7LJYE`（18、605.83、322、45、1）、`ga_5xOVSA8q`（18、625.34、322、47、1）；`no_custom_fitness` `ga_0S5z1h8s`（7、638.99、135、0、0）、`ga_cR56BZ44`（16、628.47、288、0、4）、`ga_3b9RR8AA`（15、621.96、271、0、0）。汇总见 4.7、5.7 节；首轮 `RANDOM` 4 条候选复核产物位于 `results/ablation_random_triage_20261225/`，重复 6 次新增 17 条候选复核产物位于 `results/ablation_triage_20261225/`，全部归入环境差异 triage 记录。
 
 ### 10.3 结果文件索引
 
@@ -833,10 +838,10 @@ bash scripts/run_ablation_experiments.sh
 | `results/default_api_b600_repeat3_run.log` | 默认 216 API 池 b600 repeat3 日志（5.6 节） |
 | `results/default_api_b600/official_numpy_functions_216.txt` | 从镜像提取的官方 216 行 API 清单（去重 214 个名称） |
 | `results/ablation_batch.log` | 离线机制消融批次时间线与各运行状态（4.7 节） |
-| `results/ablation_random_b600_run.log` | `RANDOM` 消融日志（5.7 节） |
-| `results/ablation_no_semantic_b600_run.log` | `no_semantic` 消融日志（5.7 节） |
-| `results/ablation_no_custom_fitness_b600_run.log` | `no_custom_fitness` 消融日志（5.7 节） |
-| `results/ablation_random_triage_20261225/` | `RANDOM` 4 条候选在 2.2.2/1.26.4/2.5.5 下的最小测试复核产物 |
+| `results/ablation_*_b600_run.log` | 离线机制消融首轮 3 组日志（5.7 节） |
+| `results/ablation_*_b600_repeat2_run.log`、`_repeat3_run.log` | 离线机制消融 6 次重复日志（5.7 节） |
+| `results/ablation_random_triage_20261225/` | 首轮 `RANDOM` 4 条候选在 2.2.2/1.26.4/2.5.5 下的最小测试复核产物 |
+| `results/ablation_triage_20261225/` | 重复 6 次新增 17 条候选在隔离 NumPy 2.5.5 下的最小测试复核产物 |
 | `results/ablation_no_semantic_b600_failed_ga_VaRmKNkl/` | 首次 `no_semantic` 失败运行的保留目录（见 4.7 节） |
 
 ## 附录
@@ -851,7 +856,7 @@ bash scripts/run_ablation_experiments.sh
 | [20261224-numpy-222-1264-fft-out-parameter.md](../triage/20261224-numpy-222-1264-fft-out-parameter.md) | 待确认 | 设计差异 | NumPy 1.26.4 与 2.2.2 在 FFT `out` 参数支持上的差异；未提交 |
 | [20261224-numpy-222-1264-fft-freq-device-parameter.md](../triage/20261224-numpy-222-1264-fft-freq-device-parameter.md) | 待确认 | 设计差异 | FFT `freq`/`device` 参数差异；未提交 |
 | [20261224-numpy-222-1264-fftn-inf-allclose-false-positive.md](../triage/20261224-numpy-222-1264-fftn-inf-allclose-false-positive.md) | 非缺陷 | 无效输入或测试问题 | 官方比较器对复数 `inf + finite*j` 的误报，不是 FFT 功能缺陷；未提交 |
-| [20261224-numpy-222-1264-fft-inf-nan-pattern.md](../triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md) | 待确认 | 环境差异 | `np.inf` 输入下跨版本 NaN/Inf 模式差异；含 L3+ 7 条、干净环境 2 条与 RANDOM 消融 4 条，共 14 条同类候选；2.5.5 与 2.2.2 一致；未提交 |
+| [20261224-numpy-222-1264-fft-inf-nan-pattern.md](../triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md) | 待确认 | 环境差异 | `np.inf` 输入下跨版本 NaN/Inf 模式差异；含 L3+ 7 条、干净环境 2 条与离线消融 21 条，共 31 条同类候选；2.5.5 与 2.2.2 一致；未提交 |
 | [20261224-numpy-222-255-fft-empty-axes-out.md](../triage/20261224-numpy-222-255-fft-empty-axes-out.md) | 待确认 | 真实 bug（已知上游问题） | 关联 #28890、#32973、#33654；不重复提交 |
 | [20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md](../triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md) | 已提交 | 待确认（疑似真实 bug） | 已提交 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)；截至 2026-12-24 open，无 labels/comments；关联 PR [#33826](https://github.com/numpy/numpy/pull/33826) 因 AI policy 被关闭未合并 |
 | [20261225-numpy-222-1264-default-delete-diagflat.md](../triage/20261225-numpy-222-1264-default-delete-diagflat.md) | 已确认 | 真实 bug（已知上游问题，2.x 已修复） | 默认 216 API 池 b600 第 1、2 次重复的 `np.delete`/`np.diagflat` 候选：`np.delete` [numpy/numpy#28824](https://github.com/numpy/numpy/issues/28824)（1.26.4 未初始化内存，2.2.2 已修复，维护者 not planned）；`np.diagflat` [numpy/numpy#16477](https://github.com/numpy/numpy/issues/16477) / [#27783](https://github.com/numpy/numpy/issues/27783)（PR #27807 在 2.x 修复，未回溯 1.26.x）；均未重复提交 |
@@ -881,11 +886,17 @@ bash scripts/run_ablation_experiments.sh
 | 默认 216 API 池 b600（第 1 次） | `ga_DIFm0qg0` | [default_api_b600_run.log](../results/default_api_b600_run.log) | [statistics.csv](../results/default_api_b600/ga_DIFm0qg0/reports/statistics.csv)；[bugs.csv](../results/default_api_b600/ga_DIFm0qg0/reports/bugs/bugs.csv) 及 `bugs/ch_Lr5P6N5Z`、`bugs/ch_c0twQOfH` 及各 `_minimal` 目录 |
 | 默认 216 API 池 b600 repeat2 | `ga_FHJ6wJMe` | [default_api_b600_repeat2_run.log](../results/default_api_b600_repeat2_run.log) | [statistics.csv](../results/default_api_b600_repeat2/ga_FHJ6wJMe/reports/statistics.csv)；[bugs.csv](../results/default_api_b600_repeat2/ga_FHJ6wJMe/reports/bugs/bugs.csv) 及 `bugs/ch_phzRn051`、`bugs/ch_mD3cOGzF`、`bugs/ch_B7nOYbS9` 及各 `_minimal` 目录 |
 | 默认 216 API 池 b600 repeat3 | `ga_iT2e3Exi` | [default_api_b600_repeat3_run.log](../results/default_api_b600_repeat3_run.log) | [statistics.csv](../results/default_api_b600_repeat3/ga_iT2e3Exi/reports/statistics.csv)（无 `reports/bugs/`） |
-| 离线消融 `RANDOM` b600 | `ga_KydMYn26` | [ablation_random_b600_run.log](../results/ablation_random_b600_run.log) | [statistics.csv](../results/ablation_random_b600/ga_KydMYn26/reports/statistics.csv)；[bugs.csv](../results/ablation_random_b600/ga_KydMYn26/reports/bugs/bugs.csv) 及 4 个 `bugs/ch_*` 与 `_minimal` 目录 |
-| 离线消融 `no_semantic` b600 | `ga_Sv3Wyy03` | [ablation_no_semantic_b600_run.log](../results/ablation_no_semantic_b600_run.log) | [statistics.csv](../results/ablation_no_semantic_b600/ga_Sv3Wyy03/reports/statistics.csv)（无 `reports/bugs/`） |
-| 离线消融 `no_custom_fitness` b600 | `ga_0S5z1h8s` | [ablation_no_custom_fitness_b600_run.log](../results/ablation_no_custom_fitness_b600_run.log) | [statistics.csv](../results/ablation_no_custom_fitness_b600/ga_0S5z1h8s/reports/statistics.csv)（无 `reports/bugs/`） |
+| 离线消融 `RANDOM` b600（首轮） | `ga_KydMYn26` | [ablation_random_b600_run.log](../results/ablation_random_b600_run.log) | [statistics.csv](../results/ablation_random_b600/ga_KydMYn26/reports/statistics.csv)；[bugs.csv](../results/ablation_random_b600/ga_KydMYn26/reports/bugs/bugs.csv) 及 4 个 `bugs/ch_*` 与 `_minimal` 目录 |
+| 离线消融 `RANDOM` b600 repeat2 | `ga_b0rO7Tt6` | [ablation_random_b600_repeat2_run.log](../results/ablation_random_b600_repeat2_run.log) | [statistics.csv](../results/ablation_random_b600_repeat2/ga_b0rO7Tt6/reports/statistics.csv)；[bugs.csv](../results/ablation_random_b600_repeat2/ga_b0rO7Tt6/reports/bugs/bugs.csv) 及 2 个 `bugs/ch_*` 与 `_minimal` 目录 |
+| 离线消融 `RANDOM` b600 repeat3 | `ga_Bo2TfmW7` | [ablation_random_b600_repeat3_run.log](../results/ablation_random_b600_repeat3_run.log) | [statistics.csv](../results/ablation_random_b600_repeat3/ga_Bo2TfmW7/reports/statistics.csv)；[bugs.csv](../results/ablation_random_b600_repeat3/ga_Bo2TfmW7/reports/bugs/bugs.csv) 及 9 个 `bugs/ch_*` 与 `_minimal` 目录 |
+| 离线消融 `no_semantic` b600（首轮） | `ga_Sv3Wyy03` | [ablation_no_semantic_b600_run.log](../results/ablation_no_semantic_b600_run.log) | [statistics.csv](../results/ablation_no_semantic_b600/ga_Sv3Wyy03/reports/statistics.csv)（无 `reports/bugs/`） |
+| 离线消融 `no_semantic` b600 repeat2 | `ga_5iQ7LJYE` | [ablation_no_semantic_b600_repeat2_run.log](../results/ablation_no_semantic_b600_repeat2_run.log) | [statistics.csv](../results/ablation_no_semantic_b600_repeat2/ga_5iQ7LJYE/reports/statistics.csv)；[bugs.csv](../results/ablation_no_semantic_b600_repeat2/ga_5iQ7LJYE/reports/bugs/bugs.csv) 及 `bugs/ch_03oQ31sY`、`_minimal` |
+| 离线消融 `no_semantic` b600 repeat3 | `ga_5xOVSA8q` | [ablation_no_semantic_b600_repeat3_run.log](../results/ablation_no_semantic_b600_repeat3_run.log) | [statistics.csv](../results/ablation_no_semantic_b600_repeat3/ga_5xOVSA8q/reports/statistics.csv)；[bugs.csv](../results/ablation_no_semantic_b600_repeat3/ga_5xOVSA8q/reports/bugs/bugs.csv) 及 `bugs/ch_7u5uB6Fi`、`_minimal` |
+| 离线消融 `no_custom_fitness` b600（首轮） | `ga_0S5z1h8s` | [ablation_no_custom_fitness_b600_run.log](../results/ablation_no_custom_fitness_b600_run.log) | [statistics.csv](../results/ablation_no_custom_fitness_b600/ga_0S5z1h8s/reports/statistics.csv)（无 `reports/bugs/`） |
+| 离线消融 `no_custom_fitness` b600 repeat2 | `ga_cR56BZ44` | [ablation_no_custom_fitness_b600_repeat2_run.log](../results/ablation_no_custom_fitness_b600_repeat2_run.log) | [statistics.csv](../results/ablation_no_custom_fitness_b600_repeat2/ga_cR56BZ44/reports/statistics.csv)；[bugs.csv](../results/ablation_no_custom_fitness_b600_repeat2/ga_cR56BZ44/reports/bugs/bugs.csv) 及 4 个 `bugs/ch_*` 与 `_minimal` 目录 |
+| 离线消融 `no_custom_fitness` b600 repeat3 | `ga_3b9RR8AA` | [ablation_no_custom_fitness_b600_repeat3_run.log](../results/ablation_no_custom_fitness_b600_repeat3_run.log) | [statistics.csv](../results/ablation_no_custom_fitness_b600_repeat3/ga_3b9RR8AA/reports/statistics.csv)（无 `reports/bugs/`） |
 
-说明：b100、b600 与 L3+ LinAlg b600 未生成 `reports/bugs/`；默认池 b600 第 3 次重复也未生成 `reports/bugs/`；官方示例三次运行也均未生成 `reports/bugs/`；干净环境官方示例未生成 `reports/bugs/`，干净环境 FFT 冒烟生成 2 条候选差异（见 4.4 节）。L3+ 的 4 次 b600 与 1 次 b1800 各生成 1 条和 3 条候选差异，均归入 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`；LinAlg b10 预检运行 `ga_1lCCpaXK` 位于 `results/l3plus_linalg_b10_pilot/`，候选复核目录为 `results/l3plus_triage_20261224/`。除上表外，前期 pilot 日志位于 `results/pilot_*_run.log`，`out=` 契约探测与参数差异探测结果见 [10.3 结果文件索引](#103-结果文件索引)；完整命令与输出摘要见 [notes/command-log.md](../notes/command-log.md)。
+说明：b100、b600 与 L3+ LinAlg b600 未生成 `reports/bugs/`；默认池 b600 第 3 次重复也未生成 `reports/bugs/`；离线消融 `no_semantic` 首轮与 `no_custom_fitness` 首轮及 repeat3 未生成 `reports/bugs/`；官方示例三次运行也均未生成 `reports/bugs/`；干净环境官方示例未生成 `reports/bugs/`，干净环境 FFT 冒烟生成 2 条候选差异（见 4.4 节）。L3+ 的 4 次 b600 与 1 次 b1800 各生成 1 条和 3 条候选差异，离线消融其余 6 次生成 17 条候选差异，均归入 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`；LinAlg b10 预检运行 `ga_1lCCpaXK` 位于 `results/l3plus_linalg_b10_pilot/`，候选复核目录为 `results/l3plus_triage_20261224/`、`results/ablation_random_triage_20261225/` 与 `results/ablation_triage_20261225/`。除上表外，前期 pilot 日志位于 `results/pilot_*_run.log`，`out=` 契约探测与参数差异探测结果见 [10.3 结果文件索引](#103-结果文件索引)；完整命令与输出摘要见 [notes/command-log.md](../notes/command-log.md)。
 
 ### 附录 C：术语表
 

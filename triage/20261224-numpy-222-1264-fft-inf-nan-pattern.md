@@ -157,3 +157,36 @@ real_close False imag_close True
 | `17/ch_1r0xgy80` | `np.fft.ifft2(a4373, axes=(2, 3), norm='forward', s=(8, 8))` | `a4373` `(2, 1, 2, 4, 2)`，5 | `a4479` `(2, 1, 8, 8, 2)` complex128 | 36 / 44 | 248 / 232 | 与 2.2.2 一致 |
 
 - 结论：RANDOM 消融新增的 4 条候选均归入本记录；加上 repeat3、干净环境 2 条与 L3+ 7 条，本记录共收录 14 条同类候选（原始 repeat3 1 条、干净环境 2 条、L3+ 7 条、RANDOM 消融 4 条）。状态保持“待确认”，分类“环境差异”，不提交上游 issue。
+
+## 补充：消融重复 6 次新增 17 条同类差异（2026-12-25）
+
+- 来源：离线机制消融重复批次（`results/ablation_batch.log`，均 `--network none`、`-b 600 -i 6 -m 16`，其余 FFT hook 与比较器修复设置同 L3+）：
+  - `RANDOM` repeat2：`results/ablation_random_b600_repeat2/ga_b0rO7Tt6`，2 条候选（`ch_4qrtuh8q`、`ch_LEi4A3eO`）
+  - `RANDOM` repeat3：`results/ablation_random_b600_repeat3/ga_Bo2TfmW7`，9 条候选（`ch_Lu4VhO7a`、`ch_q9HG3SY6`、`ch_MLuaS6V7`、`ch_1c9sSj8c`、`ch_okFyYgfl`、`ch_ItO0dS49`、`ch_4iX6iJAT`、`ch_O51Mv3k8`、`ch_00dlgQUV`）
+  - `no_semantic` repeat2：`results/ablation_no_semantic_b600_repeat2/ga_5iQ7LJYE`，1 条候选（`ch_03oQ31sY`）
+  - `no_semantic` repeat3：`results/ablation_no_semantic_b600_repeat3/ga_5xOVSA8q`，1 条候选（`ch_7u5uB6Fi`）
+  - `no_custom_fitness` repeat2：`results/ablation_no_custom_fitness_b600_repeat2/ga_cR56BZ44`，4 条候选（`ch_D0qBVAdm`、`ch_RsT05xyP`、`ch_1i4BgJB0`、`ch_CBkOZd44`）
+  - `no_custom_fitness` repeat3：`results/ablation_no_custom_fitness_b600_repeat3/ga_3b9RR8AA`，0 条候选
+- 复核方式：原始 a-side/b-side 输出已保存且两侧 `result.txt` 均为 `1`；将各 `reports/bugs/<ch>_minimal/a` 下的最小测试复制到 `results/ablation_triage_20261225/<ch>/c255`，用宿主隔离的 NumPy 2.5.5 重跑。17 条输出在 `np.allclose(rtol=1e-7, equal_nan=True)` 与 `np.array_equal(..., equal_nan=True)` 下均与 2.2.2 侧逐元素一致、与 1.26.4 侧不一致（其中 7 条在两侧均有限的元素上最大绝对差约 `4.4e-16`–`1.0e-14`，1 条为 `0.0`，9 条无两侧均有限元素）。全部差异集中在 NaN/Inf 掩码位置或数量，不是比较器 `inf + finite*j` 误报。
+
+| 运行 / 候选 | 调用 | 输入（shape，`np.inf` 数） | 输出（shape，dtype） | NaN 数 2.2.2 / 1.26.4 | Inf 数 2.2.2 / 1.26.4 | 2.5.5 复核 |
+|---|---|---|---:|---:|---:|---|
+| RANDOM r2 `ch_4qrtuh8q` | `np.fft.ifftn(a374, axes=(0, 1), s=(8, 8))` | `a374` `(5, 3, 2)`，30 | `a696` `(8, 8, 2)` complex128 | 122 / 126 | 14 / 14 | 与 2.2.2 一致 |
+| RANDOM r2 `ch_LEi4A3eO` | `np.fft.fftn(a961, axes=(1, 0))` | `a961` `(1, 8)`，2 | `a2515` `(1, 8)` complex128 | 2 / 6 | 6 / 6 | 与 2.2.2 一致 |
+| RANDOM r3 `ch_Lu4VhO7a` | `np.fft.ifft(a116, axis=1)` | `a116` `(10, 8)`，10 | `a289` `(10, 8)` complex128 | 9 / 11 | 53 / 51 | 与 2.2.2 一致 |
+| RANDOM r3 `ch_q9HG3SY6` | `np.fft.fft(a116, axis=-1)` | `a116` `(10, 8)`，10 | `a1679` `(10, 8)` complex128 | 9 / 11 | 53 / 51 | 与 2.2.2 一致 |
+| RANDOM r3 `ch_MLuaS6V7` | `np.fft.fftn(a2608, axes=(0, 1), s=(8, 5))` | `a2608` `(4, 7)`，2 | `a2615` `(8, 5)` complex128 | 0 / 20 | 40 / 24 | 与 2.2.2 一致 |
+| RANDOM r3 `ch_1c9sSj8c` | `np.fft.ifft(a116)` | `a116` `(10, 8)`，10 | `a2722` `(10, 8)` complex128 | 9 / 11 | 53 / 51 | 与 2.2.2 一致 |
+| RANDOM r3 `ch_okFyYgfl` | `np.fft.fft2(a1195, axes=(1, 0), s=(8, 4))` | `a1195` `(8, 9, 1)`，6 | `a3401` `(4, 8, 1)` complex128 | 22 / 26 | 22 / 18 | 与 2.2.2 一致 |
+| RANDOM r3 `ch_ItO0dS49` | `np.fft.ifftn(a3832, axes=(0, 1), norm='forward', s=(4, 8))` | `a3832` `(1, 8)`，2 | `a3861` `(4, 8)` complex128 | 8 / 24 | 24 / 24 | 与 2.2.2 一致 |
+| RANDOM r3 `ch_4iX6iJAT` | `np.fft.ifft2(a2340)` | `a2340` `(1, 8)`，1 | `a4264` `(1, 8)` complex128 | 0 / 4 | 8 / 8 | 与 2.2.2 一致 |
+| RANDOM r3 `ch_O51Mv3k8` | `np.fft.ifft(a116, axis=-1)` | `a116` `(10, 8)`，10 | `a5400` `(10, 8)` complex128 | 9 / 11 | 53 / 51 | 与 2.2.2 一致 |
+| RANDOM r3 `ch_00dlgQUV` | `np.fft.ifft(a2987, axis=1, norm='forward')` | `a2987` `(1, 8)`，1 | `a6272` `(1, 8)` complex128 | 0 / 4 | 8 / 8 | 与 2.2.2 一致 |
+| no_semantic r2 `ch_03oQ31sY` | `np.fft.rfft2(a171, axes=(0, 2))` | `a171` `(8, 5, 1)`，4 | `a173` `(8, 5, 1)` complex128 | 3 / 9 | 23 / 21 | 与 2.2.2 一致 |
+| no_semantic r3 `ch_7u5uB6Fi` | `np.fft.ifft(a132, axis=0)` | `a132` `(8, 6)`，5 | `a541` `(8, 6)` complex128 | 2 / 10 | 30 / 30 | 与 2.2.2 一致 |
+| no_custom r2 `ch_D0qBVAdm` | `np.fft.ifft2(a932, norm='ortho', s=(4, 8))` | `a932` `(1, 1, 4, 3, 3)`，4 | `a945` `(1, 1, 4, 4, 8)` complex128 | 16 / 32 | 80 / 80 | 与 2.2.2 一致 |
+| no_custom r2 `ch_RsT05xyP` | `np.fft.fftn(a1365, norm='forward')` | `a1365` `(8, 1, 1)`，2 | `a1737` `(8, 1, 1)` complex128 | 3 / 5 | 7 / 5 | 与 2.2.2 一致 |
+| no_custom r2 `ch_1i4BgJB0` | `np.fft.ifft2(a571, norm='forward', s=(8, 5))` | `a571` `(5, 6, 1)`，4 | `a2146` `(5, 8, 5)` complex128 | 25 / 45 | 55 / 55 | 与 2.2.2 一致 |
+| no_custom r2 `ch_CBkOZd44` | `np.fft.fft2(a1020, s=(8, 8))` | `a1020` `(1, 7)`，2 | `a2401` `(8, 8)` complex128 | 16 / 48 | 48 / 48 | 与 2.2.2 一致 |
+
+- 结论：新增 17 条候选全部归入本记录。加上原始 repeat3 1 条、干净环境 2 条、L3+ 7 条、RANDOM 首轮 4 条，本记录共收录 31 条同类候选（原始 repeat3 1 条、干净环境 2 条、L3+ 7 条、离线消融 9 次运行合计 21 条：RANDOM 15、no_semantic 2、no_custom_fitness 4）。状态保持“待确认”，分类“环境差异”，不提交上游 issue。

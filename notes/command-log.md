@@ -850,3 +850,32 @@ MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/envs/py_310_numpy_126
 - 结果：宿主 NumPy 2.5.1 与隔离 2.5.5、2.6.0rc1 均返回 `r is out=True`、`r.shape=(4,3)`、4 行相同；Docker 1.26.4 抛 `TypeError: fft() got an unexpected keyword argument 'out'`。宿主 SciPy 1.18.0 的 `scipy.fft.fft` / `fftn` 也抛 `TypeError: ... unexpected keyword argument 'out'`，因此 SciPy 不能作为 `out` 契约的直接对照。
 - 判断修正：内部一致性证据使用同版本 `wrong_shape_axis`、`wrong_shape_other_axis` 均报错，而 size-1 未变换轴的 `wrong_shape_broadcastable` 静默接受；未做 `git bisect`。
 - 文档更新：`report/report.md`（第 0 节、7.1 节版本矩阵与可复用 178 用例说明）、`README.md`（复现边界与 #33824 证据链摘要）、`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`（补充核验章节）、本文件；随后做冻结提交。
+
+## 2026-12-25 离线机制消融补 2 次重复（每组共 3 次）
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+bash scripts/run_ablation_experiments.sh \
+  random_repeat2 random_repeat3 \
+  no_semantic_repeat2 no_semantic_repeat3 \
+  no_custom_fitness_repeat2 no_custom_fitness_repeat3
+```
+
+- 脚本改动：`scripts/run_ablation_experiments.sh` 支持 `_repeatN` 后缀 tag，自动映射到 `results/ablation_<base>_b600_repeatN` 和同名 `_run.log`；`bash -n` 通过。
+- 批次时间线（`results/ablation_batch.log`）：`random_repeat2` 13:05:30–13:16:03（633s）、`random_repeat3` 13:16:03–13:26:38（635s）、`no_semantic_repeat2` 13:26:38–13:36:45（607s）、`no_semantic_repeat3` 13:36:45–13:47:12（626s）、`no_custom_fitness_repeat2` 13:47:12–13:57:43（630s）、`no_custom_fitness_repeat3` 13:57:43–14:08:06（623s）；6 次均退出码 0，`--network none`。
+- `statistics.csv` 与候选：
+
+| tag | 运行 ID | round | time(s) | test_count | invalid | 候选 | API 覆盖 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `random_repeat2` | `ga_b0rO7Tt6` | 14 | 631.38 | 254 | 0 | 2 | 16/16 |
+| `random_repeat3` | `ga_Bo2TfmW7` | 18 | 632.91 | 322 | 0 | 9 | 16/16 |
+| `no_semantic_repeat2` | `ga_5iQ7LJYE` | 18 | 605.83 | 322 | 45 | 1 | 16/16 |
+| `no_semantic_repeat3` | `ga_5xOVSA8q` | 18 | 625.34 | 322 | 47 | 1 | 16/16 |
+| `no_custom_fitness_repeat2` | `ga_cR56BZ44` | 16 | 628.47 | 288 | 0 | 4 | 16/16 |
+| `no_custom_fitness_repeat3` | `ga_3b9RR8AA` | 15 | 621.96 | 271 | 0 | 0 | 16/16 |
+
+- 3 次汇总（首轮 + 两次重复；均值 ± 样本标准差）：`RANDOM` 测试 299.33 ± 39.26、轮次 16.67 ± 2.31、耗时 631.45 ± 1.43s、候选 15 条（5.00 ± 3.61/次）；`no_semantic` 测试 299.33 ± 39.26、轮次 16.67 ± 2.31、耗时 615.40 ± 9.76s、invalid 43.33 ± 4.73/次（合计 130）、候选 2 条（0.67 ± 0.58/次）；`no_custom_fitness` 测试 231.33 ± 83.86、轮次 12.67 ± 4.93、耗时 629.81 ± 8.59s、候选 4 条（1.33 ± 2.31/次）。9 次均覆盖 16/16 FFT API。
+- 新增 17 条候选（RANDOM 2+9、no_semantic 1+1、no_custom_fitness 4）输入均含 `np.inf`，a/b 两侧 `result.txt=1`，输出 shape/dtype 相同，差异集中在 NaN/Inf 掩码；有限元素最大差 ≤ 1.3e-14。最小测试在 `results/ablation_triage_20261225/<ch>/c255` 下用隔离 NumPy 2.5.5 重跑，17 条输出均与 2.2.2 侧逐元素一致、与 1.26.4 不一致。`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md` 已追加 17 条表格，同类候选总数 14 → 31。
+- `no_semantic` 130 个 invalid 全部为 a/b 同错：66 个 `index -2 is out of bounds for axis 0 with size 1`、27 个 `axis -2 is out of bounds for array of dimension 1`、28 个 `Invalid number of FFT data points (0) specified.`、3 个 `cannot do a non-empty take from an empty axes.`、4 个 `tuple index out of range`、2 个 `list index out of range`。
+- 成本口径更新：22 次有效运行共 16359.76s、5976 tests、35 条候选（34 有效 / 1 无效）；LLM 调用 0、token 0。
+- 更新记录：`scripts/run_ablation_experiments.sh`、`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`、`report/report.md`、`README.md`、`notes/fft-experiment-summary.md`、本文件。

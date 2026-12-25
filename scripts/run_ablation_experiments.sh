@@ -47,15 +47,23 @@ fi
 
 log "Ablation batch start (offline: --network none) tags=$*"
 for tag in "$@"; do
-  case "$tag" in
+  base="$tag"
+  suffix=""
+  if [[ "$tag" =~ ^(.*)_(repeat[0-9]+)$ ]]; then
+    base="${BASH_REMATCH[1]}"
+    suffix="_${BASH_REMATCH[2]}"
+  fi
+  outdir="results/ablation_${base}_b600${suffix}"
+  logfile="${outdir}_run.log"
+  case "$base" in
     random)
-      run_ablation "random" "results/ablation_random_b600" "results/ablation_random_b600_run.log" -a RANDOM || exit $?
+      run_ablation "$tag" "$outdir" "$logfile" -a RANDOM || exit $?
       ;;
     no_semantic)
-      run_ablation "no_semantic" "results/ablation_no_semantic_b600" "results/ablation_no_semantic_b600_run.log" -e || exit $?
+      run_ablation "$tag" "$outdir" "$logfile" -e || exit $?
       ;;
     no_custom_fitness)
-      run_ablation "no_custom_fitness" "results/ablation_no_custom_fitness_b600" "results/ablation_no_custom_fitness_b600_run.log" -n || exit $?
+      run_ablation "$tag" "$outdir" "$logfile" -n || exit $?
       ;;
     *)
       log "UNKNOWN tag=$tag"

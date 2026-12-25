@@ -177,19 +177,20 @@ PY
 
 ### 7.4 机制消融（2026-12-25，脱网）
 
-- 运行方式：Docker `--network none`，FFT 16 API 子集，参数 `-b 600 -i 6 -m 16`，`PYTHONPATH=/hook`、`ARRAYDIFF_ENABLE_FFT=1`、`ARRAYDIFF_API_SUBSET=Fft`、`ARRAYDIFF_COMPARE_FIX=1`；三组各 1 次，无 LLM API 调用。
-- 脚本与日志：`scripts/run_ablation_experiments.sh`；批次时间线 `results/ablation_batch.log`。
+- 运行方式：Docker `--network none`，FFT 16 API 子集，参数 `-b 600 -i 6 -m 16`，`PYTHONPATH=/hook`、`ARRAYDIFF_ENABLE_FFT=1`、`ARRAYDIFF_API_SUBSET=Fft`、`ARRAYDIFF_COMPARE_FIX=1`；三组各 3 次独立重复（首轮 + repeat2 + repeat3，共 9 次），无 LLM API 调用。
+- 脚本与日志：`scripts/run_ablation_experiments.sh`（支持 `_repeatN` 后缀 tag）；批次时间线 `results/ablation_batch.log`。
 
-| 配置 | 参数 | 运行 ID | 墙钟耗时(s) | 完成轮次 | 测试数 | invalid | 候选 / 有效 / 无效 | 覆盖 API |
+| 配置 | 参数 | 运行 ID（首轮 / repeat2 / repeat3） | 墙钟耗时(s) | 完成轮次 | 测试数 | invalid | 候选 / 有效 / 无效（3 次合计） | 覆盖 API |
 |---|---|---|---:|---:|---:|---:|---|---:|
 | 基线（统一比较器 b600 ×5） | MOSA + 语义 + custom fitness | 见 7.1 | 624.61 ± 22.63 | 9.80 ± 0.84 | 182.60 ± 14.22 | 0 | 5 / 5 / 0 | 16/16 |
-| `RANDOM` | `-a RANDOM` | `ga_KydMYn26` | 630.06 | 18 | 322 | 0 | 4 / 4 / 0 | 16/16 |
-| `no_semantic` | `-e` | `ga_Sv3Wyy03` | 615.04 | 14 | 254 | 38 | 0 / 0 / 0 | 16/16 |
-| `no_custom_fitness` | `-n` | `ga_0S5z1h8s` | 638.99 | 7 | 135 | 0 | 0 / 0 / 0 | 16/16 |
+| `RANDOM` | `-a RANDOM` | `ga_KydMYn26` / `ga_b0rO7Tt6` / `ga_Bo2TfmW7` | 631.45 ± 1.43 | 16.67 ± 2.31 | 299.33 ± 39.26 | 0 | 15 / 15 / 0 | 16/16 |
+| `no_semantic` | `-e` | `ga_Sv3Wyy03` / `ga_5iQ7LJYE` / `ga_5xOVSA8q` | 615.40 ± 9.76 | 16.67 ± 2.31 | 299.33 ± 39.26 | 43.33 ± 4.73 | 2 / 2 / 0 | 16/16 |
+| `no_custom_fitness` | `-n` | `ga_0S5z1h8s` / `ga_cR56BZ44` / `ga_3b9RR8AA` | 629.81 ± 8.59 | 12.67 ± 4.93 | 231.33 ± 83.86 | 0 | 4 / 4 / 0 | 16/16 |
 
-- `RANDOM`：322 tests 为三组最高，但 4 条候选（`ch_qW6xlIuY`、`ch_s2P268FI`、`ch_ih7VE2WZ`、`ch_1r0xgy80`）全部为既有 `np.inf` 非有限值环境差异，未产生新根因类别；4 条在隔离 NumPy 2.5.5 下均与 2.2.2 一致、与 1.26.4 不一致。复核产物在 `results/ablation_random_triage_20261225/`，已追加至 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`（该记录共 14 条同类候选）。
-- `no_semantic`：38 个 invalid 全部为 a/b 同错：25 个 `index -2 is out of bounds for axis 0 with size 1`、7 个 `axis -2 is out of bounds for array of dimension 1`、6 个 `Invalid number of FFT data points (0) specified.`；0 候选。说明语义检查主要抑制非法输入。
-- `no_custom_fitness`：135 tests、7 轮、0 invalid、0 候选，生成/选择规模明显低于基线。
+- 单次明细：`RANDOM` 322/254/322 tests、4/2/9 候选；`no_semantic` 254/322/322 tests、38/45/47 invalid、0/1/1 候选；`no_custom_fitness` 135/288/271 tests、0/4/0 候选。
+- 三组 9 次共 21 条候选全部为既有 `np.inf` 非有限值环境差异，未产生新根因类别；`RANDOM` 15 条、`no_semantic` 2 条、`no_custom_fitness` 4 条均在最小测试重跑与隔离 NumPy 2.5.5 下与 2.2.2 一致、与 1.26.4 不一致（新增 17 条与 2.2.2 逐元素一致，`results/ablation_triage_20261225/`；首轮 4 条在 `results/ablation_random_triage_20261225/`）。已追加至 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`（该记录共 31 条同类候选）。
+- `no_semantic`：130 个 invalid 全部为 a/b 同错：66 个 `index -2 is out of bounds for axis 0 with size 1`、27 个 `axis -2 is out of bounds for array of dimension 1`、28 个 `Invalid number of FFT data points (0) specified.`、3 个 `cannot do a non-empty take from an empty axes.`、4 个 `tuple index out of range`、2 个 `list index out of range`。语义检查主要抑制非法输入。
+- `no_custom_fitness`：3 次测试数 135–288，均值 231.33 ± 83.86，与基线 182.60 ± 14.22 重叠且方差大，不能判断 custom fitness 降低生成规模；仅 1/3 次命中 4 条同类候选。
 - 首次 `no_semantic` 在 round 4 失败（134s，运行 ID `ga_VaRmKNkl`）：关闭语义约束后选到 0 维变量，FFT handler 的 `range(-ndim, ndim)` 为空触发 `IndexError`。已为 `fft_handlers.py` 增加低维/0 维防护并保留失败目录 `results/ablation_no_semantic_b600_failed_ga_VaRmKNkl`；重跑 `no_semantic` 与 `no_custom_fitness` 均成功。
-- 解释边界：三组各仅 1 次、无固定随机种子、与基线 5 次样本不配对，只作方向性消融，不做显著性结论。
-- 成本口径：16 次有效运行（不含失败运行）共 10729.78s、3486 tests、18 条候选（17 有效 / 1 无效）；全部实验 LLM API 调用 0 次、token 0。
+- 解释边界：三组各 3 次、无固定随机种子、与基线 5 次样本不配对，只作方向性消融，不做显著性结论。
+- 成本口径：22 次有效运行（不含失败运行）共 16359.76s、5976 tests、35 条候选（34 有效 / 1 无效）；全部实验 LLM API 调用 0 次、token 0。
