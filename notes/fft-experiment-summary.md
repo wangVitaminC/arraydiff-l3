@@ -155,3 +155,22 @@ PY
 - LinAlg b10 预检（`l3plus_linalg_b10_pilot`，`ga_1lCCpaXK`）生成 21 个测试、1 个 `norm` API、无候选；正式 b600 对照生成 8 个 `np.linalg` API：`det`、`inv`、`matrix_power`、`matrix_rank`、`norm`、`pinv`、`solve`、`tensorinv`；4 个 invalid tests（`ch_0ASSy532`、`ch_u73laHkh`、`ch_BnWD0sBf`、`ch_IGmu9C5U`）在 a/b 两侧均触发 `Singular matrix`，不是跨版本差异，且未生成 `reports/bugs/`。该运行说明现有官方 LinAlg handler 子集可在相同 hook 与比较器下运行并得到 0 候选。
 - 新增磁盘占用约 264 MB（r2 30M、r3 29M、r4 33M、r5 28M、b1800 110M、LinAlg b600 31M、LinAlg b10 3.1M 及日志）。
 - 记录：7 条新增 L3+ 候选已补入 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`，状态仍为“待确认 / 环境差异”，未提交上游 issue。
+
+### 7.3 默认 216 API 池 b600 重复对照（2026-12-25）
+
+- 运行方式：默认官方 API 池、不加载 FFT 扩展、开启 `ARRAYDIFF_COMPARE_FIX=1`，参数 `-b 600 -i 6 -m 16`；共 3 次独立重复。
+
+| 运行 | 运行 ID | 墙钟耗时(s) | 轮次 | 测试数 | invalid | 官方清单覆盖 | 候选 / 有效 / 无效 |
+|---|---|---:|---:|---:|---:|---:|---|
+| 默认池 b600 | `ga_DIFm0qg0` | 613.0 | 15 | 271 | 2 | 200/214（93.5%） | 2 / 2 / 0 |
+| default_api_b600_repeat2 | `ga_FHJ6wJMe` | 629.62 | 18 | 322 | 9 | 203/214（94.9%） | 3 / 3 / 0 |
+| default_api_b600_repeat3 | `ga_iT2e3Exi` | 606.97 | 15 | 271 | 8 | 200/214（93.5%） | 0 / 0 / 0 |
+
+- 汇总：三次测试数 288.00 ± 29.44，轮次 16.00 ± 1.73，墙钟耗时 616.53 ± 11.73 秒，覆盖官方清单 201.0/214（93.9% ± 1.73 个）；三次并集覆盖 203/214（94.9%），仍有 11 个 API 三次均未出现（`bincount`、`corrcoef`、`divide`、`histogram`、`linalg.eig`、`linalg.svd`、`row_stack`、`sinc`、`split`、`swapaxes`、`tensordot`）；测试中不同名称数为 206/209/206，每次均含清单外 6 个 `amax`、`amin`、`conjugate`、`less_equal`、`tri`、`unique`。
+- API 覆盖：从镜像提取官方 `numpy_functions.csv` 216 行（去重 214 个名称）到 `results/default_api_b600/official_numpy_functions_216.txt`。
+- 候选差异：共 5 条（2/3/0），去重 3 类，全部为真实行为差异/API 变更，比较器无效差异 0：
+  - `np.diagflat`（第 1 次 `ch_Lr5P6N5Z`、第 2 次 `ch_mD3cOGzF`，最小 `np.diagflat(np.float64(1.0), k=2)`：2.2.2 `(3,3)` vs 1.26.4 `()` 的 `0.0`；上游 #16477/#27783，PR #27807 在 2.x 修复）。
+  - `np.delete`（第 1 次 `ch_c0twQOfH`、第 2 次 `ch_phzRn051`，最小 `np.delete(np.float64(0.0), 0)`：2.2.2 `(0,)` 空数组 vs 1.26.4 `()` 未初始化内存；上游 #28824，1.26.4 bug、2.2.2 已修复）。
+  - `np.trunc`（第 2 次 `ch_B7nOYbS9`：`np.trunc(np.linspace(-12,-44,12,dtype="int64"), out=np.empty(12,dtype="int64",order="F"))`；2.2.2 成功、1.26.4 报 `Cannot cast ufunc 'trunc' output from dtype('float64') to dtype('int64') with casting rule 'same_kind'`；根因是 NumPy 2.1 为 `floor`/`ceil`/`trunc` 增加整数输入循环，PR #26766，属于有意 API 变更，不是 bug）。宿主 NumPy 2.5.1 与 2.2.2 一致。
+- 无效测试：19 个（2/9/8），均为 a/b 两侧相同错误（15 个 `Singular matrix`、2 个 `Series must have maximum degree of at least 1.`、2 个 `array must not contain infs or NaNs`），不是跨版本差异。
+- 记录：`triage/20261225-numpy-222-1264-default-delete-diagflat.md`（已确认；真实 bug（已知上游问题，2.x 已修复）；未重复提交）；`triage/20261225-numpy-222-1264-default-trunc-int-out.md`（已确认；设计差异（NumPy 2.1 有意 API 变更，非 bug）；未重复提交）。

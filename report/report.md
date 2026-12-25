@@ -8,7 +8,7 @@
 
 ## 摘要
 
-本报告完成 ArrayDiff（FSE 2026）L3 复现与扩展。校验 Zenodo v2 artifact、运行 3 组官方示例并核验 NumPy-27902；为 FFT 类别新增 16 个 handler，在 NumPy 2.2.2 vs 1.26.4 上完成 b100 1 次、b600 3 次主实验，并开展 L3+ 增强实验（统一比较器 b600 ×5、b1800 FFT、LinAlg b600 对照）。统一比较器 b600 ×5 均覆盖 16/16 API，测试数 182.60 ± 14.22，候选差异 5 条且全部为 `np.inf` 输入下的跨版本非有限值模式差异（待确认，非比较器误报）；b1800 生成 458 个测试、3 条同类候选；LinAlg 对照 0 候选、4 个 invalid tests 两版本均为 `Singular matrix`。178 个 `out=` 用例确认 #30909 已修复，并提交 numpy/numpy#33824（open，待确认）。
+本报告完成 ArrayDiff（FSE 2026）L3 复现与扩展。校验 Zenodo v2 artifact、运行 3 组官方示例并核验 NumPy-27902；为 FFT 类别新增 16 个 handler，在 NumPy 2.2.2 vs 1.26.4 上完成 b100 1 次、b600 3 次主实验，并开展 L3+ 增强实验（统一比较器 b600 ×5、b1800 FFT、LinAlg b600 对照）。统一比较器 b600 ×5 均覆盖 16/16 API，测试数 182.60 ± 14.22，候选差异 5 条且全部为 `np.inf` 输入下的跨版本非有限值模式差异（待确认，非比较器误报）；b1800 生成 458 个测试、3 条同类候选；LinAlg 对照 0 候选、4 个 invalid tests 两版本均为 `Singular matrix`。178 个 `out=` 用例确认 #30909 已修复，并提交 numpy/numpy#33824（open，待确认）。另完成 3 次默认 216 API 池 b600 重复对照：测试数 288.00 ± 29.44、轮次 16.00 ± 1.73、覆盖官方清单均值 201.0/214 个 API 名（93.9%，并集 203/214），候选差异 2/3/0 共 5 条（去重 3 类：`np.delete` #28824、`np.diagflat` #16477/#27783 为 1.26.4 已存在且 2.x 已修复的已知上游问题；`np.trunc` #26766 为 NumPy 2.1 有意的 API 变更），无无效差异，非新 bug。
 
 ## 1. 引言与目标
 
@@ -207,6 +207,12 @@ print(np.dot(np.array([[np.nan, np.nan]]), np.array(0.)))
 - 正式运行前做过一次 LinAlg b10 预检（`results/l3plus_linalg_b10_pilot/ga_1lCCpaXK`，21 个测试，1 个 `np.linalg.norm`，无候选），用于确认 `ARRAYDIFF_API_SUBSET=LinAlg` 过滤生效。
 - 批次命令见 [10.2.7 L3+ 增强实验批次](#1027-l3-增强实验批次)，详细日志摘要见 `notes/command-log.md`。
 
+### 4.6 默认 216 API 池对照（2026-12-25）
+
+为核对官方默认 API 池的覆盖规模与检出情况，2026-12-25 追加 3 次默认池 b600 独立重复运行：不设置 `ARRAYDIFF_API_SUBSET`、不启用 `ARRAYDIFF_ENABLE_FFT`，仅设置 `PYTHONPATH=/hook` 与 `ARRAYDIFF_COMPARE_FIX=1` 以沿用同一比较器修复；其余参数与主实验一致（`-b 600 -i 6 -m 16`）。输出目录分别为 `results/default_api_b600`、`results/default_api_b600_repeat2`、`results/default_api_b600_repeat3`，运行 ID 分别为 `ga_DIFm0qg0`、`ga_FHJ6wJMe`、`ga_iT2e3Exi`，日志分别为 `results/default_api_b600_run.log`、`results/default_api_b600_repeat2_run.log`、`results/default_api_b600_repeat3_run.log`，命令见 10.2.8 节。
+
+- 三次运行均使用镜像内官方 `library_data/numpy_functions.csv` 定义的 216 行（去重后 214 个名称）目标 API 清单，不涉及新增 handler；用于回答“默认池在 600 秒内能覆盖多少 API、会出现什么差异”，与 FFT 子集结果分开统计。
+
 ## 5. 实验结果
 
 ### 5.1 主结果
@@ -282,6 +288,7 @@ print(np.dot(np.array([[np.nan, np.nan]]), np.array(0.)))
 | 本项目 L3+ 统一比较器 b600 ×5 | 600 秒，5 次独立重复（含 repeat3），16 个 FFT API | 5\* | 0 | 测试数 169–203，均覆盖 16/16 API；5 条均为 `np.inf` 待确认环境差异，无比较器误报 |
 | 本项目 L3+ FFT b1800 | 1800 秒，1 次，16 个 FFT API | 3\* | 0 | 458 个测试，覆盖 16/16 API；3 条均为 `np.inf` 待确认环境差异 |
 | 本项目 L3+ LinAlg b600 对照 | 600 秒，1 次，8 个 `np.linalg` API | 0 | 0 | 186 个测试；`invalid_test_count=4`，两版本均 `Singular matrix`，非差异 |
+| 本项目默认 216 API 池 b600 ×3（2026-12-25） | 600 秒，3 次独立重复，官方默认 API 池 | 2/3/0（共 5） | 0 | 测试数 271/322/271（288.00 ± 29.44）；官方清单去重 214 个名称覆盖 200/203/200 个（均值 93.9%，并集 203/214）；5 条候选去重 3 类：`np.delete` #28824、`np.diagflat` #16477/#27783（1.26.4 已知上游问题、2.x 已修复），`np.trunc` PR #26766（NumPy 2.1 有意 API 变更）；`invalid_test_count=2/9/8` 均双侧同错 |
 | 本项目 `out=` 契约探测 | 178 个固定用例 × 3 个 NumPy 版本 | — | — | flagged 用例数 60/36/36；属于补充契约探测，不计入差分执行候选统计 |
 
 \* 带星号的有效差异均为已核实的真实数组输出差异（含待确认的环境差异），不等同于已确认 bug；其中 repeat3、L3+ b600 ×5 的 5 条及 L3+ b1800 的 3 条均属同一类 `np.inf` 非有限值模式差异，不按独立 bug 计数。
@@ -352,6 +359,36 @@ L3+ 的 7 条新候选（r2–r5 各 1 条 + b1800 3 条）在 `results/l3plus_t
 - 7 条候选在 2.2.2 与 1.26.4 两侧 `result.txt` 均为 `1`，输出 shape/dtype 相同；两侧均为有限值的元素 `max_abs_diff=0.0`；差异全部发生在 NaN/Inf 掩码位置。`ch_UEMcYY26`、`ch_VcZkoE8x` 还出现 Inf 掩码数量差异，但仍属于含 `np.inf` 输入的跨版本非有限值输出模式差异。
 - 7 条在隔离 NumPy 2.5.5 下的输出在 `np.allclose(rtol=1e-7, equal_nan=True)` 下均与 2.2.2 侧一致、与 1.26.4 侧不一致；加上已复核的 repeat3，统一比较器下的 8 条 FFT 候选（5 条 b600 + 3 条 b1800）均归为同类待确认环境差异。
 
+### 5.6 默认 216 API 池 b600 重复对照结果
+
+表 9：默认 API 池 b600 三次重复（`results/default_api_b600`、`results/default_api_b600_repeat2`、`results/default_api_b600_repeat3`）
+
+| 运行 | 运行 ID | 墙钟耗时(s) | 完成轮次 | 测试数 | 无效测试数 | 官方 API 清单覆盖 | 候选 / 有效 / 无效 |
+|---|---|---:|---:|---:|---:|---:|---|
+| 默认池 b600 | `ga_DIFm0qg0` | 613.0 | 15 | 271 | 2 | 200/214（93.5%） | 2 / 2 / 0 |
+| 默认池 b600 repeat2 | `ga_FHJ6wJMe` | 629.62 | 18 | 322 | 9 | 203/214（94.9%） | 3 / 3 / 0 |
+| 默认池 b600 repeat3 | `ga_iT2e3Exi` | 606.97 | 15 | 271 | 8 | 200/214（93.5%） | 0 / 0 / 0 |
+
+表 10：默认 API 池 b600 三次重复汇总（样本标准差按 `ddof=1`）
+
+| 指标 | 三次观测值 | 均值 ± 样本标准差 | 范围 |
+|---|---|---:|---:|
+| 完成轮次 | 15, 18, 15 | 16.00 ± 1.73 | 15–18 |
+| 测试数 | 271, 322, 271 | 288.00 ± 29.44 | 271–322 |
+| 墙钟耗时(s) | 613.0, 629.62, 606.97 | 616.53 ± 11.73 | 606.97–629.62 |
+| 官方清单覆盖 API 数 | 200, 203, 200 | 201.00 ± 1.73（93.9% ± 0.81 个百分点） | 200–203（93.5%–94.9%） |
+| 无效测试数 | 2, 9, 8 | 6.33 ± 3.79 | 2–9 |
+
+- 三次合计 864 个测试；候选差异 5 条（2/3/0），有效差异 5 条、无效差异 0 条。5 条候选去重后为 3 类，且全部不含 `np.inf`、不依赖比较器差异：
+  - 第 1 次 `10/ch_Lr5P6N5Z`（`np.diagflat(a1113, k=2)`）与第 2 次 `7/ch_mD3cOGzF`（`np.diagflat(a304, k=2)`）：`a1113`、`a304` 均为 `np.float64` 标量；2.2.2 返回 `(3, 3)` 矩阵，1.26.4 返回 0 维 `array(0.0)`。最小复现均为 `np.diagflat(np.float64(1.0), k=2)`（Python `float` 与 0 维 `ndarray` 两侧一致，仅 NumPy 标量触发）。
+  - 第 1 次 `13/ch_c0twQOfH`（`np.delete(a1437, 0)`）与第 2 次 `4/ch_phzRn051`（`np.delete(a103, 0)`）：`a1437` 由 `np.ptp(...)` 得到 `np.float64` 标量，`a103` 由 `np.sqrt(np.prod(...))` 得到 `np.float64` 标量；2.2.2 返回形状 `(0,)` 的空数组，1.26.4 返回 0 维数组且值为未初始化内存（多次运行不同，如 `3.0356e-319`、`8.8284e-319`、`6.45e-319`）。最小复现均为 `np.delete(np.float64(0.0), 0)`（0 维 `ndarray` 两侧一致，仅 NumPy 标量触发）。
+  - 第 2 次 `8/ch_B7nOYbS9`（`np.trunc(a695, out=a697)`）：`a695 = np.linspace(-12, -44, 12, dtype="int64")`，`a697 = np.empty((12), dtype="int64", order="F")`；2.2.2 成功写入 `[-12, -15, ..., -44]`（`int64`），1.26.4 抛 `Cannot cast ufunc 'trunc' output from dtype('float64') to dtype('int64') with casting rule 'same_kind'`。根因是 NumPy 2.1 为 `floor`/`ceil`/`trunc` 增加整数输入循环，`np.trunc(int64_array)` 在 1.26.4 返回 `float64`、在 2.2.2 返回 `int64`；`float64` 输入配 `int64` 输出在两侧仍同样报 casting 错误。
+- `np.delete` 与 `np.diagflat` 均已检索到上游 issue 并在 2.x 修复：`np.delete` 为 [numpy/numpy#28824](https://github.com/numpy/numpy/issues/28824)（1.26.4 问题，维护者按 1.x 不再发布关闭为 not planned，2.2.2 已返回空数组）；`np.diagflat` 为 [numpy/numpy#16477](https://github.com/numpy/numpy/issues/16477) / [numpy/numpy#27783](https://github.com/numpy/numpy/issues/27783)，由 PR [#27807](https://github.com/numpy/numpy/pull/27807) 在 2.x 修复，未回溯 1.26.x。宿主 NumPy 2.5.1 上两例均与 2.2.2 一致（2.1.0 起行为正确）。因此记为“已确认（已知上游问题）”，不是本项目新发现，不重复提交。
+- `np.trunc` 差异对应 [numpy/numpy#19464](https://github.com/numpy/numpy/issues/19464) 与 PR [numpy/numpy#26766](https://github.com/numpy/numpy/pull/26766)（2024-07-23 合并，进入 NumPy 2.1.0 发布说明），属于与 Array API 对齐的**有意 API 变更**，不是 bug；宿主 NumPy 2.5.1 与 2.2.2 一致。记录 `triage/20261225-numpy-222-1264-default-trunc-int-out.md`，分类为设计差异，不重复提交。
+- API 覆盖：三次分别覆盖官方清单 200/214（93.5%）、203/214（94.9%）、200/214（93.5%），测试中出现的不同 NumPy API 名称分别为 206/209/206，每次均含 6 个清单外名称 `amax`、`amin`、`conjugate`、`less_equal`、`tri`、`unique`。三次并集覆盖 203/214（94.9%）；三次均未覆盖的 11 个名称为 `bincount`、`corrcoef`、`divide`、`histogram`、`linalg.eig`、`linalg.svd`、`row_stack`、`sinc`、`split`、`swapaxes`、`tensordot`；另有 `cross`、`linalg.tensorinv`、`linalg.tensorsolve`、`polynomial.polynomial.polycompanion` 仅在部分运行中出现。重复运行没有显著提高并集覆盖率，瓶颈是这 11 个 API 持续未被生成/选中。
+- 无效测试：第 1 次 2 个（`10/ch_Q17SqkjE`、`10/ch_UMw6vXf9`，均 `Singular matrix`）；第 2 次 9 个（5 个 `Singular matrix`、2 个 `Series must have maximum degree of at least 1.`、2 个 `array must not contain infs or NaNs`）；第 3 次 8 个（均 `Singular matrix`）。全部为 a/b 两侧相同错误，不是跨版本差异。
+- 与 FFT 子集不同，这些候选属于真实的行为/数值差异或 API 变更，不是比较器误报；但作为“新 bug”没有贡献，因为 `np.delete`/`np.diagflat` 已在 2.x 修复，`np.trunc` 是有意变更。三次重复显示 `np.delete`/`np.diagflat` 可重复检出（2/3 次），`np.trunc` 为第 2 次新增候选；测试数 271–322、轮次 15–18 仍有明显波动，说明 600 秒单次预算不适合比较检出率。
+
 ## 6. 差异 Triage
 
 ### 6.1 Triage 总览
@@ -365,6 +402,8 @@ L3+ 的 7 条新候选（r2–r5 各 1 条 + b1800 3 条）在 `results/l3plus_t
 | `np.inf` 输入下跨版本 NaN/Inf 模式差异 | 待确认 | 环境差异 | 否（记录包含原始 repeat3、干净环境与 L3+ 共 10 条同类候选） |
 | 空 `axes=()` 下返回输入/忽略 `out`/`IndexError` | 待确认 | 已知上游问题（#28890、#32973、#33654） | 否（不重复提交） |
 | 错误形状 `out` 在 size-1 未变换轴上被广播接受 | 已提交 | 待确认（疑似真实 bug） | 是：numpy/numpy#33824（open） |
+| 默认 216 API 池 `np.delete`/`np.diagflat` 标量输入差异 | 已确认 | 真实 bug（已知上游问题，2.x 已修复） | 否（已有 #28824、#16477/#27783） |
+| 默认 216 API 池 `np.trunc` 整数输入配整数 `out` 差异 | 已确认 | 设计差异（NumPy 2.1 有意的 API 变更，非 bug） | 否（已有 PR #26766） |
 
 记录位于 `triage/`，状态规则见 `triage/README.md`。
 
@@ -453,11 +492,11 @@ r = np.fft.fft(x, axis=-1, out=out)
 
 ### 8.2 局限与威胁
 
-- **范围局限**：只覆盖 NumPy 2.2.2 vs 1.26.4 单一 CPU 框架对和 16 个 FFT API；LinAlg b600 仅作为现有官方 handler 的 1 次对照，不是完整的新类别实验，也没有复现论文的 CuPy/GPU、Octave 或跨架构框架对以及 216 个 NumPy API 的全量实验；因此结果不能直接外推到其他框架、其他 API 类别或论文的总体差异数量。
-- **预算与重复次数有限**：主实验为 100 秒 1 次和 600 秒 3 次；L3+ 虽追加 4 次 600 秒 FFT、1 次 1800 秒 FFT 和 1 次 600 秒 LinAlg 对照，使实验性 ArrayDiff 运行达到 10 次，但仍远小于论文的 10 小时预算和 5 个框架对。600 秒下完整轮次/测试数仍因无固定种子而波动（统一比较器 b600 为 9–11 轮、169–203 个测试），候选差异高度集中在同一类 `np.inf` 非有限值模式，无法据此估计稳定的差异检出率，也不足以做显著性检验。
+- **范围局限**：只覆盖 NumPy 2.2.2 vs 1.26.4 单一 CPU 框架对和 16 个 FFT API；LinAlg b600 仅作为现有官方 handler 的 1 次对照，默认 216 API 池完成 3 次 b600 重复对照（覆盖均值 201.0/214 个清单名称、并集 203/214；共 5 条候选，去重为 `np.delete`/`np.diagflat` 2 类已知上游问题与 `np.trunc` 1 类有意 API 变更），不是完整的新类别实验，也没有复现论文的 CuPy/GPU、Octave 或跨架构框架对以及 10 小时预算下 216 个 NumPy API 的全量实验；因此结果不能直接外推到其他框架、其他 API 类别或论文的总体差异数量。
+- **预算与重复次数有限**：主实验为 100 秒 1 次和 600 秒 3 次；L3+ 追加 4 次 600 秒 FFT、1 次 1800 秒 FFT 和 1 次 600 秒 LinAlg 对照，默认 216 API 池追加 3 次 600 秒重复，合计 13 次实验性 ArrayDiff 运行，但仍远小于论文的 10 小时预算和 5 个框架对。600 秒下完整轮次/测试数仍因无固定种子而波动（统一比较器 b600 为 9–11 轮、169–203 个测试，默认池 b600 为 15–18 轮、271–322 个测试），FFT 候选差异高度集中在同一类 `np.inf` 非有限值模式，默认池候选去重仅 3 类，无法据此估计稳定的差异检出率，也不足以做显著性检验。
 - **缺少固定随机种子**：程序未提供/未传入固定随机种子，三次 b600 是独立重复采样；虽然记录了样本标准差，但不能逐测试精确重放，轮次和测试数的波动也主要来自预算检查发生在轮次之间的机制。
 - **生成器与契约探测的覆盖有限**：FFT handler 限制输入数组大小不超过 128，主要使用 `int64`、`float64` 和 `complex128` 等简单 dtype，搜索式生成未必能命中所有 `n/s/axes/norm/out` 组合；178 个固定用例的 `out=` 探测是手工设计的，不是穷尽所有形状、步长、别名、只读、dtype 转换或异常类型的全覆盖，可能遗漏其他契约问题。
-- **比较器与指标口径**：默认仍使用官方 `np.allclose(..., rtol=1e-7, equal_nan=True)`，其复数非有限值行为会在 NumPy 2.2.x 上产生误报；本项目新增的 `ARRAYDIFF_COMPARE_FIX=1` 修复在 b600 repeat3 与整个 L3+ 批次（r2–r5、b1800、LinAlg b600）开启，原始 b100/b600/repeat2 保持官方基线，该修复尚未被上游采纳或验证；“有效差异”包含待确认的环境差异，不等于已确认 bug。
+- **比较器与指标口径**：默认仍使用官方 `np.allclose(..., rtol=1e-7, equal_nan=True)`，其复数非有限值行为会在 NumPy 2.2.x 上产生误报；本项目新增的 `ARRAYDIFF_COMPARE_FIX=1` 修复在 b600 repeat3、整个 L3+ 批次（r2–r5、b1800、LinAlg b600）与默认 216 API 池 3 次运行开启，原始 b100/b600/repeat2 保持官方基线，该修复尚未被上游采纳或验证；“有效差异”包含待确认的环境差异，不等于已确认 bug。
 - **未复现全量 RQ1/RQ2**：未重新运行 5 个 LLM 模型的需求迁移和 5 个框架对的完整实验，也未调用 LLM API；artifact 完整性校验和官方示例只能支持“可加载、可运行、最小基线”的结论，不能支持对论文全量数字的复现结论。
 - **上游状态未定**：#33824 截至 2026-12-24 仍为 open、无维护者直接反馈，不能宣称“已确认新 bug”；关联 PR #33826 由第三方用 Codex 生成并被 numpy member 依据 AI policy 关闭（未合并）。#30909 的确认和空 `axes` 问题族的判断基于截至该日期的上游版本与 issue 状态，未来版本变化可能使状态过期。
 
@@ -474,9 +513,9 @@ r = np.fft.fft(x, axis=-1, out=out)
 
 本项目完成了 L3 及 L3+ 的既定目标：在官方 artifact 上核验了文件完整性（2,771,009 个文件与清单匹配，54 个代码文件中 53 个与镜像一致）、Docker 镜像加载、三次官方示例（21/42/152 个测试，候选差异均为 0）和典型差异 NumPy-27902；随后为论文未覆盖的 FFT API 类别新增 16 个 handler 和可选的比较器非有限值修复，在 NumPy 2.2.2 vs 1.26.4 框架对上完成 b100 与三次 b600 主实验，并完成 L3+ 批次（统一比较器 b600 ×5、b1800 FFT、LinAlg b600 对照），最后用 178 个固定用例在三版 NumPy 上系统探测 `out=` 契约。
 
-主要定量结果是：b100 生成 33 个测试、覆盖 12/16 个 API、候选差异 0；原始三次 b600 分别生成 152/169/203 个测试，均覆盖 16/16 个 API，候选差异为 0/1/1（有效差异 0/0/1*，其中 1* 为 `np.inf` 输入下待确认的跨版本 NaN 模式差异；无效差异 0/1/0，为比较器对复无穷大的误报）。L3+ 的统一比较器 b600 ×5 均覆盖 16/16 API，测试数 182.60 ± 14.22、轮次 9.80 ± 0.84、墙钟耗时 624.61 ± 22.63 秒，候选/有效/无效为 5/5/0，且 5 条均为同类待确认环境差异；b1800 生成 458 个测试、444 个含 FFT 测试、覆盖 16/16 API，候选/有效/无效为 3/3/0；LinAlg b600 对照生成 186 个测试、8 个 `np.linalg` API、0 候选，4 个 invalid tests 两版本均为 `Singular matrix`。新增 7 条候选经最小测试重跑与 NumPy 2.5.5 复核，均与 2.2.2 一致、与 1.26.4 不同。系统化探测确认 #30909（`ifft2`/`irfft2`/`hfft` 忽略 `out`）已在 NumPy 2.5.0 中修复，空 `axes` 行为属于已知上游问题族，2.6.0rc1 已修复多轴 `s` 的次要数值问题，并提交了候选契约缺陷 #33824。
+主要定量结果是：b100 生成 33 个测试、覆盖 12/16 个 API、候选差异 0；原始三次 b600 分别生成 152/169/203 个测试，均覆盖 16/16 个 API，候选差异为 0/1/1（有效差异 0/0/1*，其中 1* 为 `np.inf` 输入下待确认的跨版本 NaN 模式差异；无效差异 0/1/0，为比较器对复无穷大的误报）。L3+ 的统一比较器 b600 ×5 均覆盖 16/16 API，测试数 182.60 ± 14.22、轮次 9.80 ± 0.84、墙钟耗时 624.61 ± 22.63 秒，候选/有效/无效为 5/5/0，且 5 条均为同类待确认环境差异；b1800 生成 458 个测试、444 个含 FFT 测试、覆盖 16/16 API，候选/有效/无效为 3/3/0；LinAlg b600 对照生成 186 个测试、8 个 `np.linalg` API、0 候选，4 个 invalid tests 两版本均为 `Singular matrix`。新增 7 条候选经最小测试重跑与 NumPy 2.5.5 复核，均与 2.2.2 一致、与 1.26.4 不同。系统化探测确认 #30909（`ifft2`/`irfft2`/`hfft` 忽略 `out`）已在 NumPy 2.5.0 中修复，空 `axes` 行为属于已知上游问题族，2.6.0rc1 已修复多轴 `s` 的次要数值问题，并提交了候选契约缺陷 #33824。另于 2026-12-25 完成 3 次默认 216 API 池 b600 重复对照：测试数 271/322/271（288.00 ± 29.44）、轮次 15/18/15（16.00 ± 1.73）、墙钟耗时 613.0/629.62/606.97 秒（616.53 ± 11.73）、覆盖官方清单 200/203/200 个 API 名（均值 201.0/214，93.9%；并集 203/214，94.9%）、候选差异 2/3/0 共 5 条（去重 3 类：`np.delete` #28824、`np.diagflat` #16477/#27783 为 1.26.4 已知上游问题且在 2.x 已修复；`np.trunc` 为 NumPy 2.1 有意的 API 变更 PR #26766），无无效差异。
 
-Triage 共形成 7 条记录：1 条已确认（上游 #30909，已修复，未重复提交）、1 条已提交待确认（#33824，截至 2026-12-24 open、无维护者反馈）、1 条非缺陷（比较器误报）、4 条待确认（2 条设计差异、1 条环境差异、1 条已知空 `axes` 上游问题）。环境差异记录现包含 10 条同类候选（含 L3+ 7 条；统一比较器 FFT 运行 8 条），均为待确认状态，不按独立 bug 计数。本报告没有复现论文 47/39/23 的全量数字，也没有宣称发现或确认新 bug；#33824 的最终分类仍待上游维护者判断。总体而言，FFT 扩展验证了 ArrayDiff 流程适配新 API 类别的可行性，并提供了可复现的定量基线、triage 记录和上游 issue 交付物。
+Triage 共形成 9 条记录：3 条已确认（上游 #30909 已修复；默认池 `np.delete`/`np.diagflat` 对应 #28824、#16477/#27783，均为已知上游问题、2.x 已修复，未重复提交；默认池 `np.trunc` 对应 NumPy 2.1 有意的 API 变更 PR #26766，不是 bug，未重复提交）、1 条已提交待确认（#33824，截至 2026-12-24 open、无维护者反馈）、1 条非缺陷（比较器误报）、4 条待确认（2 条设计差异、1 条环境差异、1 条已知空 `axes` 上游问题）。环境差异记录现包含 10 条同类候选（含 L3+ 7 条；统一比较器 FFT 运行 8 条），均为待确认状态，不按独立 bug 计数。本报告没有复现论文 47/39/23 的全量数字，也没有宣称发现或确认新 bug；#33824 的最终分类仍待上游维护者判断。总体而言，FFT 扩展验证了 ArrayDiff 流程适配新 API 类别的可行性，并提供了可复现的定量基线、triage 记录和上游 issue 交付物。
 
 ## 10. 交付物与复现指南
 
@@ -660,6 +699,23 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-l3plus-linalg-b600 \
 
 批次结果与 7 条新增候选的复核记录见 4.5、5.5、6.3 节和 `notes/command-log.md`；候选重跑产物 `results/l3plus_triage_20261224/` 由各最小测试在 2.2.2、1.26.4 与隔离 2.5.5 下分别生成。
 
+#### 10.2.8 默认 216 API 池 b600 重复对照（2026-12-25）
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+for tag in default_api_b600 default_api_b600_repeat2 default_api_b600_repeat3; do
+  mkdir -p "results/$tag"
+  MSYS_NO_PATHCONV=1 docker run --rm --name "arraydiff-${tag}" \
+    -e PYTHONPATH=/hook -e ARRAYDIFF_COMPARE_FIX=1 \
+    --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+    --mount "src=D:/paper reproduction/arraydiff-l3/results/$tag,target=/target,type=bind" \
+    arraydiff-numpy-222-1264 -b 600 -i 6 -m 16 -r /target \
+    > "results/${tag}_run.log" 2>&1
+done
+```
+
+三次运行结果：退出码均为 0；`statistics.csv` 分别为 `round=15, time=613.0, test_count=271, invalid_test_count=2`（`ga_DIFm0qg0`）、`round=18, time=629.62, test_count=322, invalid_test_count=9`（`ga_FHJ6wJMe`）、`round=15, time=606.97, test_count=271, invalid_test_count=8`（`ga_iT2e3Exi`）；`reports/bugs/bugs.csv` 候选分别为 2 条（`ch_Lr5P6N5Z`、`ch_c0twQOfH`）、3 条（`ch_phzRn051`、`ch_mD3cOGzF`、`ch_B7nOYbS9`）、0 条（无 `reports/bugs/`），详见 4.6、5.6 节与 `triage/20261225-numpy-222-1264-default-delete-diagflat.md`、`triage/20261225-numpy-222-1264-default-trunc-int-out.md`；API 覆盖对照清单由镜像内 `library_data/numpy_functions.csv` 提取至 `results/default_api_b600/official_numpy_functions_216.txt`。
+
 ### 10.3 结果文件索引
 
 | 文件 | 说明 |
@@ -679,12 +735,16 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-l3plus-linalg-b600 \
 | `results/l3plus_linalg_b600_fix_run.log` | L3+ LinAlg b600 对照日志 |
 | `results/l3plus_linalg_b10_pilot_run.log` | LinAlg b10 预检日志 |
 | `results/l3plus_triage_20261224/` | L3+ 7 条候选在 2.2.2/1.26.4/2.5.5 下的最小测试复核产物 |
+| `results/default_api_b600_run.log` | 默认 216 API 池 b600 第 1 次日志（5.6 节） |
+| `results/default_api_b600_repeat2_run.log` | 默认 216 API 池 b600 repeat2 日志（5.6 节） |
+| `results/default_api_b600_repeat3_run.log` | 默认 216 API 池 b600 repeat3 日志（5.6 节） |
+| `results/default_api_b600/official_numpy_functions_216.txt` | 从镜像提取的官方 216 行 API 清单（去重 214 个名称） |
 
 ## 附录
 
 ### 附录 A：完整 triage 记录清单
 
-记录目录与状态规则见 [triage/README.md](../triage/README.md)，记录模板见 [triage/template.md](../triage/template.md)。共 7 条记录：
+记录目录与状态规则见 [triage/README.md](../triage/README.md)，记录模板见 [triage/template.md](../triage/template.md)。共 9 条记录：
 
 | 记录 | 状态 | 分类 | 上游状态与备注 |
 |---|---|---|---|
@@ -695,10 +755,12 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-l3plus-linalg-b600 \
 | [20261224-numpy-222-1264-fft-inf-nan-pattern.md](../triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md) | 待确认 | 环境差异 | `np.inf` 输入下跨版本 NaN/Inf 模式差异；含 L3+ 7 条与干净环境 2 条，共 10 条同类候选；2.5.5 与 2.2.2 一致；未提交 |
 | [20261224-numpy-222-255-fft-empty-axes-out.md](../triage/20261224-numpy-222-255-fft-empty-axes-out.md) | 待确认 | 真实 bug（已知上游问题） | 关联 #28890、#32973、#33654；不重复提交 |
 | [20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md](../triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md) | 已提交 | 待确认（疑似真实 bug） | 已提交 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)；截至 2026-12-24 open，无 labels/comments；关联 PR [#33826](https://github.com/numpy/numpy/pull/33826) 因 AI policy 被关闭未合并 |
+| [20261225-numpy-222-1264-default-delete-diagflat.md](../triage/20261225-numpy-222-1264-default-delete-diagflat.md) | 已确认 | 真实 bug（已知上游问题，2.x 已修复） | 默认 216 API 池 b600 第 1、2 次重复的 `np.delete`/`np.diagflat` 候选：`np.delete` [numpy/numpy#28824](https://github.com/numpy/numpy/issues/28824)（1.26.4 未初始化内存，2.2.2 已修复，维护者 not planned）；`np.diagflat` [numpy/numpy#16477](https://github.com/numpy/numpy/issues/16477) / [#27783](https://github.com/numpy/numpy/issues/27783)（PR #27807 在 2.x 修复，未回溯 1.26.x）；均未重复提交 |
+| [20261225-numpy-222-1264-default-trunc-int-out.md](../triage/20261225-numpy-222-1264-default-trunc-int-out.md) | 已确认 | 设计差异（NumPy 2.1 有意的 API 变更，非 bug） | 默认 216 API 池 b600 repeat2 的 `np.trunc` 整数输入配整数 `out` 差异：1.26.4 报 casting 错误，2.2.2 成功；上游 PR [#26766](https://github.com/numpy/numpy/pull/26766) 进入 2.1.0；未提交 |
 
 ### 附录 B：运行 ID、日志与原始 `reports/` 路径
 
-所有运行结果位于仓库本地 `results/`，该目录已被 `.gitignore` 忽略、不进入 git。下表列出官方示例、FFT 主实验、L3+ 增强实验与干净环境复现检查的运行 ID 和关键路径：
+所有运行结果位于仓库本地 `results/`，该目录已被 `.gitignore` 忽略、不进入 git。下表列出官方示例、FFT 主实验、L3+ 增强实验、默认 API 池对照与干净环境复现检查的运行 ID 和关键路径：
 
 | 实验 | 运行 ID | 日志 | 原始 `reports/` 路径 |
 |---|---|---|---|
@@ -717,8 +779,11 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-l3plus-linalg-b600 \
 | L3+ FFT b600 r5 | `ga_WtF1Wm0Y` | [l3plus_b600_fix_r5_run.log](../results/l3plus_b600_fix_r5_run.log) | [statistics.csv](../results/l3plus_b600_fix_r5/ga_WtF1Wm0Y/reports/statistics.csv)；[bugs.csv](../results/l3plus_b600_fix_r5/ga_WtF1Wm0Y/reports/bugs/bugs.csv) 及 `bugs/ch_LYHXmBKu`、`bugs/ch_LYHXmBKu_minimal` |
 | L3+ FFT b1800 | `ga_11rVp35e` | [l3plus_b1800_fix_run.log](../results/l3plus_b1800_fix_run.log) | [statistics.csv](../results/l3plus_b1800_fix/ga_11rVp35e/reports/statistics.csv)；[bugs.csv](../results/l3plus_b1800_fix/ga_11rVp35e/reports/bugs/bugs.csv) 及 `bugs/ch_5dt2pNrB`、`bugs/ch_UEMcYY26`、`bugs/ch_VcZkoE8x` 及各 `_minimal` 目录 |
 | L3+ LinAlg b600 | `ga_iW406Z7s` | [l3plus_linalg_b600_fix_run.log](../results/l3plus_linalg_b600_fix_run.log) | [statistics.csv](../results/l3plus_linalg_b600_fix/ga_iW406Z7s/reports/statistics.csv)（无 `reports/bugs/`） |
+| 默认 216 API 池 b600（第 1 次） | `ga_DIFm0qg0` | [default_api_b600_run.log](../results/default_api_b600_run.log) | [statistics.csv](../results/default_api_b600/ga_DIFm0qg0/reports/statistics.csv)；[bugs.csv](../results/default_api_b600/ga_DIFm0qg0/reports/bugs/bugs.csv) 及 `bugs/ch_Lr5P6N5Z`、`bugs/ch_c0twQOfH` 及各 `_minimal` 目录 |
+| 默认 216 API 池 b600 repeat2 | `ga_FHJ6wJMe` | [default_api_b600_repeat2_run.log](../results/default_api_b600_repeat2_run.log) | [statistics.csv](../results/default_api_b600_repeat2/ga_FHJ6wJMe/reports/statistics.csv)；[bugs.csv](../results/default_api_b600_repeat2/ga_FHJ6wJMe/reports/bugs/bugs.csv) 及 `bugs/ch_phzRn051`、`bugs/ch_mD3cOGzF`、`bugs/ch_B7nOYbS9` 及各 `_minimal` 目录 |
+| 默认 216 API 池 b600 repeat3 | `ga_iT2e3Exi` | [default_api_b600_repeat3_run.log](../results/default_api_b600_repeat3_run.log) | [statistics.csv](../results/default_api_b600_repeat3/ga_iT2e3Exi/reports/statistics.csv)（无 `reports/bugs/`） |
 
-说明：b100、b600 与 L3+ LinAlg b600 未生成 `reports/bugs/`；官方示例三次运行也均未生成 `reports/bugs/`；干净环境官方示例未生成 `reports/bugs/`，干净环境 FFT 冒烟生成 2 条候选差异（见 4.4 节）。L3+ 的 4 次 b600 与 1 次 b1800 各生成 1 条和 3 条候选差异，均归入 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`；LinAlg b10 预检运行 `ga_1lCCpaXK` 位于 `results/l3plus_linalg_b10_pilot/`，候选复核目录为 `results/l3plus_triage_20261224/`。除上表外，前期 pilot 日志位于 `results/pilot_*_run.log`，`out=` 契约探测与参数差异探测结果见 [10.3 结果文件索引](#103-结果文件索引)；完整命令与输出摘要见 [notes/command-log.md](../notes/command-log.md)。
+说明：b100、b600 与 L3+ LinAlg b600 未生成 `reports/bugs/`；默认池 b600 第 3 次重复也未生成 `reports/bugs/`；官方示例三次运行也均未生成 `reports/bugs/`；干净环境官方示例未生成 `reports/bugs/`，干净环境 FFT 冒烟生成 2 条候选差异（见 4.4 节）。L3+ 的 4 次 b600 与 1 次 b1800 各生成 1 条和 3 条候选差异，均归入 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`；LinAlg b10 预检运行 `ga_1lCCpaXK` 位于 `results/l3plus_linalg_b10_pilot/`，候选复核目录为 `results/l3plus_triage_20261224/`。除上表外，前期 pilot 日志位于 `results/pilot_*_run.log`，`out=` 契约探测与参数差异探测结果见 [10.3 结果文件索引](#103-结果文件索引)；完整命令与输出摘要见 [notes/command-log.md](../notes/command-log.md)。
 
 ### 附录 C：术语表
 

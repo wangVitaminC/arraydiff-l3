@@ -746,3 +746,55 @@ MSYS_NO_PATHCONV=1 docker run --rm --entrypoint bash \
   - 结论：全部归入 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md` 的 L3+ 补充章节；状态仍为“待确认 / 环境差异”，未提交上游 issue，不宣称新 bug。
 
 - 更新记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`、`notes/fft-experiment-summary.md`、`report/report.md`、`README.md`、本文件。L3+ 运行结果位于被 `.gitignore` 忽略的 `results/`；`scripts/run_l3plus_experiments.sh` 仍未提交，等待用户决定是否纳入 git。
+
+## 2026-12-25 默认 216 API 池 b600 对照
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+mkdir -p results/default_api_b600
+MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-default-api-b600 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_COMPARE_FIX=1 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/default_api_b600,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 600 -i 6 -m 16 -r /target \
+  > results/default_api_b600_run.log 2>&1
+```
+
+结果：`RUN_EXIT=0`；`results/default_api_b600_run.log` 末尾 `doing report works...`；`results/default_api_b600/ga_DIFm0qg0/reports/statistics.csv`：`round=15, time=613.0, max_pop=16, budget=600, test_count=271, invalid_test_count=2`；`reports/bugs/bugs.csv` 有 2 条候选：`ch_Lr5P6N5Z`（`np.diagflat(a1113, k=2)`，shape）、`ch_c0twQOfH`（`np.delete(a1437, 0)`，shape）。2 个 invalid tests 为 `10/ch_Q17SqkjE`、`10/ch_UMw6vXf9`，a/b 两侧 `result.txt=0` 且 `error.txt` 为 `<TRIGGER_ERROR>Singular matrix</TRIGGER_ERROR>`。
+
+API 覆盖与候选复核：
+
+- 从镜像 `/run/library_data/numpy_functions.csv` 提取 216 行（去重 214 个名称）到 `results/default_api_b600/official_numpy_functions_216.txt`；扫描 a-side `test_*.py`（排除 `reports/`、排除常量 `e/inf/euler_gamma/pi/nan/newaxis` 与 `np.savez`）得到 206 个不同名称，其中 200 个在官方清单中（200/214 = 93.5%），另 6 个为 `amax`、`amin`、`conjugate`、`less_equal`、`tri`、`unique`；未覆盖的 14 个清单名称：`bincount`、`corrcoef`、`cross`、`divide`、`histogram`、`linalg.eig`、`linalg.svd`、`linalg.tensorinv`、`linalg.tensorsolve`、`row_stack`、`sinc`、`split`、`swapaxes`、`tensordot`。
+- 候选 1 `10/ch_Lr5P6N5Z`：保存数组显示仅 `a1115` 不同（2.2.2 `(3,3)`、1.26.4 `()`）；最小化后 `np.diagflat(np.float64(1.0), k=2)` 在 2.2.2 返回 `(3,3)`（`[0,2]=1`），1.26.4 返回 `()` 的 `0.0`；宿主 NumPy 2.5.1 返回 `(3,3)`。原因：NumPy 标量 `__array_wrap__` 将结果折叠为标量；上游 issue #16477/#27783，PR #27807 在 2.x 修复，未回溯 1.26.x。
+- 候选 2 `13/ch_c0twQOfH`：保存数组显示仅 `a1907` 不同（2.2.2 `(0,)` 空数组、1.26.4 `()` 未初始化值）；最小化后 `np.delete(np.float64(0.0), 0)` 在 2.2.2 返回 `(0,)`，1.26.4 返回 `()` 且值为未初始化内存（多次观察 `3.0356e-319`、`8.8284e-319`、`6.27e-310`、`6.45057e-319`）；`np.delete(np.sum(np.array([1])), 0)` 在 1.26.4 返回 `0-d int64 130561`；宿主 NumPy 2.5.1 返回 `(0,)`。上游 issue #28824（1.26.4 bug，2.2.2 已修复，维护者于 2025-04-25 以 1.x 不再计划发布关闭为 not planned）。
+- 结论：两条均为 1.26.4 已存在、2.x 已修复的已知上游问题，非新 bug，不重复提交；新增 triage 记录 `triage/20261225-numpy-222-1264-default-delete-diagflat.md`（状态：已确认；分类：真实 bug（已知上游问题））。
+- 更新记录：`triage/20261225-numpy-222-1264-default-delete-diagflat.md`、`report/report.md`、`README.md`、本文件。
+
+## 2026-12-25 默认 216 API 池 b600 重复实验（repeat2、repeat3）
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+for tag in default_api_b600_repeat2 default_api_b600_repeat3; do
+  mkdir -p "results/$tag"
+  MSYS_NO_PATHCONV=1 docker run --rm --name "arraydiff-${tag}" \
+    -e PYTHONPATH=/hook -e ARRAYDIFF_COMPARE_FIX=1 \
+    --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+    --mount "src=D:/paper reproduction/arraydiff-l3/results/$tag,target=/target,type=bind" \
+    arraydiff-numpy-222-1264 -b 600 -i 6 -m 16 -r /target \
+    > "results/${tag}_run.log" 2>&1
+done
+```
+
+结果：两次均 `RUN_EXIT=0`；日志均含 `[arraydiff-hook] non-finite array comparison fix enabled`，无 error/traceback。
+
+| 运行 | 运行 ID | 墙钟(s) | round | test_count | invalid_test_count | 候选 |
+|---|---|---:|---:|---:|---:|---|
+| default_api_b600_repeat2 | `ga_FHJ6wJMe` | 629.62 | 18 | 322 | 9 | 3（`ch_phzRn051`、`ch_mD3cOGzF`、`ch_B7nOYbS9`） |
+| default_api_b600_repeat3 | `ga_iT2e3Exi` | 606.97 | 15 | 271 | 8 | 0（无 `reports/bugs/`） |
+
+三次默认池 b600 汇总：测试数 288.00 ± 29.44，轮次 16.00 ± 1.73，墙钟耗时 616.53 ± 11.73s；覆盖官方清单 200/203/200（均值 201.0/214，93.9%±1.73 个；并集 203/214，94.9%）；三次均未覆盖 11 个 API：`bincount`、`corrcoef`、`divide`、`histogram`、`linalg.eig`、`linalg.svd`、`row_stack`、`sinc`、`split`、`swapaxes`、`tensordot`；`cross`、`linalg.tensorinv`、`linalg.tensorsolve`、`polynomial.polynomial.polycompanion` 为部分运行覆盖；每次均有清单外 6 个名称 `amax`、`amin`、`conjugate`、`less_equal`、`tri`、`unique`。
+
+- repeat2 候选 1/2：`4/ch_phzRn051` 为 `np.delete(a103, 0)`（`a103 = np.sqrt(np.prod(np.roll(np.logspace(...))))` 得到 `np.float64` 标量），`7/ch_mD3cOGzF` 为 `np.diagflat(a304, k=2)`（`a304 = np.arccosh(np.linalg.norm(...))` 得到 `np.float64` 标量）；与第 1 次默认池的 `np.delete`/`np.diagflat` 同属 `np.float64` 标量输入触发，最小复现和上游结论不变（`np.delete(np.float64(0.0), 0)` #28824；`np.diagflat(np.float64(1.0), k=2)` #16477/#27783）。
+- repeat2 候选 3：`8/ch_B7nOYbS9` 为 `np.trunc(a695, out=a697)`，其中 `a695 = np.linspace(-12, -44, 12, dtype="int64")`、`a697 = np.empty((12), dtype="int64", order="F")`；a-side `result.txt=1`，b-side `result.txt=0`，错误为 `Cannot cast ufunc 'trunc' output from dtype('float64') to dtype('int64') with casting rule 'same_kind'`。隔离复现确认：1.26.4 的 `np.trunc(int64_array)` 返回 `float64`，`float64→int64` 的 `out` 触发 same_kind 拒绝；2.2.2 的 `np.trunc(int64_array)` 返回 `int64`（`out` 成功写入 `[-12 ... -44]`）；`float64` 输入配 `int64` 输出在两侧均报同类错误。上游 PR #26766（`ENH: Support integer dtype inputs in rounding functions`，2024-07-23 合并，进入 NumPy 2.1.0）为 `floor`/`ceil`/`trunc` 增加整数/布尔输入循环；issue #19464、文档 issue #27969。宿主 NumPy 2.5.1 与 2.2.2 一致。结论：**有意 API 变更，不是 bug，不提交 issue**；新增 `triage/20261225-numpy-222-1264-default-trunc-int-out.md`（已确认；设计差异（NumPy 2.1 有意的 API 变更））。
+- invalid tests：repeat2 共 9 个（`ch_dfB123oN`、`ch_rpO3m2Yu` 为双侧 `array must not contain infs or NaNs`；`ch_zi98Rv39`、`ch_pUXlmBtQ` 为双侧 `Series must have maximum degree of at least 1.`；其余 5 个 `ch_hT3GF5VU`、`ch_WNV7eXg1`、`ch_AEPG2GrS`、`ch_pXF6WJv1`、`ch_FZfpls9Z` 为双侧 `Singular matrix`）；repeat3 共 8 个（`ch_c6fZ0S0c`、`ch_4Fj8zBG0`、`ch_foN9fsLO`、`ch_QOQECZHx`、`ch_7zlIxCDd`、`ch_lW2eQ7fW`、`ch_DV1J4RUT`、`ch_VYSP1Rml`，均为双侧 `Singular matrix`）。全部为 a/b 两侧相同错误，不是跨版本差异；三次默认池无效差异均为 0。
+- 更新记录：`triage/20261225-numpy-222-1264-default-trunc-int-out.md`、`report/report.md`、`README.md`、`notes/fft-experiment-summary.md`、本文件。默认池三次运行结果位于被 `.gitignore` 忽略的 `results/`。
