@@ -4,7 +4,7 @@
 
 完整实验设计、结果、案例研究和复现命令见 [report/report.md](report/report.md)。
 
-**复现边界**：本项目是 L3 部分复现 + L3+ FFT 扩展，不是论文全量复现。官方 artifact/baseline、差分测试与 triage 已复现；RQ1 LLM 需求迁移未完整复现（2026-12-25 仅完成 5 个国产模型 × 16 个 Octave API 的 80 对单提示词最小试点，不是官方多阶段 `api_matcher.py` 或论文原 5 模型），5 个框架对/模型与 10 小时预算未复现（详见报告第 0 节复现矩阵与 4.8/5.8 节）。2026-12-25 另做 2 次 120 秒脱网 handler 子集接回验证，但官方 fuzzer 运行时不读取 requirement，仅验证 spec→精确 handler 筛选→离线生成→审计接线与 API/参数语法合规性；随后另做 3 arm × 2 seed 共 6 次 120 秒脱网“需求语义进入生成器”小实验，以预设有界规则在内存中 patch handler 采样，只验证规则生效与局部合规性，样本不足以推断检出效果。上述两项均不构成 LLM 需求提升检出效果的因果证据。结果口径按“测试数 → 候选差异 → 去重行为类别 → 有效/无效输入差异 → 确认 bug”逐级 triage：本项目**新确认 bug 数为 0**，`numpy/numpy#33824` 仍待上游确认；“有效差异”包含待确认的环境差异，不等于 bug。
+**复现边界**：本项目是 L3 部分复现 + L3+ FFT 扩展，不是论文全量复现。官方 artifact/baseline、差分测试与 triage 已复现；RQ1 LLM 需求迁移未完整复现（2026-12-25 仅完成 5 个国产模型 × 16 个 Octave API 的 80 对单提示词最小试点，不是官方多阶段 `api_matcher.py` 或论文原 5 模型），5 个框架对/模型与 10 小时预算未复现（详见报告第 0 节复现矩阵与 4.8/5.8 节）。2026-12-25 另做 2 次 120 秒脱网 handler 子集接回验证，但官方 fuzzer 运行时不读取 requirement，仅验证 spec→精确 handler 筛选→离线生成→审计接线与 API/参数语法合规性；随后另做 3 arm × 2 seed 共 6 次 120 秒脱网“需求语义进入生成器”小实验，以预设有界规则在内存中 patch handler 采样，只验证规则生效与局部合规性，样本不足以推断检出效果；再以新增 `ARRAYDIFF_MAX_ROUNDS` 固定轮次完成 3 arm ×5 seed ×6 轮共 15 次脱网对照（840 tests、0 候选），消除墙钟轮次漂移，但同种子各 arm 仍非严格配对，仍不足以推断检出效果。上述三项均不构成 LLM 需求提升检出效果的因果证据。结果口径按“测试数 → 候选差异 → 去重行为类别 → 有效/无效输入差异 → 确认 bug”逐级 triage：本项目**新确认 bug 数为 0**，`numpy/numpy#33824` 仍待上游确认；“有效差异”包含待确认的环境差异，不等于 bug。
 
 ## 已完成内容
 
@@ -19,6 +19,7 @@
 - 完成 **LLM 需求迁移最小试点**（2026-12-25，非官方多阶段 RQ1 复现）：5 个国产 OpenAI 兼容模型（`deepseek-flash`、`qwen3.8-flash`、`glm-5.3-flash`、`doubao-seed-2-2-turbo-261215`、`kimi-k3`）×16 个 Octave API ×1 次采样 = 80 对；80/80 HTTP 成功，schema 合法 72/80、映射正确 72/80（schema 合法中 72/72），需求 P/R/F1 为 0.8824/0.8824/0.8824、0.8333/0.8824/0.8571、0.8824/0.8824/0.8824、0.9286/0.7647/0.8387、0.6154/0.4706/0.5333；8/80 因 reasoning 耗尽 `max_tokens=4096` 截断，66/66 条 TP 描述人工抽查语义一致，13 个 FP 均为参考标签边界族；成功响应共 424,752 tokens（prompt 295,182 / completion 129,570），按 10/30/50 元每百万混合单价约 4.25/12.74/21.24 元，以平台账单为准。该试点本身不产生 bug 结论，不改变“新确认 bug 数为 0”的口径。
 - 完成 **LLM 试点 handler 子集接回验证**（2026-12-25，脱网、无 LLM API 调用）：由冻结 raw 记录生成参考 spec 与 LLM 共识 spec，扩展 `sitecustomize.py` 支持 `ARRAYDIFF_LLM_SPEC_PATH` 精确匹配 handler 类（保留 13 个创建 handler，目标 13 个操作 handler，精确匹配不误伤 `Sinh`/`Sind` 等），两 spec 各运行 1 次 120 秒 MOSA（固定种子 `20261225`、`PYTHONHASHSEED=0`、`ARRAYDIFF_COMPARE_FIX=1`、`-b 120 -i 5 -m 8`）。两次均退出码 0、32 tests、0 invalid、0 候选、14/16 目标 API 覆盖（`np.convolve`/`np.linalg.inv` 未调用）、111 次目标 API 调用、0 次意外 NumPy 调用；可观测参数审计 present/absent 为参考 58/22、共识 64/16，语法违规 0。两 spec 映射 16/16 相同、handler 池相同，同种子 31/32 测试文件字节一致，唯一不同仅交换两个独立赋值语句顺序；官方 fuzzer 不读取 requirement，因此只验证接线/合规性，不能证明需求语义提升检出，也不计入 37 次统计。
 - 完成 **需求语义进入生成器小实验**（2026-12-25，脱网、无 LLM API 调用）：新增 `ARRAYDIFF_REQUIREMENT_SEMANTICS=1` 运行时内存 patch，在不修改官方 artifact/Docker 的前提下按冻结 spec 将已映射 `dynamic_range`/`static_range` 需求约束 `Sum/Mean/All/Max` 的 `axis`、`Sort` 的 `axis`、`Convolve` 的 `mode`、`Diff` 的 `n`/`axis`、共识 `Diag` 的 `k`（创建 handler 的 `dtype` 已始终显式，仅登记）；3 种模式各 200 个固定样本的确定性探针确认已映射参数显式率 100% 且排除 `None`/负轴。3 arm ×2 seed 共 6 次 120 秒 MOSA（`baseline`、`reference_aware`、`consensus_aware`，种子 `20261225`/`20261226`）均退出码 0、0 invalid、0 候选、0 意外 NumPy 调用，合计 232 tests；已观测 mapped requirement 的 AST 合规率 100%、违规 0，但 aware arm 覆盖 10–14/16 与 baseline 15–16/16 的差异受随机路径、墙钟截断和未调用 `np.convolve` 影响，非严格配对且仅 2 个种子，不能推断需求语义改善检出，不计入 37 次统计。
+- 完成 **需求语义固定轮次 ×5 种子对照**（2026-12-25，脱网、无 LLM API 调用）：新增可选 `ARRAYDIFF_MAX_ROUNDS` 固定轮次 hook（`-b` 保留为安全时间上限，提前触发时 warning），pilot 验证 3 轮/32 tests/0 invalid 后，完成 3 arm ×5 seed ×6 轮共 15 次 MOSA（种子 `20261225`–`20261229`，`-b 600 -i 5 -m 8`）；全部无 early-stop，每次 56 tests，合计 840 tests、7 invalid（均为两侧同错 `Singular matrix`）、0 候选、0 意外 NumPy 调用（官方 `Empty` 的 `np.empty` 已补入审计 allowlist 并重审）。`statistics.csv` time 均值：baseline `163.58 ± 10.83` 秒、reference_aware `169.91 ± 11.82` 秒、consensus_aware `177.77 ± 34.83` 秒；覆盖 15.80 ± 0.45 / 15.00 ± 1.73 / 15.00 ± 1.22（满分 16），目标调用 362.60 ± 57.49 / 243.60 ± 52.82 / 258.20 ± 42.55；固定轮次消除墙钟轮次漂移，但同种子仍非严格 CRN，5 种子不足以推断检出效果，不产生 bug 结论，不计入 37 次统计。
 - 用 178 个固定用例在 NumPy 2.2.2、2.5.5、2.6.0rc1 上探测 `out=` 契约。
 - 形成 9 条 triage 记录，并向 NumPy 上游提交 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)（当前 open；维护者 `ngoldbaum` 2026-12-24 评论质疑文本疑似 AI 生成且缺少真实影响分析，未确认 bug；关联 PR #33826 因 AI policy 被关闭未合并）。
 
@@ -40,15 +41,16 @@
 | 路径 | 内容 |
 |---|---|
 | [report/report.md](report/report.md) | L3 复现与扩展报告（摘要、基线、FFT 扩展、结果、triage、讨论、附录） |
-| [scripts/arraydiff_subset_hook/](scripts/arraydiff_subset_hook/) | FFT handler（`fft_handlers.py`）、可选比较器修复（`array_compare.py`、`sitecustomize.py`）、需求语义内存 patch（`requirement_semantics.py`） |
+| [scripts/arraydiff_subset_hook/](scripts/arraydiff_subset_hook/) | FFT handler（`fft_handlers.py`）、可选比较器修复、固定种子/固定轮次支持（`sitecustomize.py`）、需求语义内存 patch（`requirement_semantics.py`） |
 | [scripts/run_l3plus_experiments.sh](scripts/run_l3plus_experiments.sh) | L3+ 增强实验批次脚本（4×b600 FFT、b1800 FFT、LinAlg b600 对照） |
 | [scripts/run_ablation_experiments.sh](scripts/run_ablation_experiments.sh) | 600 秒离线机制消融脚本（`RANDOM`、`no_semantic`、`no_custom_fitness`，均 `--network none`；支持可选 `ARRAYDIFF_SEED`） |
 | [scripts/fft_out_contract_probe.py](scripts/fft_out_contract_probe.py) | 178 个固定用例的 FFT `out=` 契约探测 |
 | [scripts/fft_param_diff_probe.py](scripts/fft_param_diff_probe.py) | FFT 参数差异探测 |
 | [scripts/llm_pilot_migrate.py](scripts/llm_pilot_migrate.py) | LLM 需求迁移最小试点（单提示词、结构化 JSON、dry-run/汇总；key 仅从环境变量读取） |
-| [scripts/llm_pilot_to_fuzzer.py](scripts/llm_pilot_to_fuzzer.py) | 冻结试点输出 → handler 选择 spec（参考/共识）、离线 AST 审计与对比汇总 |
+| [scripts/llm_pilot_to_fuzzer.py](scripts/llm_pilot_to_fuzzer.py) | 冻结试点输出 → handler 选择 spec（参考/共识）、离线 AST 审计（allowlist 含官方 `Empty` 的 `np.empty`）与对比汇总 |
 | [scripts/requirement_semantics_probe.py](scripts/requirement_semantics_probe.py) | 需求语义确定性 handler 采样探针（200 固定样本） |
-| [scripts/analyze_requirement_semantics.py](scripts/analyze_requirement_semantics.py) | 聚合 6 份需求语义运行审计 JSON |
+| [scripts/run_requirement_semantics_fixed_rounds.sh](scripts/run_requirement_semantics_fixed_rounds.sh) | 固定轮次 ×3 arm ×5 seed 脱网批次脚本（可选环境变量覆盖、逐运行审计与聚合） |
+| [scripts/analyze_requirement_semantics.py](scripts/analyze_requirement_semantics.py) | 聚合需求语义审计 JSON（含 arm 均值/样本标准差汇总） |
 | [notes/requirement-semantics-experiment.md](notes/requirement-semantics-experiment.md) | 需求语义进入生成器小实验：规则、探针、运行、审计与边界 |
 | [notes/llm-pilot-protocol.md](notes/llm-pilot-protocol.md) | LLM 最小试点冻结协议、参考标签与费用估算 |
 | [notes/llm-pilot-fuzzer-validation.md](notes/llm-pilot-fuzzer-validation.md) | LLM 试点 handler 子集接回验证：实现、命令、结果、可观测参数审计与边界 |
@@ -173,6 +175,21 @@
 - AST 审计：已观测的 mapped requirement（`sum/mean/sort/all/max.dim`、`conv.shape`、`diff.k/dim`、`diag.k`、`zeros/ones/eye.class`）均显式出现、违规 0；`conv.shape` 在两个 aware arm 的 120 秒运行中因未调用 `np.convolve` 无 fuzzer 观察，由探针覆盖（200/200 显式，`full`/`same`/`valid` 均出现）。
 - 边界：同种子各 arm 因随机数消耗不同不是严格配对；aware arm 覆盖与目标调用数低于 baseline，并受 `reference_aware` seed25 仅 3 轮 32 tests、未调用 `np.convolve` 等影响；2 个种子不足以推断检出效果，**不产生 bug 结论**，不计入 37 次主统计，0 次 LLM API 调用/0 token 成本，**新确认 bug 数仍为 0**。
 
+### 需求语义固定轮次 ×5 种子对照（2026-12-25，脱网）
+
+为消除 120 秒墙钟截断造成的轮次漂移，`sitecustomize.py` 新增可选 `ARRAYDIFF_MAX_ROUNDS`（完成固定轮次即停，`-b` 仍为安全上限；若时间预算先到则输出 warning）。Pilot（`baseline`、seed `20261225`、3 轮、`-b 300`）得到 `round=3, time=87.8, tests=32, invalid=0`，无 early-stop；随后 3 个 arm ×5 个种子（`20261225`–`20261229`）×6 轮共 15 次，统一 `--network none`、`PYTHONHASHSEED=0`、`ARRAYDIFF_COMPARE_FIX=1`、`-b 600 -i 5 -m 8`。详见报告 5.8.3 节与 [notes/requirement-semantics-experiment.md](notes/requirement-semantics-experiment.md) 第五节。
+
+| Arm（5 seeds） | 轮次 | `statistics.csv` time(s) | 测试数 | invalid/次（合计） | 覆盖/16 | 目标调用/次（合计） | 候选 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `baseline` | 6.00 ± 0.00 | 163.58 ± 10.83 | 56.00 ± 0.00 | 0.40 ± 0.55（2） | 15.80 ± 0.45 | 362.60 ± 57.49（1813） | 0 |
+| `reference_aware` | 6.00 ± 0.00 | 169.91 ± 11.82 | 56.00 ± 0.00 | 0.40 ± 0.55（2） | 15.00 ± 1.73 | 243.60 ± 52.82（1218） | 0 |
+| `consensus_aware` | 6.00 ± 0.00 | 177.77 ± 34.83 | 56.00 ± 0.00 | 0.60 ± 0.55（3） | 15.00 ± 1.22 | 258.20 ± 42.55（1291） | 0 |
+
+- 15 次均退出码 0、完成 6 轮/56 tests、无 early-stop warning；`statistics.csv` time 合计 2556.30 秒（批次墙钟约 2595 秒），合计 840 tests、7 invalid、0 候选；7 个 invalid 均为 A/B 两侧同错 `Singular matrix`，不是跨版本差异。
+- 首次审计将官方 `Empty` 创建类为 `out` 生成的 `np.empty` 误记为意外调用（8/15 runs，共 30 次）；已将该调用加入 `ALLOWED_NP_CALLS` 并只重审 15 份审计（未重跑 fuzzer），重审后 `unexpected_np_calls` 全空。
+- 5 seeds 聚合 AST 审计中所有已观测 mapped requirement 的 `violations=0`，但该口径是语法/取值类型合规（`dynamic` 接受负整数/`None`），不等于非负轴语义；baseline 值仍含 `sort.dim` 的 `None`/负轴、`diff.dim` 的 `-1`、`diff.k` 的 `0` 等，aware arm 值分布已收紧。
+- 固定轮次消除了本轮墙钟轮次漂移，但同种子各 arm 的 RNG 消耗路径不同，仍非严格 CRN；aware arm 覆盖（15.00）与目标调用（243.60/258.20）仍低于 baseline（15.80/362.60），5 种子不足以推断检出效果，**不产生 bug 结论**；不计入 37 次主统计，0 次 LLM API 调用/0 token 成本，**新确认 bug 数仍为 0**。
+
 ## Triage 与上游状态
 
 Triage 记录共 9 条，状态规则见 [triage/README.md](triage/README.md)：
@@ -228,7 +245,7 @@ for seed in 20261225 20261226 20261227 20261228 20261229; do
 done
 ```
 
-`out=` 契约探测、NumPy 2.5.5/2.6.0rc1 隔离安装、L3+、默认 216 API 池 b600 对照、离线消融（含固定种子 5 种子）、LLM 最小试点（10.2.10 节）、handler 子集接回验证（10.2.11 节）与需求语义进入生成器小实验（10.2.12 节）命令见报告 10.2.3–10.2.12 节；完整实验命令与输出摘要记录在 [notes/command-log.md](notes/command-log.md)。
+`out=` 契约探测、NumPy 2.5.5/2.6.0rc1 隔离安装、L3+、默认 216 API 池 b600 对照、离线消融（含固定种子 5 种子）、LLM 最小试点（10.2.10 节）、handler 子集接回验证（10.2.11 节）、需求语义进入生成器小实验（10.2.12 节）与固定轮次 ×5 种子对照（10.2.13 节）命令见报告 10.2.3–10.2.13 节；完整实验命令与输出摘要记录在 [notes/command-log.md](notes/command-log.md)。
 
 LLM 最小试点（需先在用户级环境变量配置 5 家 API key；脚本 dry-run 不发起请求）：
 
@@ -261,6 +278,13 @@ cd "D:/paper reproduction/arraydiff-l3"
   scripts/analyze_requirement_semantics.py
 ```
 
+需求语义固定轮次 ×5 种子对照（离线，不调用 LLM API；3 arm ×5 seed ×6 轮共 15 次，批次约 43 分钟，完整参数见报告 10.2.13 节）：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+bash scripts/run_requirement_semantics_fixed_rounds.sh
+```
+
 ## 干净环境复现检查
 
 2026-12-24 在全新容器和全新输出目录中运行了官方示例与 FFT 子集 b10 冒烟（不覆盖既有主实验结果）：
@@ -279,7 +303,7 @@ cd "D:/paper reproduction/arraydiff-l3"
 - 命令日志：[notes/command-log.md](notes/command-log.md)
 - LLM 最小试点协议：[notes/llm-pilot-protocol.md](notes/llm-pilot-protocol.md)
 - LLM 试点 handler 子集接回验证：[notes/llm-pilot-fuzzer-validation.md](notes/llm-pilot-fuzzer-validation.md)
-- 需求语义进入生成器小实验：[notes/requirement-semantics-experiment.md](notes/requirement-semantics-experiment.md)
+- 需求语义进入生成器小实验（含固定轮次 ×5 种子对照）：[notes/requirement-semantics-experiment.md](notes/requirement-semantics-experiment.md)
 - 运行机制笔记：[notes/fuzzer-mechanics.md](notes/fuzzer-mechanics.md)
 - Issue 草稿与状态：[notes/issue-draft-fft-out-wrong-shape-broadcast.md](notes/issue-draft-fft-out-wrong-shape-broadcast.md)
 - 上游 issue：<https://github.com/numpy/numpy/issues/33824>

@@ -13,6 +13,37 @@ def _merge_values(dst, src):
         dst[key] += int(count)
 
 
+def _number(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _describe(values):
+    nums = [x for x in (_number(v) for v in values) if x is not None]
+    if not nums:
+        return {"n": 0, "mean": None, "std": None, "min": None, "max": None}
+    mean = sum(nums) / len(nums)
+    if len(nums) > 1:
+        std = (sum((x - mean) ** 2 for x in nums) / (len(nums) - 1)) ** 0.5
+    else:
+        std = 0.0
+    return {
+        "n": len(nums),
+        "mean": round(mean, 2),
+        "std": round(std, 2),
+        "min": round(min(nums), 2),
+        "max": round(max(nums), 2),
+    }
+
+
+def _describe_cell(desc):
+    if not desc["n"]:
+        return "-"
+    return f"{desc['mean']:.2f} ± {desc['std']:.2f} [{desc['min']:.2f}–{desc['max']:.2f}]"
+
+
 def _load_audit(path, arm, seed):
     data = json.loads(path.read_text(encoding="utf-8"))
     return {
@@ -120,6 +151,15 @@ def main():
             "tests_invalid": sum(r["tests_invalid"] for r in arm_runs),
             "target_api_calls_total": sum(r["target_api_calls_total"] for r in arm_runs),
             "candidate_bug_rows": sum(r["candidate_bug_rows"] for r in arm_runs),
+            "metric_summary": {
+                "round": _describe(r["statistics"].get("round") for r in arm_runs),
+                "time": _describe(r["statistics"].get("time") for r in arm_runs),
+                "tests_total": _describe(r["tests_total"] for r in arm_runs),
+                "tests_invalid": _describe(r["tests_invalid"] for r in arm_runs),
+                "target_apis_covered": _describe(r["target_apis_covered"] for r in arm_runs),
+                "target_api_calls_total": _describe(r["target_api_calls_total"] for r in arm_runs),
+                "candidate_bug_rows": _describe(r["candidate_bug_rows"] for r in arm_runs),
+            },
             "target_coverage_by_run": [
                 {"seed": r["seed"], "covered": r["target_apis_covered"], "missing": r["target_apis_missing"]}
                 for r in sorted(arm_runs, key=lambda x: x["seed"])
@@ -146,6 +186,19 @@ def main():
     )
 
     lines = ["# Requirement semantics experiment audit summary", ""]
+    lines.append("## Arm metric summary")
+    lines.append("")
+    lines.append("| arm | n | round | time(s) | tests | invalid | coverage | target calls | candidates |")
+    lines.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+    for arm in arms:
+        metrics = arm_summary[arm]["metric_summary"]
+        lines.append(
+            f"| {arm} | {arm_summary[arm]['runs']} | {_describe_cell(metrics['round'])} | "
+            f"{_describe_cell(metrics['time'])} | {_describe_cell(metrics['tests_total'])} | "
+            f"{_describe_cell(metrics['tests_invalid'])} | {_describe_cell(metrics['target_apis_covered'])} | "
+            f"{_describe_cell(metrics['target_api_calls_total'])} | {_describe_cell(metrics['candidate_bug_rows'])} |"
+        )
+    lines.append("")
     lines.append("## Runs")
     lines.append("")
     lines.append("| arm | seed | tests | invalid | coverage | missing | target calls | candidates |")

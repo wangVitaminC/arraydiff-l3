@@ -1188,3 +1188,58 @@ done
 - 更新文档：`notes/requirement-semantics-experiment.md`、`report/report.md`（第 0 节、摘要、4.9、5.8.2、8.1–8.3、表 12 注、9、10.1、10.2.12、10.3）、`README.md`、本文件。
 - 边界与状态：同种子各 arm 因 RNG 消耗不同不是严格配对；aware arm 覆盖 10–14/16 低于 baseline 15–16/16，受墙钟截断（reference seed25 3 轮 32 tests）和未覆盖 API 影响；2 个种子不足以推断检出效果，不产生 bug 结论。**新确认 bug 数仍为 0**；实验完成时未 commit/push。
 - 提交与推送（用户后续指示“提交并推送”）：提交 `914c419`（`Add requirement-semantics handler sampling experiment`，8 files changed）。`git push origin main` 两次因无法连接 `github.com:443` 超时失败（`curl https://github.com`、`https://api.github.com` 亦超时）；改用已验证认证可用的 SSH 443 推送：`git push ssh://git@ssh.github.com:443/wangVitaminC/arraydiff-l3.git main`，结果 `e6c50ed..914c419 main -> main`；`git ls-remote` 核对远端 `refs/heads/main` 为 `914c41935dda97d3b95caa198ab541e2838928a7`。
+
+## 2026-12-25 需求语义固定轮次 ×5 种子对照实验（脱网，无 LLM API 调用）
+
+- 批准与范围：用户先要求“增加固定轮次或更多种子的对照实验”，只读分析并给出方案后回复“按方案执行”。不修改官方 artifact/Docker；新增可选 `ARRAYDIFF_MAX_ROUNDS` hook：完成指定轮次即停，`-b` 保留为安全时间上限，若时间预算先于轮次达到则输出 warning；目标为消除 120 秒墙钟截断导致的轮次漂移。
+- 代码实现：`scripts/arraydiff_subset_hook/sitecustomize.py` 新增 `_fixed_round_limit()`（只接受正整数，未设置不改变行为），在 `import chromosome.base as base` 后 patch `ga.base.GA.is_end`；`self.round >= max_rounds` 时返回 `True`，否则调用原 `is_end`；原时间预算先结束时输出 `[arraydiff-hook] fixed round limit ... not reached; stopping at round ... due to time budget`。新增 `scripts/run_requirement_semantics_fixed_rounds.sh`（3 arm ×5 seed ×6 轮串行 Docker、审计与聚合，支持环境变量覆盖）；`scripts/analyze_requirement_semantics.py` 新增均值/样本标准差（`ddof=1`）与 `Arm metric summary`。`bash -n` 与 `py_compile` 已通过。
+- 运行配置：`baseline` 使用 `spec_reference.json` + `ARRAYDIFF_REQUIREMENT_SEMANTICS=0`；`reference_aware` 使用 `spec_reference.json` + 语义=1；`consensus_aware` 使用 `spec_llm_consensus.json` + 语义=1；统一 `--network none`、`PYTHONHASHSEED=0`、`ARRAYDIFF_COMPARE_FIX=1`、`-i 5 -m 8`，种子 `20261225`–`20261229`。
+- Pilot（1 次，`-b 300`、3 轮、`ARRAYDIFF_FIXED_AUDIT=0`）：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+ARRAYDIFF_FIXED_OUT_DIR=results/requirement_semantics/fixed_rounds_pilot \
+ARRAYDIFF_FIXED_MASTER_LOG=results/requirement_semantics/fixed_rounds_pilot/batch.log \
+ARRAYDIFF_FIXED_SEEDS=20261225 ARRAYDIFF_FIXED_ARMS=baseline \
+ARRAYDIFF_FIXED_MAX_ROUNDS=3 ARRAYDIFF_FIXED_BUDGET=300 \
+ARRAYDIFF_FIXED_AUDIT=0 bash scripts/run_requirement_semantics_fixed_rounds.sh
+```
+
+  - Pilot 结果：`baseline_20261225`，run ID `ga_259Ricc5`；`statistics.csv` `round=3, time=87.8, budget=300, test_count=32, invalid_test_count=0`；批次 22:37:15–22:38:54（98s），日志含 `[arraydiff-hook] fixed round limit enabled: 3`，无 early-stop warning；退出码 0。
+- Full matrix（15 次，`-b 600`、6 轮；批次 `2026-12-25T22:39:04+08:00` 开始、`2026-12-25T23:22:19+08:00` 完成，墙钟约 2595s，`failed=0`）：
+
+```bash
+bash scripts/run_requirement_semantics_fixed_rounds.sh
+```
+
+  - 全部 15 次退出码 0、完成 6 轮、每次 56 tests；日志均含 `fixed round limit enabled: 6`，两个 aware arm 含 `requirement semantics active from ...`，baseline 不含；无 `stopping at round ... due to time budget` warning。
+  - `statistics.csv` time 合计 2556.30s；合计 840 tests、7 invalid、0 candidate bug rows；重审后 0 unexpected NumPy 调用；目标 API 调用合计 4322。
+  - 每 arm 均值 ± 样本标准差：
+    - `baseline`（5 runs）：time `163.58 ± 10.83` [146.30–174.37]s；tests `56.00 ± 0.00`；invalid `0.40 ± 0.55`（合计 2）；覆盖 `15.80 ± 0.45`；目标调用 `362.60 ± 57.49`（合计 1813）；候选 0；time 合计 817.91s。
+    - `reference_aware`（5 runs）：time `169.91 ± 11.82` [150.07–180.14]s；tests `56.00 ± 0.00`；invalid `0.40 ± 0.55`（合计 2）；覆盖 `15.00 ± 1.73`；目标调用 `243.60 ± 52.82`（合计 1218）；候选 0；time 合计 849.56s。
+    - `consensus_aware`（5 runs）：time `177.77 ± 34.83` [144.08–235.50]s；tests `56.00 ± 0.00`；invalid `0.60 ± 0.55`（合计 3）；覆盖 `15.00 ± 1.22`；目标调用 `258.20 ± 42.55`（合计 1291）；候选 0；time 合计 888.83s。
+  - 逐运行 coverage/missing：baseline 仅 seed28 缺 `np.linalg.inv`（15/16）；reference seed26 缺 `np.convolve,np.all,np.trace,np.linalg.inv`（12/16）、seed27 缺 `np.linalg.inv`（15/16）；consensus seed26 缺 `np.convolve`、seed27 缺 `np.all`、seed28 缺 `np.reshape,np.max,np.linalg.inv`；其余运行均 16/16。
+  - 7 个 invalid tests（baseline 2、reference 2、consensus 3）均为 A/B 两侧同错：`a_error=b_error=<TRIGGER_ERROR>Singular matrix</TRIGGER_ERROR>`、`a_result=b_result=0`，不是跨版本差异或候选 bug。
+- 审计 allowlist 修正与重审：首次审计发现 15 份结果中 8 次运行出现 `unexpected_np_calls={"np.empty": ...}`（合计 30 次：baseline 7、reference 5、consensus 18）。只读检查确认来源为官方 `Empty` 创建类（`create_array.py:368`、`base.py:1065-1067`）为支持 `out` 的 handler 生成缓冲区，属于 `ALLOWED_NP_CALLS` 漏列；已将 `"np.empty"` 加入 `scripts/llm_pilot_to_fuzzer.py`，只重跑 15 份审计与聚合（未重跑 fuzzer），输出 `results/requirement_semantics/fixed_rounds/reaudit.log`（含 `REAUDIT SUMMARY DONE`），`unexpected_np_calls` 全部为 `{}`。
+- 重审与聚合命令：
+
+```bash
+for seed in 20261225 20261226 20261227 20261228 20261229; do
+  for arm in baseline reference_aware consensus_aware; do
+    if [ "$arm" = "consensus_aware" ]; then spec=spec_llm_consensus.json; else spec=spec_reference.json; fi
+    /d/Python312/python.exe scripts/llm_pilot_to_fuzzer.py audit \
+      --run-dir "results/requirement_semantics/fixed_rounds/runs/${arm}_${seed}" \
+      --spec "results/llm_pilot_to_fuzzer/specs/$spec" \
+      --output "results/requirement_semantics/fixed_rounds/audits/${arm}_${seed}.json" \
+      > "results/requirement_semantics/fixed_rounds/audits/${arm}_${seed}.log" 2>&1
+  done
+done
+/d/Python312/python.exe scripts/analyze_requirement_semantics.py \
+  --audits-dir results/requirement_semantics/fixed_rounds/audits \
+  --output-dir results/requirement_semantics/fixed_rounds
+```
+
+- 需求审计聚合（5 seeds，`present/observations`）：baseline `sum.dim 73/86`、`mean.dim 73/104`、`sort.dim 104/104`、`conv.shape 30/49`、`zeros.class 154/154`、`ones.class 185/185`、`all.dim 77/113`、`diff.k 93/140`、`diff.dim 92/140`、`max.dim 67/126`、`eye.class 159/159`；reference_aware `80/81`、`84/89`、`64/64`、`30/30`、`97/97`、`165/165`、`42/42`、`88/88`、`88/88`、`98/104`、`122/122`；consensus_aware `68/73`、`108/109`、`52/52`、`19/19`、`157/157`、`118/118`、`50/50`、无 `diff.k`、`91/91`、`63/64`、`98/98`、`diag.k 107/107`。所有已观测 mapped requirement 的 `violations=0`，但该口径为 AST 语法/取值类型合规（`dynamic` 接受整数/负整数/`None`），不等于非负轴语义；baseline 值仍见 `sort.dim` 的 `None:14`/`-1:17`、`diff.dim` 的 `-1:47`、`diff.k` 的 `0:36` 等，aware arm 值分布已收紧（详见 `summary.md`）。
+- 产物：`results/requirement_semantics/fixed_rounds_pilot/`（pilot 输出与 `batch.log`）、`results/requirement_semantics/fixed_rounds/`（15 runs、日志、15 份重审 JSON/日志、`summary.json`、`summary.md`、`batch.log`、`reaudit.log`、`summarize.log`），均 gitignored。
+- 更新文档：`notes/requirement-semantics-experiment.md`（新增第五节、旧产物索引改为第六节）、`notes/command-log.md`、`report/report.md`、`README.md`。
+- 边界与状态：固定轮次在本轮消除墙钟截断且无 early-stop，但同种子各 arm 的 RNG 消耗路径不同，不是严格 CRN；5 seeds 下 aware arm 覆盖/目标调用仍低于 baseline（15.00 vs 15.80；243.60/258.20 vs 362.60），不足以推断需求语义提升或降低检出，**不产生 bug 结论**。本轮 15 次不计入前序 37 次有效主实验统计（23792.05s / 9483 tests / 69 候选）；0 次 LLM API 调用、0 token 成本；**新确认 bug 数仍为 0**。未 commit/push，等待用户指示。

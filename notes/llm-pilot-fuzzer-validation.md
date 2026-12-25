@@ -89,7 +89,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-llm-spec-cons
 
 - 两次运行日志开头均显示 `random seed set: 20261225`、`LLM spec loaded`、`non-finite array comparison fix enabled`、`input requirement aware: True`、`algorithm: MOSA`；`--network none`，无 LLM API 调用、无 token 成本。
 - 32/32 测试两边 `result.txt` 均为 `1`（`statistics.csv` `invalid_test_count=0`），无 error/traceback；两次运行均无 `reports/bugs/bugs.csv`（候选差异 0）。
-- `unexpected_np_calls` 为空：除 16 个目标 API 与允许的创建/保存 API（`np.array`、`np.savez`、`np.full`、`np.identity`、`np.tri`、`np.arange`、`np.linspace`、`np.logspace`、`np.atleast_*`）外，没有其他 `np.*` 调用。
+- `unexpected_np_calls` 为空：除 16 个目标 API 与允许的创建/保存 API（`np.array`、`np.savez`、`np.full`、`np.empty`、`np.identity`、`np.tri`、`np.arange`、`np.linspace`、`np.logspace`、`np.atleast_*`）外，没有其他 `np.*` 调用。注：本次 2 轮未观测到 `np.empty`；后续固定轮次实验确认官方 `Empty` 创建类会为 `out` 生成 `np.empty`，已将该调用补入 `ALLOWED_NP_CALLS` 并重审，不影响本次结果。
 
 ### 3.2 目标 API 覆盖（两次运行相同）
 

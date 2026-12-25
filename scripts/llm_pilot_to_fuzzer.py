@@ -108,6 +108,7 @@ ALLOWED_NP_CALLS = set(API_TO_CALL.values()) | {
     "np.array",
     "np.savez",
     "np.full",
+    "np.empty",
     "np.identity",
     "np.tri",
     "np.arange",

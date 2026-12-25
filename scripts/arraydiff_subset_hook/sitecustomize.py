@@ -40,6 +40,19 @@ def _handler_names(handler_factory):
     return set(code.co_names) | set(code.co_freevars)
 
 
+def _fixed_round_limit():
+    raw = os.environ.get("ARRAYDIFF_MAX_ROUNDS", "").strip()
+    if not raw:
+        return None
+    try:
+        limit = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"ARRAYDIFF_MAX_ROUNDS must be a positive integer, got {raw!r}") from exc
+    if limit <= 0:
+        raise ValueError(f"ARRAYDIFF_MAX_ROUNDS must be a positive integer, got {raw!r}")
+    return limit
+
+
 def _llm_spec_classes():
     raw = os.environ.get("ARRAYDIFF_LLM_SPEC_PATH", "").strip()
     if not raw:
@@ -74,7 +87,15 @@ def _install_hooks():
     enable_fft = os.environ.get("ARRAYDIFF_ENABLE_FFT", "").strip() == "1"
     fix_compare = os.environ.get("ARRAYDIFF_COMPARE_FIX", "").strip() == "1"
     req_semantics = os.environ.get("ARRAYDIFF_REQUIREMENT_SEMANTICS", "").strip() == "1"
-    if tokens is None and not enable_fft and not fix_compare and not spec_path and not req_semantics:
+    max_rounds = _fixed_round_limit()
+    if (
+        tokens is None
+        and not enable_fft
+        and not fix_compare
+        and not spec_path
+        and not req_semantics
+        and max_rounds is None
+    ):
         return
 
     cwd = os.getcwd()
@@ -98,6 +119,27 @@ def _install_hooks():
                 flush=True,
             )
             raise
+
+    if max_rounds is not None:
+        import ga.base as ga_base
+
+        original_is_end = ga_base.GA.is_end
+
+        def is_end(self):
+            if self.round >= max_rounds:
+                return True
+            ended = original_is_end(self)
+            if ended:
+                print(
+                    f"[arraydiff-hook] fixed round limit {max_rounds} not reached; "
+                    f"stopping at round {self.round} due to time budget",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            return ended
+
+        ga_base.GA.is_end = is_end
+        print(f"[arraydiff-hook] fixed round limit enabled: {max_rounds}", file=sys.stderr, flush=True)
 
     if fix_compare:
         import array_compare
