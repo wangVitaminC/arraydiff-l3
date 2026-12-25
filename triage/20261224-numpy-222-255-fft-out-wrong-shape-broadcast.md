@@ -159,3 +159,11 @@ MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/envs/py_310_numpy_222
 - 版本矩阵补充：宿主 NumPy 2.5.1 主复现同样返回 `out`、`shape=(4,3)`、无异常；隔离 NumPy 2.5.5 与 2.6.0rc1 再次确认 `is_out=True`、`shape=(4,3)`、4 行均为 `fft(x)` 广播副本；Docker 内 NumPy 1.26.4 对 `out=` 抛 `TypeError: fft() got an unexpected keyword argument 'out'`（`out` 参数尚未引入，不能作为行为对照）。
 - 外部对照：宿主 SciPy 1.18.0 的 `scipy.fft.fft` / `fftn` 同样不接受 `out` 关键字（`TypeError: fft() got an unexpected keyword argument 'out'`），因此 SciPy 不能作为 `out` 契约的直接对照；本条的内部一致性证据改为同版本 `wrong_shape_axis`、`wrong_shape_other_axis` 用例均报错，而 size-1 未变换轴的 `wrong_shape_broadcastable` 不报错。
 - 证据链状态：最小复现、5 个 NumPy 版本（1.26.4 无 `out`、2.2.2、2.5.1、2.5.5、2.6.0rc1）、178 用例探测、`_raw_fft` 源码位置、上游 issue 状态与 #33826 关闭原因均已记录；未做 `git bisect`。
+
+## 上游跟进（2026-12-25 复查）
+
+- 复查方式：`curl https://api.github.com/repos/numpy/numpy/issues/33824`、`.../issues/33824/comments`、`.../pulls/33826`、`.../issues/33826/comments` 与 `.../issues/33826/timeline`（2026-12-25）。
+- issue 状态：`state=open`、labels 为空、`comments=1`、`updated_at=2026-12-24T14:21:52Z`（创建于 `09:02:04Z`）。
+- 维护者评论：NumPy maintainer `ngoldbaum` 于 `2026-12-24T14:21:52Z` 评论原文：“The issue text appears to be AI-generated and there is no analysis about real-world impact.”
+- 关联 PR：numpy/numpy#33826 于 `2026-12-24T11:56:00Z` 创建，`11:56:14Z` 被 bot 标记 `00 - Bug`；`jorenham` 于 `11:59:35Z` 评论 “They have not yet been reviewed by a human” 并引用 NumPy AI policy，随即关闭 PR（created → closed 约 3 分 35 秒，`merged=false`，无 review comment）。关闭原因是 AI policy / 人工审核流程，不是对补丁技术内容或 bug 是否成立的评审结论。
+- 影响与定位：维护者评论既不是“确认 bug”，也不是“明确否认 bug”；它指出 issue 文本疑似 AI 生成且缺少真实影响分析。因此本条状态保持“已提交 / 待确认（疑似真实 bug）”，但对外必须注明上游反馈；不宣称已确认新 bug。若后续长期无回复或被明确否认，应将本条降级为“待确认行为/设计差异”。后续不在 issue 下补充 AI 生成内容，也不重复提交 AI 生成 PR；如维护者要求，再以人工撰写的真实影响说明（如具体下游代码受错误形状影响）作简短回应。

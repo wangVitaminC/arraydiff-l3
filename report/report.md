@@ -10,6 +10,8 @@
 
 本项目的性质应准确表述为：**L3——ArrayDiff 测试引擎与差分测试流程的部分复现；L3+——FFT API 类别扩展、契约探测与上游问题核验**。它不是论文全量复现：未调用 LLM API，未复现 RQ1 的 LLM 需求迁移，也未运行 5 个框架对、5 个模型和 10 小时预算下的完整实验。
 
+结果口径（避免把候选数误读为 bug 数）：**37 次有效运行 → 9483 个测试 → 69 条候选差异（68 有效 / 1 无效）→ 去重行为类别**：其中 65 条同类记录为 `np.inf` 输入下的跨版本 NaN/Inf 模式差异（待确认/环境差异），默认 216 API 池 3 类问题均为已知上游问题或 API 变更，1 条为比较器误报。依次经有效/无效输入差异复核后，**本项目新确认 bug 数为 0**；`numpy/numpy#33824` 已提交但仍待上游确认（2026-12-24 维护者评论质疑 issue 文本疑似 AI 生成且缺少真实影响分析，未确认也未否认）。
+
 | 论文内容 | 当前状态 | 证据 | 缺口 |
 |---|---|---|---|
 | 官方 artifact / baseline | 已复现 | 2,771,009 个文件校验；Docker 镜像与 3 组官方示例；NumPy-27902 核验 | — |
@@ -17,11 +19,11 @@
 | 5 个框架对 / 5 个模型 / 10 小时预算 | 部分/未复现 | 仅 NumPy 2.2.2 vs 1.26.4 单一 CPU 框架对；b100/b600/b1800 | 无 CuPy/GPU、Octave、跨架构框架对及 5 模型 |
 | 差分测试与 triage | 已复现并扩展 | 37 次有效运行、9483 个测试、9 条 triage 记录 | 消融每组 3 次无种子重复并完成 5 种子 ×3 组固定种子运行，但跨配置不是严格配对（同种子第 0 轮部分内容共享、RNG 路径不同、墙钟截断轮次不同），未与基线配对，统计支撑仍有限 |
 | 新 API 类别扩展 | 已扩展 | FFT 16 个 handler、178 个固定契约用例 | 仅系统扩展一个 API 类别；LinAlg 仅作对照 |
-| 上游工作 | 有提交与核验 | 已提交 #33824（open）；核实 #30909/#30910、#28824、#16477/#27783、#26766 | #33824 尚待维护者确认，不是已确认新 bug |
+| 上游工作 | 有提交与核验 | 已提交 #33824（open，维护者评论质疑 AI 文本与影响分析）；核实 #30909/#30910、#28824、#16477/#27783、#26766 | #33824 尚待维护者确认，不是已确认新 bug |
 
 ## 摘要
 
-本报告完成 ArrayDiff（FSE 2026）L3 部分复现与 FFT 扩展，不是论文全量复现（边界见第 0 节）。校验 Zenodo v2 artifact、运行 3 组官方示例并核验 NumPy-27902；为 FFT 类别新增 16 个 handler，在 NumPy 2.2.2 vs 1.26.4 上完成 b100 1 次、b600 3 次主实验，并开展 L3+ 增强实验（统一比较器 b600 ×5、b1800 FFT、LinAlg b600 对照）。统一比较器 b600 ×5 均覆盖 16/16 API，测试数 182.60 ± 14.22，候选差异 5 条且全部为 `np.inf` 输入下的跨版本非有限值模式差异（待确认，非比较器误报）；b1800 生成 458 个测试、3 条同类候选；LinAlg 对照 0 候选、4 个 invalid tests 两版本均为 `Singular matrix`。178 个 `out=` 用例确认 #30909 已修复，并提交 numpy/numpy#33824（open，待确认）。另完成 3 次默认 216 API 池 b600 重复对照：测试数 288.00 ± 29.44、轮次 16.00 ± 1.73、覆盖官方清单均值 201.0/214 个 API 名（93.9%，并集 203/214），候选差异 2/3/0 共 5 条（去重 3 类：`np.delete` #28824、`np.diagflat` #16477/#27783 为 1.26.4 已存在且 2.x 已修复的已知上游问题；`np.trunc` #26766 为 NumPy 2.1 有意的 API 变更），无无效差异，非新 bug。另在 `--network none` 脱网条件下完成 3 组 600 秒机制消融，每组 3 次独立重复（共 9 次）：`RANDOM` 测试数 299.33 ± 39.26、候选 15 条（5.00 ± 3.61/次，均为同一类 `np.inf` 环境差异）；关闭语义检查 `-e` 测试数 299.33 ± 39.26、invalid tests 43.33 ± 4.73/次（合计 130 个，均为两侧相同输入错误）、候选 2 条（同为该类环境差异）；关闭 custom fitness `-n` 测试数 231.33 ± 83.86、候选 4 条（1.33 ± 2.31/次，同为该类环境差异）。9 次运行均覆盖 16/16 API。另完成固定种子 5 种子（`20261225`–`20261229`）×3 组共 15 次 600 秒离线机制消融：`RANDOM` 测试数 298.20 ± 35.25、候选 20 条（4.00 ± 1.87/次），`no_semantic` 测试数 274.40 ± 34.84、invalid tests 40.80 ± 7.09/次（合计 204 个，均为两侧同错）、候选 3 条（0.60 ± 0.89/次），`no_custom_fitness` 测试数 271.00 ± 51.00、候选 11 条（2.20 ± 1.64/次）；15 次均覆盖 16/16 API，34 条候选全部为同类 `np.inf` 环境差异并在隔离 NumPy 2.5.5 下与 2.2.2 一致。该批次不是严格配对设计：每个种子下 `RANDOM` 与 `no_custom_fitness` 第 0 轮共享 16/33 个相同内容测试（ID 不同），且官方墙钟截断仍导致同种子内三组轮次差 1–3。全部实验 LLM API 调用和 token 成本均为 0。
+本报告完成 ArrayDiff（FSE 2026）L3 部分复现与 FFT 扩展，不是论文全量复现（边界见第 0 节）。校验 Zenodo v2 artifact、运行 3 组官方示例并核验 NumPy-27902；为 FFT 类别新增 16 个 handler，在 NumPy 2.2.2 vs 1.26.4 上完成 b100 1 次、b600 3 次主实验，并开展 L3+ 增强实验（统一比较器 b600 ×5、b1800 FFT、LinAlg b600 对照）。统一比较器 b600 ×5 均覆盖 16/16 API，测试数 182.60 ± 14.22，候选差异 5 条且全部为 `np.inf` 输入下的跨版本非有限值模式差异（待确认，非比较器误报）；b1800 生成 458 个测试、3 条同类候选；LinAlg 对照 0 候选、4 个 invalid tests 两版本均为 `Singular matrix`。178 个 `out=` 用例确认 #30909 已修复，并提交 numpy/numpy#33824（open；维护者质疑 AI 生成文本/缺影响分析，待确认）。另完成 3 次默认 216 API 池 b600 重复对照：测试数 288.00 ± 29.44、轮次 16.00 ± 1.73、覆盖官方清单均值 201.0/214 个 API 名（93.9%，并集 203/214），候选差异 2/3/0 共 5 条（去重 3 类：`np.delete` #28824、`np.diagflat` #16477/#27783 为 1.26.4 已存在且 2.x 已修复的已知上游问题；`np.trunc` #26766 为 NumPy 2.1 有意的 API 变更），无无效差异，非新 bug。另在 `--network none` 脱网条件下完成 3 组 600 秒机制消融，每组 3 次独立重复（共 9 次）：`RANDOM` 测试数 299.33 ± 39.26、候选 15 条（5.00 ± 3.61/次，均为同一类 `np.inf` 环境差异）；关闭语义检查 `-e` 测试数 299.33 ± 39.26、invalid tests 43.33 ± 4.73/次（合计 130 个，均为两侧相同输入错误）、候选 2 条（同为该类环境差异）；关闭 custom fitness `-n` 测试数 231.33 ± 83.86、候选 4 条（1.33 ± 2.31/次，同为该类环境差异）。9 次运行均覆盖 16/16 API。另完成固定种子 5 种子（`20261225`–`20261229`）×3 组共 15 次 600 秒离线机制消融：`RANDOM` 测试数 298.20 ± 35.25、候选 20 条（4.00 ± 1.87/次），`no_semantic` 测试数 274.40 ± 34.84、invalid tests 40.80 ± 7.09/次（合计 204 个，均为两侧同错）、候选 3 条（0.60 ± 0.89/次），`no_custom_fitness` 测试数 271.00 ± 51.00、候选 11 条（2.20 ± 1.64/次）；15 次均覆盖 16/16 API，34 条候选全部为同类 `np.inf` 环境差异并在隔离 NumPy 2.5.5 下与 2.2.2 一致。该批次不是严格配对设计：每个种子下 `RANDOM` 与 `no_custom_fitness` 第 0 轮共享 16/33 个相同内容测试（ID 不同），且官方墙钟截断仍导致同种子内三组轮次差 1–3。全部实验 LLM API 调用和 token 成本均为 0。
 
 ## 1. 引言与目标
 
@@ -504,7 +506,7 @@ L3+ 的 7 条新候选（r2–r5 各 1 条 + b1800 3 条）在 `results/l3plus_t
 | `fftn` `inf+finite*j` 比较器误报 | 非缺陷 | 无效输入或测试问题 | 否 |
 | `np.inf` 输入下跨版本 NaN/Inf 模式差异 | 待确认 | 环境差异 | 否（记录包含原始 repeat3、干净环境、L3+、离线消融 9 次与固定种子 5 种子 15 次共 65 条同类候选） |
 | 空 `axes=()` 下返回输入/忽略 `out`/`IndexError` | 待确认 | 已知上游问题（#28890、#32973、#33654） | 否（不重复提交） |
-| 错误形状 `out` 在 size-1 未变换轴上被广播接受 | 已提交 | 待确认（疑似真实 bug） | 是：numpy/numpy#33824（open） |
+| 错误形状 `out` 在 size-1 未变换轴上被广播接受 | 已提交 | 待确认（疑似真实 bug；上游评论质疑 AI 文本/缺影响分析） | 是：numpy/numpy#33824（open） |
 | 默认 216 API 池 `np.delete`/`np.diagflat` 标量输入差异 | 已确认 | 真实 bug（已知上游问题，2.x 已修复） | 否（已有 #28824、#16477/#27783） |
 | 默认 216 API 池 `np.trunc` 整数输入配整数 `out` 差异 | 已确认 | 设计差异（NumPy 2.1 有意的 API 变更，非 bug） | 否（已有 PR #26766） |
 
@@ -545,7 +547,7 @@ L3+ 的 7 条新候选（r2–r5 各 1 条 + b1800 3 条）在 `results/l3plus_t
 
 - 标题：`BUG: fft functions silently accept wrong-shaped out arrays when an untransformed axis has length 1`
 - 链接：<https://github.com/numpy/numpy/issues/33824>
-- 提交时间：2026-12-24；当前状态：open，labels 为空，comments 0（截至 2026-12-24）
+- 提交时间：2026-12-24；当前状态：open，labels 为空，comments 1（截至 2026-12-25，维护者评论质疑 AI 生成文本且缺少真实影响分析）
 - 来源：178 个固定 `out=` 契约用例中的 `wrong_shape_broadcastable`（1D API）和 `restricted_axes_broadcastable_wrong_shape`（2D/ND API）。
 
 最小复现（输入、实际行为与期望行为）：
@@ -577,7 +579,7 @@ print(np.__version__, r is out, r.shape)
 - 源码定位：NumPy 2.5.5 `numpy/fft/_pocketfft.py` 的 `_raw_fft`（约 58–101 行）对非空 `out` 仅检查 `len(shape) != a.ndim or shape[axis] != n_out`，未检查其他轴长度是否等于结果形状；随后直接调用 `ufunc(a, fct, axes=[(axis,), (), (axis,)], out=out)`，未变换轴输入长度为 1 时 ufunc 广播规则允许错误形状被接受并重复写入同一结果。
 - 版本边界：`out` 参数自 NumPy 2.x 引入，因此 1.26.4 不能运行该复现；在已测的 2.2.2、2.5.1、2.5.5、2.6.0rc1 上主复现均存在。未做 `git bisect` 定位首次引入 commit；2.6.0rc1 上同源的 `nontrivial_s_size1_axis_out` 数值错误已由 PR #32973 修复，但 `_raw_fft` 的错误形状广播路径仍未修复。
 - 上游状态：`open`，等待维护者确认；分类保持“待确认（疑似真实 bug）”，不表述为“已确认新 bug”。
-- 后续维护者反馈与处理结果：截至 2026-12-24，issue 仍为 `open`，没有 labels 或 comments，尚未收到维护者在 issue 下的直接回复、复现确认或补充信息请求。同日出现关联 PR [numpy/numpy#33826](https://github.com/numpy/numpy/pull/33826)（“BUG: Validate full output shape in numpy.fft”，作者 `ege-arhan`），正文写明 `Fixes #33824`；AI Disclosure 说明补丁和测试由 Codex 生成、尚未经人工审核。GitHub bot 添加 label `00 - Bug` 后，numpy member `jorenham` 评论引用 “They have not yet been reviewed by a human” 并提示阅读 [NumPy AI policy](https://numpy.org/devdocs/dev/ai_policy.html)，同日关闭该 PR（state=CLOSED，未合并）。该 PR 未关闭 issue，因此本项目保持“已提交、待确认”的状态；后续仅在维护者要求补充信息时响应，不重复提交 AI 生成 PR。相关记录已同步至 `notes/issue-draft-fft-out-wrong-shape-broadcast.md` 与 triage 记录。
+- 后续维护者反馈与处理结果（截至 2026-12-25）：issue 仍为 `open`、无 labels、`comments=1`、`updated_at=2026-12-24T14:21:52Z`。NumPy maintainer `ngoldbaum` 于 `2026-12-24T14:21:52Z` 评论：“The issue text appears to be AI-generated and there is no analysis about real-world impact.” 因此上游既未确认也未否认该 bug，但对该 issue 的表述方式和影响分析提出质疑。同日关联 PR [numpy/numpy#33826](https://github.com/numpy/numpy/pull/33826)（“BUG: Validate full output shape in numpy.fft”，作者 `ege-arhan`）于 `11:56:00Z` 创建，正文写明 `Fixes #33824`；AI Disclosure 说明补丁和测试由 Codex 生成、尚未经人工审核。GitHub bot 于 `11:56:14Z` 添加 label `00 - Bug`，numpy member `jorenham` 于 `11:59:35Z` 评论引用 “They have not yet been reviewed by a human” 并提示阅读 [NumPy AI policy](https://numpy.org/devdocs/dev/ai_policy.html)，随即关闭该 PR（created → closed 约 3 分 35 秒，state=CLOSED，未合并，无技术 review 结论）。该 PR 未关闭 issue，因此本项目保持“已提交、待确认（疑似真实 bug）”的状态，并对外注明上游反馈；不宣称已确认新 bug。后续不在 issue 下补充 AI 生成内容、不重复提交 AI 生成 PR，仅在维护者要求时以人工撰写的真实影响说明回应；若长期无回复或被明确否认，将本条降级为“待确认行为/设计差异”。相关记录已同步至 `notes/issue-draft-fft-out-wrong-shape-broadcast.md` 与 triage 记录。
 - 可复用契约用例集：`scripts/fft_out_contract_probe.py` 覆盖 14 个支持 `out=` 的 FFT API、178 个固定用例、18 类用例（`basic_valid`、`wrong_shape_axis`、`wrong_shape_other_axis`、`wrong_shape_broadcastable`、`restricted_axes_broadcastable_wrong_shape`、`n_changed_valid`、`n_changed_wrong_shape`、`wrong_dtype_kind`、`narrower_dtype`、`noncontiguous_out`、`readonly_out`、`alias_input`、`empty_axes_no_out`、`empty_axes_with_out`、`empty_axes_s_empty_with_out`、`nontrivial_s_out`、`nontrivial_s_single_axis_out`、`nontrivial_s_size1_axis_out`），分别检查形状、dtype、轴、`out` 使用/别名、只读/非连续及异常语义。
 
 ### 7.2 跨版本 `np.inf` 输入下的 FFT 输出差异
@@ -621,7 +623,7 @@ print(np.__version__, r is out, r.shape)
 - **生成器与契约探测的覆盖有限**：FFT handler 限制输入数组大小不超过 128，主要使用 `int64`、`float64` 和 `complex128` 等简单 dtype，搜索式生成未必能命中所有 `n/s/axes/norm/out` 组合；178 个固定用例的 `out=` 探测是手工设计的，不是穷尽所有形状、步长、别名、只读、dtype 转换或异常类型的全覆盖，可能遗漏其他契约问题。
 - **比较器与指标口径**：默认仍使用官方 `np.allclose(..., rtol=1e-7, equal_nan=True)`，其复数非有限值行为会在 NumPy 2.2.x 上产生误报；本项目新增的 `ARRAYDIFF_COMPARE_FIX=1` 修复在 b600 repeat3、整个 L3+ 批次（r2–r5、b1800、LinAlg b600）与默认 216 API 池 3 次运行开启，原始 b100/b600/repeat2 保持官方基线，该修复尚未被上游采纳或验证；“有效差异”包含待确认的环境差异，不等于已确认 bug。
 - **未复现全量 RQ1/RQ2**：未重新运行 5 个 LLM 模型的需求迁移和 5 个框架对的完整实验，也未调用 LLM API；artifact 完整性校验和官方示例只能支持“可加载、可运行、最小基线”的结论，不能支持对论文全量数字的复现结论。
-- **上游状态未定**：#33824 截至 2026-12-24 仍为 open、无维护者直接反馈，不能宣称“已确认新 bug”；关联 PR #33826 由第三方用 Codex 生成并被 numpy member 依据 AI policy 关闭（未合并）。#30909 的确认和空 `axes` 问题族的判断基于截至该日期的上游版本与 issue 状态，未来版本变化可能使状态过期。
+- **上游状态未定**：#33824 截至 2026-12-25 仍为 open，2026-12-24 维护者 `ngoldbaum` 评论质疑 issue 文本疑似 AI 生成且缺少真实影响分析，既未确认也未否认 bug，因此不能宣称“已确认新 bug”；关联 PR #33826 由第三方用 Codex 生成，创建约 3 分 35 秒后被 numpy member 依据 AI policy 关闭（未合并，无技术 review 结论）。#30909 的确认和空 `axes` 问题族的判断基于截至该日期的上游版本与 issue 状态，未来版本变化可能使状态过期。
 
 ### 8.3 改进方向
 
@@ -639,7 +641,7 @@ print(np.__version__, r is out, r.shape)
 
 主要定量结果是：b100 生成 33 个测试、覆盖 12/16 个 API、候选差异 0；原始三次 b600 分别生成 152/169/203 个测试，均覆盖 16/16 个 API，候选差异为 0/1/1（有效差异 0/0/1*，其中 1* 为 `np.inf` 输入下待确认的跨版本 NaN 模式差异；无效差异 0/1/0，为比较器对复无穷大的误报）。L3+ 的统一比较器 b600 ×5 均覆盖 16/16 API，测试数 182.60 ± 14.22、轮次 9.80 ± 0.84、墙钟耗时 624.61 ± 22.63 秒，候选/有效/无效为 5/5/0，且 5 条均为同类待确认环境差异；b1800 生成 458 个测试、444 个含 FFT 测试、覆盖 16/16 API，候选/有效/无效为 3/3/0；LinAlg b600 对照生成 186 个测试、8 个 `np.linalg` API、0 候选，4 个 invalid tests 两版本均为 `Singular matrix`。新增 7 条候选经最小测试重跑与 NumPy 2.5.5 复核，均与 2.2.2 一致、与 1.26.4 不同。系统化探测确认 #30909（`ifft2`/`irfft2`/`hfft` 忽略 `out`）已在 NumPy 2.5.0 中修复，空 `axes` 行为属于已知上游问题族，2.6.0rc1 已修复多轴 `s` 的次要数值问题，并提交了候选契约缺陷 #33824。另于 2026-12-25 完成 3 次默认 216 API 池 b600 重复对照：测试数 271/322/271（288.00 ± 29.44）、轮次 15/18/15（16.00 ± 1.73）、墙钟耗时 613.0/629.62/606.97 秒（616.53 ± 11.73）、覆盖官方清单 200/203/200 个 API 名（均值 201.0/214，93.9%；并集 203/214，94.9%）、候选差异 2/3/0 共 5 条（去重 3 类：`np.delete` #28824、`np.diagflat` #16477/#27783 为 1.26.4 已知上游问题且在 2.x 已修复；`np.trunc` 为 NumPy 2.1 有意的 API 变更 PR #26766），无无效差异。同日在 `--network none` 脱网条件下完成 3 组 600 秒机制消融，每组 3 次共 9 次：`RANDOM` 测试数 299.33 ± 39.26、候选 15 条（均为同一类 `np.inf` 环境差异）；关闭语义检查 `-e` 测试数 299.33 ± 39.26、invalid tests 43.33 ± 4.73/次（合计 130 个，均为两侧同错）、候选 2 条（同类环境差异）；关闭 custom fitness `-n` 测试数 231.33 ± 83.86、候选 4 条（同类环境差异）；9 次均覆盖 16/16 API。另于同日加入可选固定种子支持（`ARRAYDIFF_SEED`）并完成 5 个种子（`20261225`–`20261229`）×3 组共 15 次固定种子离线消融（含此前 seed `20261225` 试点 3 次，不重复计入）：`RANDOM` 测试数 298.20 ± 35.25、候选 20 条（4.00 ± 1.87/次）；`no_semantic` 测试数 274.40 ± 34.84、invalid tests 40.80 ± 7.09/次（合计 204 个，均为两侧同错）、候选 3 条（0.60 ± 0.89/次）；`no_custom_fitness` 测试数 271.00 ± 51.00、候选 11 条（2.20 ± 1.64/次）；15 次均覆盖 16/16 API，34 条候选均为同类 `np.inf` 环境差异并在隔离 NumPy 2.5.5 下与 2.2.2 一致。该批次不是严格配对设计：同种子 `RANDOM` 与 `no_custom_fitness` 第 0 轮共享 16/33 个相同内容测试（ID 不同），且墙钟截断导致同种子轮次差 1–3。全部实验 LLM API 调用和 token 成本为 0；37 次有效运行合计 23792.05 秒、9483 个测试、69 条候选（68 有效 / 1 无效）。
 
-Triage 共形成 9 条记录：3 条已确认（上游 #30909 已修复；默认池 `np.delete`/`np.diagflat` 对应 #28824、#16477/#27783，均为已知上游问题、2.x 已修复，未重复提交；默认池 `np.trunc` 对应 NumPy 2.1 有意的 API 变更 PR #26766，不是 bug，未重复提交）、1 条已提交待确认（#33824，截至 2026-12-24 open、无维护者反馈）、1 条非缺陷（比较器误报）、4 条待确认（2 条设计差异、1 条环境差异、1 条已知空 `axes` 上游问题）。环境差异记录现包含 65 条同类候选（含 L3+ 7 条、无种子离线消融 9 次 21 条、固定种子 5 种子 15 次 34 条；统一比较器 FFT 运行 8 条），均为待确认状态，不按独立 bug 计数。本报告没有复现论文 47/39/23 的全量数字，也没有宣称发现或确认新 bug；#33824 的最终分类仍待上游维护者判断。总体而言，FFT 扩展验证了 ArrayDiff 流程适配新 API 类别的可行性，并提供了可复现的定量基线、triage 记录和上游 issue 交付物。
+Triage 共形成 9 条记录：3 条已确认（上游 #30909 已修复；默认池 `np.delete`/`np.diagflat` 对应 #28824、#16477/#27783，均为已知上游问题、2.x 已修复，未重复提交；默认池 `np.trunc` 对应 NumPy 2.1 有意的 API 变更 PR #26766，不是 bug，未重复提交）、1 条已提交待确认（#33824，截至 2026-12-25 open；维护者评论质疑文本疑似 AI 生成且缺少真实影响分析，未确认也未否认）、1 条非缺陷（比较器误报）、4 条待确认（2 条设计差异、1 条环境差异、1 条已知空 `axes` 上游问题）。环境差异记录现包含 65 条同类候选（含 L3+ 7 条、无种子离线消融 9 次 21 条、固定种子 5 种子 15 次 34 条；统一比较器 FFT 运行 8 条），均为待确认状态，不按独立 bug 计数。本报告没有复现论文 47/39/23 的全量数字，也没有宣称发现或确认新 bug；#33824 的最终分类仍待上游维护者判断。总体而言，FFT 扩展验证了 ArrayDiff 流程适配新 API 类别的可行性，并提供了可复现的定量基线、triage 记录和上游 issue 交付物。
 
 ## 10. 交付物与复现指南
 
@@ -906,7 +908,7 @@ done
 | [20261224-numpy-222-1264-fftn-inf-allclose-false-positive.md](../triage/20261224-numpy-222-1264-fftn-inf-allclose-false-positive.md) | 非缺陷 | 无效输入或测试问题 | 官方比较器对复数 `inf + finite*j` 的误报，不是 FFT 功能缺陷；未提交 |
 | [20261224-numpy-222-1264-fft-inf-nan-pattern.md](../triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md) | 待确认 | 环境差异 | `np.inf` 输入下跨版本 NaN/Inf 模式差异；含 L3+ 7 条、干净环境 2 条、无种子离线消融 21 条与固定种子 5 种子 15 次 34 条，共 65 条同类候选；2.5.5 与 2.2.2 一致；未提交 |
 | [20261224-numpy-222-255-fft-empty-axes-out.md](../triage/20261224-numpy-222-255-fft-empty-axes-out.md) | 待确认 | 真实 bug（已知上游问题） | 关联 #28890、#32973、#33654；不重复提交 |
-| [20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md](../triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md) | 已提交 | 待确认（疑似真实 bug） | 已提交 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)；截至 2026-12-24 open，无 labels/comments；关联 PR [#33826](https://github.com/numpy/numpy/pull/33826) 因 AI policy 被关闭未合并 |
+| [20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md](../triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md) | 已提交 | 待确认（疑似真实 bug） | 已提交 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)；截至 2026-12-25 open，无 labels、1 条维护者评论（质疑 AI 生成且缺影响分析）；关联 PR [#33826](https://github.com/numpy/numpy/pull/33826) 因 AI policy 被关闭未合并 |
 | [20261225-numpy-222-1264-default-delete-diagflat.md](../triage/20261225-numpy-222-1264-default-delete-diagflat.md) | 已确认 | 真实 bug（已知上游问题，2.x 已修复） | 默认 216 API 池 b600 第 1、2 次重复的 `np.delete`/`np.diagflat` 候选：`np.delete` [numpy/numpy#28824](https://github.com/numpy/numpy/issues/28824)（1.26.4 未初始化内存，2.2.2 已修复，维护者 not planned）；`np.diagflat` [numpy/numpy#16477](https://github.com/numpy/numpy/issues/16477) / [#27783](https://github.com/numpy/numpy/issues/27783)（PR #27807 在 2.x 修复，未回溯 1.26.x）；均未重复提交 |
 | [20261225-numpy-222-1264-default-trunc-int-out.md](../triage/20261225-numpy-222-1264-default-trunc-int-out.md) | 已确认 | 设计差异（NumPy 2.1 有意的 API 变更，非 bug） | 默认 216 API 池 b600 repeat2 的 `np.trunc` 整数输入配整数 `out` 差异：1.26.4 报 casting 错误，2.2.2 成功；上游 PR [#26766](https://github.com/numpy/numpy/pull/26766) 进入 2.1.0；未提交 |
 

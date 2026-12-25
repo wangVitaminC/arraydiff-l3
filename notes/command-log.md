@@ -973,3 +973,17 @@ done
 - 配对性复核：5 个种子中每种子的三组第 0 轮测试 ID 两两交集为 0；但按内容 SHA-256，`RANDOM` 与 `no_custom_fitness` 每个种子共享 16/33 个字节完全相同的第 0 轮测试内容（ID 不同），`no_semantic` 与这两组的内容交集按 seed25–29 依次为 0/0、2/2、0/0、2/2、1/1。同种子三组轮次差 1–3，墙钟截断导致测试数不同；因此这是方向性重复证据，不是严格配对（common random numbers）实验，不并入无种子 9 次均值。
 - 成本口径（唯一合计，更正重复计数后）：37 次有效运行（不含失败运行）= 无种子等 22 次 14475.67s/5265 tests/35 候选 + 固定种子 15 次 9316.38s/4218 tests/34 候选 = **23792.05s、9483 tests、69 条候选（68 有效 / 1 无效）**，约 6 小时 37 分；全部实验 LLM API 调用 0 次、token 0。
 - 更新记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`、`notes/fft-experiment-summary.md`、`report/report.md`、`README.md`、本文件；复核产物 `results/ablation_seed_triage_20261226_20261229/`（`results/` 不入 git）。
+
+## 2026-12-25 复查上游 #33824 / #33826 与术语口径
+
+- 复核命令（`gh` 不可用，改用 `curl` GitHub REST API + Python 解析）：
+  - `curl -s https://api.github.com/repos/numpy/numpy/issues/33824`
+  - `curl -s https://api.github.com/repos/numpy/numpy/issues/33824/comments`
+  - `curl -s https://api.github.com/repos/numpy/numpy/pulls/33826`
+  - `curl -s https://api.github.com/repos/numpy/numpy/issues/33826/comments`
+  - `curl -s -H "Accept: application/vnd.github+json" https://api.github.com/repos/numpy/numpy/issues/33826/timeline`
+- #33824：`state=open`、labels 为空、`comments=1`、`updated_at=2026-12-24T14:21:52Z`；NumPy maintainer `ngoldbaum` 于 `2026-12-24T14:21:52Z` 评论原文：“The issue text appears to be AI-generated and there is no analysis about real-world impact.”
+- #33826：`state=closed`、`merged=false`、创建 `2026-12-24T11:56:00Z`、关闭 `11:59:35Z`（约 3 分 35 秒）；`11:56:14Z` bot 加 label `00 - Bug`；`jorenham` 评论 “They have not yet been reviewed by a human” 并引用 NumPy AI policy 后关闭；无 review comment、无技术 review 结论。
+- 定位调整：维护者评论既未确认也未否认 bug；triage 状态保持“已提交 / 待确认（疑似真实 bug）”，报告、README、triage 与 issue 草稿均补充该上游反馈；不宣称已确认新 bug，不重复提交 AI 生成 PR，若长期无回复或被否将降级为“待确认行为/设计差异”。
+- 术语口径补充：报告第 0 节与 README 复现边界新增“测试数 → 候选差异 → 去重行为类别 → 有效/无效输入差异 → 确认 bug”漏斗，明确 **新确认 bug 数为 0**；69 条候选中 65 条为同一类 `np.inf` 环境差异、默认池 3 类为已知问题/API 变更、1 条为比较器误报。
+- 更新记录：`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`、`notes/issue-draft-fft-out-wrong-shape-broadcast.md`、`notes/fft-experiment-summary.md`、`report/report.md`、`README.md`、本文件。未新增实验、未调用 LLM API。
