@@ -91,4 +91,5 @@
   - 成功响应 tokens 424,752（prompt 295,182 / completion 129,570；reasoning 122,590）；按 10/30/50 元每百万混合单价约 4.25/12.74/21.24 元，以平台账单为准。
 - 事后人工抽查：66 条 TP 需求描述 66/66 语义一致；1 个类型分歧（zhipu `diff.k` 判 static_range vs 冻结 dynamic_range）；13 个 FP 全属参考标签边界族（diag-extra 5、reshape-extra 5、flag-like 2、max-y 1）。
 - 事后参考敏感度（不替换主口径）：若排除 `mean.all`（17 → 16），五家 P/R/F1 为 deepseek 0.8824/0.9375/0.9091、dashscope 0.8333/0.9375/0.8824、zhipu 0.8824/0.9375/0.9091、ark 0.9286/0.8125/0.8667、moonshot 0.6154/0.5000/0.5517。
-- 产物：`results/llm_pilot_20261225/summary.json`、`summary.csv`、`runs.jsonl`、`description_review.txt`、`analysis_extras.json`、`raw/`、`raw_initial_429/`、`run*.log`、`summarize.log`；完整结果与解释见 `report/report.md` 5.8 节。试点不接 fuzzer、不产生 bug 结论。
+- 产物：`results/llm_pilot_20261225/summary.json`、`summary.csv`、`runs.jsonl`、`description_review.txt`、`analysis_extras.json`、`raw/`、`raw_initial_429/`、`run*.log`、`summarize.log`；完整结果与解释见 `report/report.md` 5.8 节。试点本身不接 fuzzer、不产生 bug 结论。
+- 下游接线验证（2026-12-25，脱网、无 LLM API 调用）：已将上述冻结 raw 结果转为参考/LLM 共识 handler 选择 spec，各运行 1 次 120 秒（两次共 64 tests、0 invalid、0 候选、14/16 API 覆盖），并做 AST 参数语法审计；官方 fuzzer 运行时不读取 requirement，仅验证接线/合规性，不改变本协议冻结口径与 37 次 fuzzer 统计，详见 `report/report.md` 5.8.1 节与 `notes/llm-pilot-fuzzer-validation.md`。

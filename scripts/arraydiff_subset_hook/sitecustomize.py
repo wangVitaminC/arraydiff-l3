@@ -40,11 +40,40 @@ def _handler_names(handler_factory):
     return set(code.co_names) | set(code.co_freevars)
 
 
+def _llm_spec_classes():
+    raw = os.environ.get("ARRAYDIFF_LLM_SPEC_PATH", "").strip()
+    if not raw:
+        return None, raw
+    try:
+        import json
+
+        with open(raw, "r", encoding="utf-8") as f:
+            spec = json.load(f)
+        classes = set()
+        for entry in spec.get("apis", []):
+            for name in entry.get("handler_classes", []) or []:
+                classes.add(str(name))
+        print(
+            f"[arraydiff-hook] LLM spec loaded: {raw} ({len(classes)} handler classes)",
+            file=sys.stderr,
+            flush=True,
+        )
+        return classes, raw
+    except Exception as exc:
+        print(
+            f"[arraydiff-hook] ERROR loading LLM spec {raw}: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return set(), raw
+
+
 def _install_hooks():
     tokens = _subset_tokens()
+    spec_classes, spec_path = _llm_spec_classes()
     enable_fft = os.environ.get("ARRAYDIFF_ENABLE_FFT", "").strip() == "1"
     fix_compare = os.environ.get("ARRAYDIFF_COMPARE_FIX", "").strip() == "1"
-    if tokens is None and not enable_fft and not fix_compare:
+    if tokens is None and not enable_fft and not fix_compare and not spec_path:
         return
 
     cwd = os.getcwd()
@@ -112,6 +141,15 @@ def _install_hooks():
                 lambda: FftFreq(),
                 lambda: FftRealFreq(),
             ])
+        if spec_classes is not None:
+            matched = []
+            for handler_factory in handlers:
+                names = _handler_names(handler_factory)
+                is_create = bool(names & _CREATE_HANDLERS)
+                is_target = bool(names & spec_classes)
+                if is_create or is_target:
+                    matched.append(handler_factory)
+            handlers = matched
         if tokens is not None:
             matched = []
             for handler_factory in handlers:
@@ -132,6 +170,12 @@ def _install_hooks():
     base.AddHandlers = hook
     if enable_fft:
         print("[arraydiff-hook] FFT extension enabled (16 handlers)", file=sys.stderr, flush=True)
+    if spec_classes is not None:
+        print(
+            f"[arraydiff-hook] LLM spec exact handler filter active: {sorted(spec_classes)}",
+            file=sys.stderr,
+            flush=True,
+        )
     if tokens is not None:
         print(f"[arraydiff-hook] API subset active: {tokens}", file=sys.stderr, flush=True)
 

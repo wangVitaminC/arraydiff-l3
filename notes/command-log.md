@@ -1039,3 +1039,67 @@ done
   - 费用估算：按 10/30/50 元每百万 token 混合单价折算约 4.25/12.74/21.24 元；未采集平台实时单价，以各平台账单为准。
 - 更新记录：`report/report.md`（第 0 节、摘要、4.8、5.8、表 12、8.1–8.3、9、10.1–10.3）、`README.md`、`notes/llm-pilot-protocol.md`（追加实际执行结果）、`notes/fft-experiment-summary.md`（区分前序 fuzzer 与 LLM 试点成本口径）、本文件；脚本 `scripts/llm_pilot_migrate.py`；结果目录 `results/llm_pilot_20261225/` 与 `results/llm_pilot_ref/` 均 gitignored。
 - 状态：未 commit / 未 push（用户未指示提交）；本次试点不接 fuzzer、不产生 bug 结论，不改变“新确认 bug 数为 0”。
+
+## 2026-12-25 LLM 试点接回 fuzzer 小预算验证（脱网，无 LLM API 调用）
+
+- 用户确认：在只读分析与计划给出后，用户回复“确认执行”。本任务不调用 LLM API、不产生 token 费用、不修改既有实验结果。
+- 前置只读结论：官方 fuzzer 运行时不读取 `library_data` YAML 或 requirement，需求语义硬编码在 `chromosome/manipulation_array.py`、`create_array.py` 的 handler 中；16 个试点 Octave API 均已有官方 handler。因此本次定位为“spec（mapping + handler_classes + requirements/votes）→ 精确筛选 handler → 小预算离线生成 → AST 审计 API/参数语法合规性”，不宣称重建 IRA-ACG，也不把 requirement metadata 当作运行时语义。
+- 实现改动：
+  - 新增 `scripts/llm_pilot_to_fuzzer.py`：`build` 从 `results/llm_pilot_20261225/raw/*.json` 读取 80 条最终记录，仅使用 `metrics.schema_valid == true` 且 `parsed` 非空的 72 条；多数票映射（16/16 与参考一致），需求票 `None`/`"missing"` 规范为 `"none"` 后与 optional 并集投票，输出 `spec_reference.json`、`spec_llm_consensus.json`、`spec_build_summary.json`；`audit` 解析 `ga_*/**/a/test_*.py` AST 统计目标/意外 np 调用、kwargs、invalid、候选及 requirement 可观测参数；`summarize` 生成 `comparison.json`。
+  - 扩展 `scripts/arraydiff_subset_hook/sitecustomize.py`：新增 `ARRAYDIFF_LLM_SPEC_PATH`；加载 spec 的 `handler_classes` 精确匹配操作 handler，并保留 `_CREATE_HANDLERS` 的 13 个创建 handler；未设置时行为不变。精确匹配避免 `Sin` 误伤 `Sinh`/`Sind`/`SinC`/`SinPi`。
+- 语法检查、构建与 Docker 冒烟（`--network none`）：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+/d/Python312/python.exe -m py_compile scripts/llm_pilot_to_fuzzer.py scripts/arraydiff_subset_hook/sitecustomize.py
+/d/Python312/python.exe scripts/llm_pilot_to_fuzzer.py build
+# Docker 冒烟（挂载 hook 与 specs，--network none）：TOTAL 26 / CREATE 13 / TARGET 13 / OTHER 0
+# BAD Sinh 0 / Sind 0 / SinC 0 / SinPi 0 / Cos 0 / Tan 0
+```
+
+- 构建结果：providers 5、records 80、schema valid 72、invalid 8、valid rate 0.9、mapping_correct_from_metrics 72（schema 合法中 72/72，与参考一致）、reference/consensus active requirement 均 17、consensus_conflict_count 0。
+- 两轮 120 秒脱网 fuzzer（固定种子 `20261225`、`PYTHONHASHSEED=0`、`ARRAYDIFF_COMPARE_FIX=1`、`-b 120 -i 5 -m 8`）：
+
+```bash
+mkdir -p results/llm_pilot_to_fuzzer/run_reference results/llm_pilot_to_fuzzer/run_llm_consensus
+MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-llm-spec-reference \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_LLM_SPEC_PATH=/spec/spec_reference.json \
+  -e ARRAYDIFF_COMPARE_FIX=1 -e ARRAYDIFF_SEED=20261225 -e PYTHONHASHSEED=0 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/llm_pilot_to_fuzzer/specs,target=/spec,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/llm_pilot_to_fuzzer/run_reference,target=/target,type=bind' \
+  arraydiff-numpy-222-1264:latest -b 120 -i 5 -m 8 -r /target \
+  > results/llm_pilot_to_fuzzer/run_reference.log 2>&1
+MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-llm-spec-consensus \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_LLM_SPEC_PATH=/spec/spec_llm_consensus.json \
+  -e ARRAYDIFF_COMPARE_FIX=1 -e ARRAYDIFF_SEED=20261225 -e PYTHONHASHSEED=0 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/llm_pilot_to_fuzzer/specs,target=/spec,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/llm_pilot_to_fuzzer/run_llm_consensus,target=/target,type=bind' \
+  arraydiff-numpy-222-1264:latest -b 120 -i 5 -m 8 -r /target \
+  > results/llm_pilot_to_fuzzer/run_llm_consensus.log 2>&1
+```
+
+- 运行结果：两次均退出码 0，运行目录均为 `ga_259Ricc5`；`statistics.csv`：reference `time=136.33, round=3, max_pop=8, budget=120, test_count=32, invalid_test_count=0`；consensus `time=136.82, round=3, test_count=32, invalid_test_count=0`。日志均含 `random seed set: 20261225`、`LLM spec loaded`、`non-finite array comparison fix enabled`、`input requirement aware: True`、`algorithm: MOSA`、`custom fitness functions: []`。两次均无 `reports/bugs/bugs.csv`（候选差异 0）。
+
+```bash
+/d/Python312/python.exe scripts/llm_pilot_to_fuzzer.py audit \
+  --run-dir results/llm_pilot_to_fuzzer/run_reference \
+  --spec results/llm_pilot_to_fuzzer/specs/spec_reference.json \
+  --output results/llm_pilot_to_fuzzer/audit_reference.json
+/d/Python312/python.exe scripts/llm_pilot_to_fuzzer.py audit \
+  --run-dir results/llm_pilot_to_fuzzer/run_llm_consensus \
+  --spec results/llm_pilot_to_fuzzer/specs/spec_llm_consensus.json \
+  --output results/llm_pilot_to_fuzzer/audit_llm_consensus.json
+/d/Python312/python.exe scripts/llm_pilot_to_fuzzer.py summarize \
+  --reference-audit results/llm_pilot_to_fuzzer/audit_reference.json \
+  --consensus-audit results/llm_pilot_to_fuzzer/audit_llm_consensus.json
+```
+
+- 审计结果（两轮相同）：32 tests、32 valid、0 invalid；目标 API 覆盖 14/16，未覆盖 `np.convolve`、`np.linalg.inv`（handler 已加载）；目标 API 调用 111 次（含创建调用 `zeros` 4、`ones` 8、`eye` 14 共 26 次）；`unexpected_np_calls` 为空；候选 0。调用分布：`np.sin` 16、`np.eye` 14、`np.all` 12、`np.max` 12、`np.sort` 11、`np.transpose` 10、`np.ones` 8、`np.sum` 6、`np.diag` 6、`np.diff` 6、`np.zeros` 4、`np.trace` 3、`np.reshape` 2、`np.mean` 1。
+- 可观测可选参数（AST keyword 层）：`sum` axis 6/keepdims 2；`sort` axis 11/kind 11；`zeros` dtype 4/order 3；`ones` dtype 8/order 7；`diag` k 6；`transpose` axes 8；`all` axis 11/keepdims 3；`trace` offset 3/axis2 3/axis1 1；`max` axis 4；`eye` dtype 14；`mean`/`reshape`/`diff` 无 kwargs。requirement 聚合：reference active 17 / mapped 11 / unmapped 6 / present 58 / absent 22 / violation 0；consensus 17 / 11 / 6 / present 64 / absent 16 / violation 0。`diff` 6 次均为默认调用，故参考 `diff.k→n`、`diff.dim→axis` absent；共识 `diag.k→k` 6/6 为值 4；`conv.shape→mode` 因 API 未覆盖无观察。0 违规仅表示 keyword 语法合规，不代表语义满足 Octave 需求。
+- 两 spec 差异：映射 16/16 相同、handler 类集合相同（26 个 handler）；需求层均 17 条，但共识缺 `mean.all`、`diff.k`（票数 `none`×4/`static_range`×1），新增 `diag.k`（3/3 有效）、`reshape.…`（4/5 有效），其余 15 条一致，0 conflict。
+- 同种子生成内容：31/32 测试文件字节相同；唯一不同 `2/ch_BwHZC2mb/a/test_BwHZC2mb.py` 仅交换 `a8=np.eye(...)` 与 `a9=np.full(...)` 两个独立赋值及返回/保存顺序，原因待确认，未作因果归因。
+- 统计口径：本次为独立接线验证，**不计入前序 37 次有效运行**（23792.05s / 9483 tests / 69 候选）；**新确认 bug 数仍为 0**，无 LLM API 调用或费用。
+- 更新记录：新增 `scripts/llm_pilot_to_fuzzer.py`、`notes/llm-pilot-fuzzer-validation.md`；修改 `scripts/arraydiff_subset_hook/sitecustomize.py`、`report/report.md`（第 0 节、摘要、4.8、表 12、5.8.1、8.1–8.3、9、10.1、10.2.11、10.3）、`README.md`、`notes/llm-pilot-protocol.md`、`notes/fft-experiment-summary.md`、本文件；结果位于 `results/llm_pilot_to_fuzzer/`（gitignored）。
+- 状态：未 commit / 未 push（用户未指示提交）。
