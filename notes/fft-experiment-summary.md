@@ -83,9 +83,9 @@
 - 2.2.2 侧 `a377`：6 个 NaN、22 个 Inf；1.26.4 侧 `a377`：10 个 NaN、22 个 Inf；`real_close=False`、`imag_close=True`；第 0 行索引 1/3/5/7 在 2.x 为有限/零实部 + ±inf 虚部，在 1.26.4 为 `nan` 实部 + ±inf 虚部。
 - 最小复现：`np.fft.fft([0,0,0,0,0,0,np.inf,0])`；2.2.2/2.2.6/2.5.1/2.5.5 输出有限实部 + ±inf 虚部，1.26.4 输出 `nan` 实部 + ±inf 虚部；对 `norm=None/forward/backward/ortho` 均存在同类差异。
 - **NumPy 2.5.5 实际复核**：在隔离目录 `C:/Users/Len/AppData/Local/Temp/arraydiff-numpy255` 安装并运行 PyPI 最新稳定版 NumPy 2.5.5（`numpy.__version__ == '2.5.5'`，`numpy.__file__` 指向隔离目录）。最小复现输出与 2.2.x 一致；用保存的 `a157` 重新计算 `np.fft.fft(a157, norm="forward")`，结果与保存的 2.2.2 侧 `a377` 在 `np.array_equal(..., equal_nan=True)` 下逐元素完全一致，与 1.26.4 侧 `a377` 仍为 `real_close=False`、`imag_close=True`，NaN 数 6 vs 10、Inf 数 22 vs 22。
-- 结论：该差异不是旧版本已修复问题，最新稳定版 2.5.5 仍复现；可能源于 2.0 的 pocketfft 重构（PR `numpy/numpy#25536`），未找到 NumPy 上游直接对应的 issue。
+- 结论：该差异不是旧版本已修复问题，最新稳定版 2.5.5 仍复现；2.0–2.5.5 共享 pocketfft submodule、1.26.4 使用旧 `_pocketfft.c`，疑似源于 2.0 的 pocketfft gufunc 重构（PR `numpy/numpy#25536`），但未做源码级逐调用验证，未找到 NumPy 上游直接对应的 issue。
 - 提交判断：**不建议直接作为 bug issue 提交**。输入含 `np.inf` 时 FFT 结果在数学上未定义，文档未承诺 NaN/Inf 传播模式，维护者很可能将其视为实现细节；若需要上游反馈，只适合考虑低优先级的文档/兼容性询问。当前不提交。
-- 记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`（状态：待确认；分类：环境差异）。
+- 记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`（状态：待确认；分类：未完全归因的环境差异（疑似 #25536））。后续默认生成策略建议过滤或单独标记含 `np.inf`/`np.nan` 的输入；该策略尚未改动官方 handler。
 
 ### 5.3 系统化 `out=` 契约探测（2026-12-24）
 

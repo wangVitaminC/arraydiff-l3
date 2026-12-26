@@ -793,6 +793,26 @@ def write_reports(output_dir: Path, records: list[dict], summary: dict) -> None:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
 
+def parse_pairs(raw_pairs: list[str] | None) -> list[tuple[str, str]] | None:
+    if not raw_pairs:
+        return None
+    pairs = []
+    seen = set()
+    for item in raw_pairs:
+        if ":" not in item:
+            raise ValueError(f"pair must be provider:api, got {item!r}")
+        provider, api = item.split(":", 1)
+        if provider not in PROVIDERS:
+            raise ValueError(f"unknown provider in pair: {provider!r}")
+        if api not in PILOT_APIS:
+            raise ValueError(f"unknown API in pair: {api!r}")
+        if (provider, api) in seen:
+            raise ValueError(f"duplicate pair: {item!r}")
+        seen.add((provider, api))
+        pairs.append((provider, api))
+    return pairs
+
+
 def dry_run(args: argparse.Namespace) -> int:
     library_data = Path(args.library_data)
     catalog = load_catalog(library_data)
@@ -810,10 +830,22 @@ def dry_run(args: argparse.Namespace) -> int:
         if p not in PROVIDERS:
             print(f"unknown provider: {p}", file=sys.stderr)
             return 1
+    try:
+        selected_pairs = parse_pairs(args.pairs)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    pair_mode = selected_pairs is not None
+    if pair_mode:
+        providers = list(dict.fromkeys(p for p, _ in selected_pairs))
+        selected_apis = list(dict.fromkeys(a for _, a in selected_pairs))
+    else:
+        selected_pairs = [(p, a) for p in providers for a in PILOT_APIS]
+        selected_apis = PILOT_APIS
 
     prompt_info = []
     max_prompt_chars = 0
-    for api in PILOT_APIS:
+    for api in selected_apis:
         doc = (library_data / "octave" / f"{api}.yaml").read_text(encoding="utf-8")
         messages = build_messages(api, doc, catalog)
         prompt_chars = sum(len(m["content"]) for m in messages)
@@ -828,7 +860,7 @@ def dry_run(args: argparse.Namespace) -> int:
                 ).hexdigest(),
             }
         )
-    calls = len(providers) * len(PILOT_APIS)
+    calls = len(selected_pairs)
     max_input_tokens_est = int((max_prompt_chars / 3) + 0.999)
     max_total_input_est = max_input_tokens_est * calls
     max_total_output_est = args.max_tokens * calls
@@ -851,6 +883,7 @@ def dry_run(args: argparse.Namespace) -> int:
             }
             for p in providers
         },
+        "selected_pairs": [f"{p}:{a}" for p, a in selected_pairs],
         "temperature": args.temperature,
         "max_tokens": args.max_tokens,
         "max_attempts": args.max_attempts,
@@ -858,7 +891,14 @@ def dry_run(args: argparse.Namespace) -> int:
         "prompt_info": prompt_info,
         "estimate": {
             "calls": calls,
-            "calls_per_provider": len(PILOT_APIS),
+            "calls_per_provider": (
+                {
+                    p: sum(1 for pp, _ in selected_pairs if pp == p)
+                    for p in providers
+                }
+                if pair_mode
+                else len(PILOT_APIS)
+            ),
             "max_prompt_chars": max_prompt_chars,
             "max_input_tokens_upper_est_per_call": max_input_tokens_est,
             "max_total_input_tokens_upper_est": max_total_input_est,
@@ -871,6 +911,7 @@ def dry_run(args: argparse.Namespace) -> int:
     protocol_path.write_text(json.dumps(protocol, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(protocol["estimate"], ensure_ascii=False, indent=2))
     print(f"providers={providers}")
+    print(f"selected_pairs={len(selected_pairs)}")
     print(f"protocol written: {protocol_path}")
     return 0
 
@@ -881,8 +922,19 @@ def run(args: argparse.Namespace) -> int:
     catalog_names = {c["name"] for c in catalog}
     providers = args.providers or list(PROVIDERS)
     providers = [p for p in providers if p in PROVIDERS]
+    try:
+        selected_pairs = parse_pairs(args.pairs)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    pair_mode = selected_pairs is not None
+    if pair_mode:
+        providers_present = list(dict.fromkeys(p for p, _ in selected_pairs))
+    else:
+        selected_pairs = [(p, a) for p in providers for a in PILOT_APIS]
+        providers_present = providers
     missing = [
-        p for p in providers if not os.environ.get(PROVIDERS[p]["key_env"], "")
+        p for p in providers_present if not os.environ.get(PROVIDERS[p]["key_env"], "")
     ]
     if missing:
         print(f"missing API key env vars for providers: {missing}", file=sys.stderr)
@@ -897,16 +949,15 @@ def run(args: argparse.Namespace) -> int:
         return 1
 
     jobs = []
-    for provider in providers:
-        for api in PILOT_APIS:
-            raw_path = raw_dir / f"{provider}__{api}.json"
-            if args.only_missing and raw_path.exists():
-                existing = json.loads(raw_path.read_text(encoding="utf-8"))
-                if existing.get("http_ok"):
-                    continue
-            doc = (library_data / "octave" / f"{api}.yaml").read_text(encoding="utf-8")
-            messages = build_messages(api, doc, catalog)
-            jobs.append((provider, api, messages, doc))
+    for provider, api in selected_pairs:
+        raw_path = raw_dir / f"{provider}__{api}.json"
+        if args.only_missing and raw_path.exists():
+            existing = json.loads(raw_path.read_text(encoding="utf-8"))
+            if existing.get("http_ok"):
+                continue
+        doc = (library_data / "octave" / f"{api}.yaml").read_text(encoding="utf-8")
+        messages = build_messages(api, doc, catalog)
+        jobs.append((provider, api, messages, doc))
     if not jobs:
         print("no jobs to run")
         return 0
@@ -956,7 +1007,12 @@ def run(args: argparse.Namespace) -> int:
             )
     records = load_raw_records(raw_dir)
     records.sort(key=lambda r: (r.get("provider", ""), r.get("api", "")))
-    summary_providers = list(PROVIDERS) if args.only_missing else providers
+    if pair_mode:
+        summary_providers = [
+            p for p in PROVIDERS if any(r.get("provider") == p for r in records)
+        ]
+    else:
+        summary_providers = list(PROVIDERS) if args.only_missing else providers
     summary = summarize(records, summary_providers)
     wall = time.time() - started
     summary["wall_time_s"] = round(wall, 3)
@@ -979,6 +1035,12 @@ def main() -> int:
         help="Output directory (protocol.json, raw/, summary.json, summary.csv)",
     )
     parser.add_argument("--providers", nargs="*", default=None, help="Subset of providers")
+    parser.add_argument(
+        "--pairs",
+        nargs="*",
+        default=None,
+        help="Optional explicit provider:api pairs (e.g. deepseek:diag); default runs full provider x API matrix",
+    )
     parser.add_argument("--temperature", type=float, default=1.0)
     parser.add_argument("--max-tokens", type=int, default=4096)
     parser.add_argument("--max-attempts", type=int, default=3)
@@ -994,7 +1056,8 @@ def main() -> int:
         output_dir = Path(args.output_dir)
         raw_dir = output_dir / "raw"
         records = load_raw_records(raw_dir)
-        summary = summarize(records, list(PROVIDERS))
+        present = {r.get("provider") for r in records}
+        summary = summarize(records, [p for p in PROVIDERS if p in present])
         write_reports(output_dir, records, summary)
         print(json.dumps(summary, ensure_ascii=False, indent=2))
         print(f"summarized {len(records)} raw records; output: {output_dir}")

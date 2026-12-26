@@ -93,3 +93,25 @@
 - 事后参考敏感度（不替换主口径）：若排除 `mean.all`（17 → 16），五家 P/R/F1 为 deepseek 0.8824/0.9375/0.9091、dashscope 0.8333/0.9375/0.8824、zhipu 0.8824/0.9375/0.9091、ark 0.9286/0.8125/0.8667、moonshot 0.6154/0.5000/0.5517。
 - 产物：`results/llm_pilot_20261225/summary.json`、`summary.csv`、`runs.jsonl`、`description_review.txt`、`analysis_extras.json`、`raw/`、`raw_initial_429/`、`run*.log`、`summarize.log`；完整结果与解释见 `report/report.md` 5.8 节。试点本身不接 fuzzer、不产生 bug 结论。
 - 下游接线验证（2026-12-25，脱网、无 LLM API 调用）：已将上述冻结 raw 结果转为参考/LLM 共识 handler 选择 spec，各运行 1 次 120 秒（两次共 64 tests、0 invalid、0 候选、14/16 API 覆盖），并做 AST 参数语法审计；官方 fuzzer 运行时不读取 requirement，仅验证接线/合规性，不改变本协议冻结口径与 37 次 fuzzer 统计，详见 `report/report.md` 5.8.1 节与 `notes/llm-pilot-fuzzer-validation.md`。
+
+## 截断补跑记录（2026-12-26，`max_tokens=8192`；不替换冻结主口径）
+
+- **批准与范围**：2026-12-26 用户明确批准仅补跑上述 8 条 `max_tokens=4096` 截断请求。实现上给 `scripts/llm_pilot_migrate.py` 增加可选 `--pairs provider:api` 精确选择（默认全矩阵行为不变），只对这 8 对、每家 1 次、单并发串行调用，输出到独立目录 `results/llm_pilot_rerun_8_8192_20261226/`，未改写 `results/llm_pilot_20261225/` 冻结主结果。
+- **参数核对**：8 条提示词、系统提示词与 215 API 目录哈希均与原冻结协议一致；仅将单次 `max_tokens` 从 4096 提高到 8192（`temperature=1.0`、`max_attempts=3` 不变）；操作上把 timeout 从 240 s 提高到 600 s，以避免 `deepseek:diag` 原 214.7 s 的请求在新预算下被过短超时中断。8 条 prompt 合计 29,287 tokens，与事前估算一致。`protocol.json` 记录 `calls=8`、`selected_pairs=8`、`timeout_s=600`。
+- **结果（8 次请求，无网络重试，最终 attempts 合计 8）**：8/8 HTTP 200、`finish_reason=stop`、schema 合法、映射正确（8/8）；0 个错误。总 token 51,028（prompt 29,287 / completion 21,741；reasoning 20,604，占 completion 94.8%），低于事前上界 94,823；按 10/30/50 元每百万 token 混合单价约 0.51/1.53/2.55 元（事前上界 0.95/2.84/4.74 元）。延迟合计 356.965 s，平均 44.621 s、最大 82.471 s（8 次串行墙钟约 6 分钟）。
+
+| (provider, API) | finish | 延迟(s) | prompt / completion / reasoning / total tokens | schema 合法 | 映射正确 | 需求 TP/FP/FN | 需求 F1 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `deepseek/diag` | stop | 9.850 | 3,639 / 2,012 / 1,870 / 5,651 | 是 | 是 | 0/1/0 | —（无参考需求） |
+| `zhipu/diag` | stop | 49.347 | 3,569 / 3,299 / 3,115 / 6,868 | 是 | 是 | 0/3/0 | —（无参考需求） |
+| `zhipu/zeros` | stop | 82.471 | 3,485 / 5,307 / 5,193 / 8,792 | 是 | 是 | 1/0/0 | 1.0000 |
+| `ark/zeros` | stop | 58.212 | 3,847 / 3,728 / 3,657 / 7,575 | 是 | 是 | 1/0/0 | 1.0000 |
+| `moonshot/eye` | stop | 38.536 | 3,627 / 2,103 / 1,975 / 5,730 | 是 | 是 | 1/0/0 | 1.0000 |
+| `moonshot/max` | stop | 19.446 | 3,695 / 1,123 / 1,009 / 4,818 | 是 | 是 | 1/0/0 | 1.0000 |
+| `moonshot/mean` | stop | 17.554 | 3,838 / 997 / 776 / 4,835 | 是 | 是 | 4/0/1 | 0.8889 |
+| `moonshot/ones` | stop | 81.549 | 3,587 / 3,172 / 3,009 / 6,759 | 是 | 是 | 1/1/0 | 0.6667 |
+
+- **新采样性质与关键限制**：`temperature=1.0` 下这 8 次是**新的随机采样**，不是对原截断响应的续写；原 4096 记录全部恰好生成 4096 completion/reasoning tokens 并以 `length` 结束，而补跑中 7/8 的 completion 小于 4096（997–3,728），仅 `zhipu/zeros` 为 5,307。因此补跑证明“提高上限后新采样均可完成且合法”，不能证明原截断轨迹只需略增预算即可完成，也不能把 8/8 合法当作 `max_tokens=4096` 截断率在重复采样下的稳定估计。
+- **补跑需求质量**：8 条新输出共 TP 9 / FP 5 / FN 1（微平均 P/R/F1 = 0.6429/0.9000/0.7500）；5 个 FP 为 `deepseek/diag` 的 `k`（1）、`zhipu/diag` 的 `k/m/n`（3）、`moonshot/ones` 的 `like`（1），1 个 FN 为 `moonshot/mean` 缺 `all`，仍都落在原参考标签边界族，无新的明显幻觉；schema 与映射均为 8/8 正确。
+- **事后敏感性（仅作描述，不替换主口径）**：若把冻结 80 对中的 8 条截断记录替换为本次 8192 新采样，逐模型需求 P/R/F1 从 `deepseek` 0.8824/0.8824/0.8824 → 0.8333/0.8824/0.8571、`qwen3.8-flash` 不变（0.8333/0.8824/0.8571）、`glm-5.3-flash` 0.8824/0.8824/0.8824 → 0.7619/0.9412/0.8421、`doubao` 0.9286/0.7647/0.8387 → 0.9333/0.8235/0.8750、`kimi-k3` 0.6154/0.4706/0.5333 → 0.7143/0.8824/0.7895；整体 schema/映射 72/80 → 80/80，微平均 P/R/F1 0.8354/0.7765/0.8049 → 0.8065/0.8824/0.8427。`deepseek` 与 `glm` 因新采样多出边界族 FP 而 precision 下降，说明 schema 合法率提高并不单调带来需求 F1 提高；由于新采样非原轨迹，这些数值也不能解释为单纯提高预算的因果效应。
+- **产物**：`results/llm_pilot_rerun_8_8192_20261226/protocol.json`、`raw/`（8 条）、`summary.json`、`summary.csv`、`runs.jsonl`、`run_*.log`、`summarize.log`；完整表与敏感性见 `report/report.md` 5.8.4 节。

@@ -1366,3 +1366,108 @@ done
   - #33827（`FaazAbidi`，`BUG: fft: check the full shape of the out argument`）：`2026-12-24T12:03:26Z` 创建、`14:20:23Z` 关闭；`ngoldbaum` 评论 “Please don’t open PRs for issues that have not yet had a maintainer comment on them”。
 - 结论：上游仍未确认也未明确否认 bug，无技术 review 结论或修复合并；本条保持“已提交 / 待确认（疑似真实 bug）”，不宣称已确认新 bug、不主动发布 AI 生成回复或 PR。
 - 更新文档：`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`、`notes/issue-draft-fft-out-wrong-shape-broadcast.md`、`notes/fft-experiment-summary.md`、`report/report.md`、`README.md`、`notes/handoff.md`、本文件。本轮未重跑实验、未修改实验数据、0 次 LLM API 调用。
+
+## 2026-12-26 改进清单离线收敛（文档/只读检查，无 LLM API 调用）
+
+- 范围：按用户“按顺序执行”完成四项离线改进：(1) #33824 上游跟进与回复草稿；(2) LLM 试点逐模型错误分类、合法记录敏感度与零候选下限效应；(3) 65 条 `np.inf` 候选归因统一与后续过滤策略；(4) README/报告一页速览、架构图与漏斗图。后续动作只做只读可行性与成本估算。
+- 只读数据检查与统计（全部从已有 `results/llm_pilot_20261225/runs.jsonl`、`results/llm_pilot_ref/api_matcher.py` 与参考数据读取，未发网络/API 请求）：
+  ```bash
+  /d/Python312/python.exe - <<'PY'
+  import json
+  from pathlib import Path
+  rows = [json.loads(x) for x in Path('results/llm_pilot_20261225/runs.jsonl').read_text(encoding='utf-8').splitlines() if x.strip()]
+  # 复核 8 条截断记录、逐 provider token/延迟、可选参数计数与截断 prompt 合计
+  PY
+  ```
+  结果：8 条截断均为 `finish_reason=length`/`completion_tokens=4096`/空 content，截断 prompt 合计 29,287 tokens，原始延迟合计约 868 秒；逐模型错误分类与有效记录 P/R/F1 已写入报告表 13a 及 5.8 节；`0/30` 运行与 `0/1680` 测试的精确二项 95% 单侧上界分别为 9.50% 与 0.178%（双侧约 11.57% / 0.219%）；1680 tests 约为前序 9483 tests 的 17.7%。
+- 官方 `api_matcher.py` 只读检查（源码 994 行、8 处 `OpenAI()`；未设置 `max_tokens`/timeout；使用 `OpenAI()` 默认环境配置；`run_octave_code` 调用 `octave-cli run.m` 并依赖 `npy-matlab`；16 个映射 API 在 `optional_parameter_requirement.yaml` 中共 12 条需求）。环境检查：
+  ```bash
+  command -v octave-cli || echo HOST_NO_OCTAVE_CLI
+  command -v octave || echo HOST_NO_OCTAVE
+  /d/Python312/python.exe -c "import openai, yaml; print(openai.__version__)"
+  MSYS_NO_PATHCONV=1 docker run --rm --entrypoint bash arraydiff-numpy-222-1264:latest -lc \
+    'command -v octave-cli || echo NO_OCTAVE_CLI; command -v python || echo NO_PYTHON; ls -d /run/artifact/npy-matlab*'
+  ```
+  结果：本机与官方镜像均无 `octave-cli`/`octave`；镜像内存在 `/run/artifact/npy-matlab-master` 与 `/run/library_data`；本机 `openai 2.38.0`、`yaml` 可用。结论：官方多阶段流程在补齐 Octave 前不可端到端运行，未修脚本/未发起调用。
+- 写入文档：
+  - 新增 `notes/llm-followup-feasibility-and-cost.md`：8 条截断补跑（`max_tokens=8192` 上界 94,823 tokens，按 10/30/50 元/百万估算约 0.95/2.84/4.74 元；16,384 约 1.60/4.81/8.02 元）与官方流程调用量级（单模型约 80–95 次、5 模型约 400–800 次含重试，无硬 token 上界，需先补 Octave 并做单 API 标定）。
+  - `notes/issue-draft-fft-out-wrong-shape-broadcast.md`：追加未发布中文边界说明与英文回复草稿；`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md` 记录未发布状态。
+  - `report/report.md`：新增表 13a、5.8 逐模型错误分类/合法记录敏感度/下限效应、6.1/6.3/7.2/8.2/8.3 的 `np.inf` 统一归因与过滤策略、0.1 一页速览/架构图/漏斗图，并修正 37 次统计与 65 条 triage 记录的 63+2 分解；5.8/8.3 加入成本估算与 Octave 阻塞说明。
+  - `README.md`：新增一页速览与 Mermaid 图、边界/漏斗口径修正、LLM 后续估算链接与 triage 状态同步。
+  - `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`、`notes/fft-experiment-summary.md`、`notes/requirement-semantics-experiment.md`：统一“未完全归因的环境差异（疑似 #25536，未源码级逐调用验证）”、过滤/标记策略与下限效应。
+- 边界：本轮未重跑 fuzzer、未修改实验数据、未调用 LLM API、未发布上游评论/PR、未提交 git；新确认 bug 数仍为 0。
+
+## 2026-12-26 补跑 8 条截断 LLM 请求（`max_tokens=8192`；用户批准 8 次调用）
+
+- 范围与约束：用户明确批准“补跑 8 条截断请求，先跑 max_tokens=8192”。仅补跑原冻结试点 `results/llm_pilot_20261225/` 中 8 条 `finish_reason=length` 截断对：`deepseek:diag`、`zhipu:diag`、`zhipu:zeros`、`ark:zeros`、`moonshot:eye`、`moonshot:max`、`moonshot:mean`、`moonshot:ones`；写入独立目录 `results/llm_pilot_rerun_8_8192_20261226/`，未改写原冻结目录。API key 仅从用户级环境变量读取，未写入任何记录/日志/文档。
+- 代码改动：`scripts/llm_pilot_migrate.py` 增加可选 `--pairs provider:api` 精确选择（默认全矩阵行为不变），`dry_run`/`run` 在 pair 模式下只处理选中的对并核对所选 provider 的密钥；修正 `--summarize-only` 只汇总 raw 中实际出现的 provider（避免把未参与的 provider 写成 0 条）。编译检查：
+  ```bash
+  /d/Python312/python.exe -m py_compile scripts/llm_pilot_migrate.py
+  ```
+  结果：退出码 0。
+- dry-run（核对仅 8 对、提示词/目录哈希与原冻结协议一致，并生成 `protocol.json`；仅 `max_tokens` 4096→8192，操作 `timeout` 240→600 s）：
+  ```bash
+  /d/Python312/python.exe scripts/llm_pilot_migrate.py \
+    --output-dir results/llm_pilot_rerun_8_8192_20261226 \
+    --dry-run --max-tokens 8192 --timeout 600 --workers 1 \
+    --pairs deepseek:diag zhipu:diag zhipu:zeros ark:zeros moonshot:eye moonshot:max moonshot:mean moonshot:ones
+  ```
+  结果：`selected_pairs=8`、`calls=8`、`calls_per_provider={deepseek:1, zhipu:2, ark:1, moonshot:4}`；`max_total_input_tokens_upper_est=44248`、`max_total_output_tokens=65536`；`catalog_sha256=600c24ecd25877642e2d2de457188b0ff8d74be2c2d6f957c10f525227826dd0`、`system_prompt_sha256=8336ee9f0340034317b0d27e2784c6e50234136738344b84129f96c07125086f` 与原始一致；6 个不同 API 的 `prompt_sha256`/`prompt_chars` 与原协议一致。原 `timeout=240` 可能中断原耗时 214.7 s 的 `deepseek:diag`，故本次操作统一用 600 s；8 条 prompt 合计 29,287 tokens。
+- 实际调用命令（单并发、按日志分批串行执行；每条均对应同目录日志）：
+  ```bash
+  /d/Python312/python.exe scripts/llm_pilot_migrate.py \
+    --output-dir results/llm_pilot_rerun_8_8192_20261226 \
+    --max-tokens 8192 --timeout 600 --workers 1 \
+    --pairs zhipu:diag zhipu:zeros ark:zeros \
+    > results/llm_pilot_rerun_8_8192_20261226/run_zhipu_ark.log 2>&1
+
+  /d/Python312/python.exe scripts/llm_pilot_migrate.py \
+    --output-dir results/llm_pilot_rerun_8_8192_20261226 \
+    --max-tokens 8192 --timeout 600 --workers 1 \
+    --pairs deepseek:diag \
+    > results/llm_pilot_rerun_8_8192_20261226/run_deepseek.log 2>&1
+
+  /d/Python312/python.exe scripts/llm_pilot_migrate.py \
+    --output-dir results/llm_pilot_rerun_8_8192_20261226 \
+    --max-tokens 8192 --timeout 600 --workers 1 \
+    --pairs moonshot:eye \
+    > results/llm_pilot_rerun_8_8192_20261226/run_moonshot_eye.log 2>&1
+
+  /d/Python312/python.exe scripts/llm_pilot_migrate.py \
+    --output-dir results/llm_pilot_rerun_8_8192_20261226 \
+    --max-tokens 8192 --timeout 600 --workers 1 \
+    --pairs moonshot:max \
+    > results/llm_pilot_rerun_8_8192_20261226/run_moonshot_max.log 2>&1
+
+  /d/Python312/python.exe scripts/llm_pilot_migrate.py \
+    --output-dir results/llm_pilot_rerun_8_8192_20261226 \
+    --max-tokens 8192 --timeout 600 --workers 1 \
+    --pairs moonshot:mean \
+    > results/llm_pilot_rerun_8_8192_20261226/run_moonshot_mean.log 2>&1
+
+  /d/Python312/python.exe scripts/llm_pilot_migrate.py \
+    --output-dir results/llm_pilot_rerun_8_8192_20261226 \
+    --max-tokens 8192 --timeout 600 --workers 1 \
+    --pairs moonshot:ones \
+    > results/llm_pilot_rerun_8_8192_20261226/run_moonshot_ones.log 2>&1
+  ```
+  结果（日志逐条 `http_ok=True schema=True mapping=True`，全部 `finish_reason=stop`、attempts=1、0 网络重试）：
+  - `deepseek/diag`：9.850 s；3,639 / 2,012 / 1,870 / 5,651；TP/FP/FN 0/1/0。
+  - `zhipu/diag`：49.347 s；3,569 / 3,299 / 3,115 / 6,868；0/3/0。
+  - `zhipu/zeros`：82.471 s；3,485 / 5,307 / 5,193 / 8,792；1/0/0（F1 1.0）。
+  - `ark/zeros`：58.212 s；3,847 / 3,728 / 3,657 / 7,575；1/0/0（F1 1.0）。
+  - `moonshot/eye`：38.536 s；3,627 / 2,103 / 1,975 / 5,730；1/0/0（F1 1.0）。
+  - `moonshot/max`：19.446 s；3,695 / 1,123 / 1,009 / 4,818；1/0/0（F1 1.0）。
+  - `moonshot/mean`：17.554 s；3,838 / 997 / 776 / 4,835；4/0/1（F1 0.8889）。
+  - `moonshot/ones`：81.549 s；3,587 / 3,172 / 3,009 / 6,759；1/1/0（F1 0.6667）。
+  - 汇总：8/8 HTTP 200 / stop / schema 合法 / 映射正确；总 51,028 tokens（prompt 29,287 / completion 21,741 / reasoning 20,604），延迟合计 356.965 s（均值 44.621 s、最大 82.471 s）；按 10/30/50 元每百万混合单价约 0.51/1.53/2.55 元。
+- 汇总命令（不调用 API；修正 provider 列表后重建）：
+  ```bash
+  /d/Python312/python.exe scripts/llm_pilot_migrate.py \
+    --output-dir results/llm_pilot_rerun_8_8192_20261226 --summarize-only \
+    > results/llm_pilot_rerun_8_8192_20261226/summarize.log 2>&1
+  ```
+  结果：`SUMMARIZE_EXIT=0`，`summary.json` 的 `providers` 仅含实际 4 家（`deepseek`、`zhipu`、`ark`、`moonshot`）、`total_records=8`，8/8 schema 合法，51,028 tokens。
+- 事后敏感度（只读汇总，不替换冻结主口径）：以本次 8 条新采样替换原 80 对中截断记录后，schema/映射 72/80→80/80，微平均需求 P/R/F1 0.8354/0.7765/0.8049→0.8065/0.8824/0.8427（TP/FP/FN 66/13/19→75/18/10）；逐模型 F1：deepseek 0.8824→0.8571、dashscope 0.8571 不变、zhipu 0.8824→0.8421、ark 0.8387→0.8750、moonshot 0.5333→0.7895。新采样 8 条为 TP 9/FP 5/FN 1，5 FP 与 1 FN 仍属参考标签边界族。
+- 关键限制：`temperature=1.0` 下这是 8 次新随机采样，不是对原截断响应的续写；原 4096 记录均恰好写满 4096 completion/reasoning tokens，而本次 7/8 新采样 completion <4096（997–3,728），仅 `zhipu/zeros` 为 5,307。故只能报告“提高预算后新采样 8/8 完成且合法”，不能推断原截断轨迹只需略增预算，也不能把 8/8 合法当作重复采样下稳定截断率；不替换表 13 主口径、不改变 37 次 fuzzer 统计与“新确认 bug 数为 0”。
+- 更新文档：`scripts/llm_pilot_migrate.py`、`notes/llm-pilot-protocol.md`、`notes/llm-followup-feasibility-and-cost.md`、`report/report.md`（5.8.4、8.2、8.3、10.2.10、10.3、0.1 等）、`README.md`、`notes/handoff.md`、本文件。未执行动作 B（官方 `api_matcher.py`），未提交 git。

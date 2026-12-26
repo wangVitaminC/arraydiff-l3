@@ -5,7 +5,7 @@
 - 记录 ID：20261224-numpy-222-1264-fft-inf-nan-pattern
 - 记录日期：2026-12-24
 - 状态：待确认
-- 分类：环境差异（跨版本非有限值 FFT 实现差异；不排除属于设计差异，但未宣称是真实 bug）
+- 分类：未完全归因的环境差异（疑似 NumPy 2.0 pocketfft gufunc 重构 PR #25536，未做源码级逐调用验证；跨版本非有限值 FFT 实现差异，不排除属于设计差异，不宣称是真实 bug）
 - 框架对：NumPy 2.2.2（`py_310_numpy_222`） vs NumPy 1.26.4（`py_310_numpy_1264`）
 - API：`np.fft.fft`（L3+ 补充覆盖 `ifft`、`rfft2`、`ifft2`、`irfftn`、`fftn`）
 - 来源：本次第 3 次 b600 FFT 重复实验；运行 `results/main_fft_subset_b600_repeat3/ga_u7dVPgSK`；测试 `7/ch_kX5u4nQU`；报告 `reports/bugs/ch_kX5u4nQU` 与 `reports/bugs/ch_kX5u4nQU_minimal`；另有 L3+ 批次 7 条同类候选（见文末补充章节）
@@ -63,7 +63,7 @@ a377[0,7] = nan-infj
 ```
 
 - 差异摘要：两个版本返回的 `a377` 形状和 dtype 一致，`inf` 总数均为 22，虚部分量比较一致；但 `nan` 总数不同（2.2.2 为 6，1.26.4 为 10）。已核实第 0 行索引 `1/3/5/7` 四个位置在 2.2.2 中为“有限/零实部 + ±inf 虚部”，在 1.26.4 中实部为 `nan`、虚部仍为 ±inf。该差异在开启 `ARRAYDIFF_COMPARE_FIX=1` 后仍被判为不一致，因此不是上一轮比较器对 `inf + finite*j` 的 false positive，而是含 `np.inf` 输入时两个 NumPy 版本的 FFT 输出模式确实不同。
-- 是否已有文档/行为约定说明：未在 `np.fft.fft` 文档中找到对 `inf` 输入下 NaN/Inf 传播位置或具体 NaN 模式的保证，初步判断属于 pocketfft 实现细节而非文档约定行为。NumPy 2.0 通过 PR `numpy/numpy#25536`（“MAINT, ENH: Implement calling pocketfft via gufunc and allow out argument”，2024-01-19 合并）重构了 pocketfft 调用路径；`2.0–2.5.5` 使用相同的 pocketfft submodule commit `33ae5dc94c9cdc7f1c78346504a85de87cadaa12`，而 1.26.4 使用旧的 `numpy/fft/_pocketfft.c` 实现。该重构可能是差异来源，但尚未用源码级逐调用验证，标记为待确认。
+- 是否已有文档/行为约定说明：未在 `np.fft.fft` 文档中找到对 `inf` 输入下 NaN/Inf 传播位置或具体 NaN 模式的保证，初步判断属于 pocketfft 实现细节而非文档约定行为。NumPy 2.0 通过 PR `numpy/numpy#25536`（“MAINT, ENH: Implement calling pocketfft via gufunc and allow out argument”，2024-01-19 合并）重构了 pocketfft 调用路径；`2.0–2.5.5` 使用相同的 pocketfft submodule commit `33ae5dc94c9cdc7f1c78346504a85de87cadaa12`，而 1.26.4 使用旧的 `numpy/fft/_pocketfft.c` 实现。该重构是最可能来源，但尚未用源码级逐调用验证，故统一表述为“未完全归因的环境差异（疑似 #25536）”，标记为待确认。
 
 ## 最小复现
 
@@ -114,7 +114,7 @@ real_close False imag_close True
 - 已检索的相关 issue/PR：NumPy PR `numpy/numpy#25536`（2.0 pocketfft gufunc 重构，相关背景但并非直接报告本行为）；未找到 NumPy 上游直接对应此非有限输入 NaN/Inf 模式差异的 issue。另检索到 Sagebrush issues `#3270`、`#3658` 讨论 NumPy 2.5.1 非有限 FFT 输出的实现顺序依赖（旁证，非 NumPy 上游，未作为已确认依据）。
 - 是否已提交 issue：否
 - 提交日期与编号：
-- 备注（待确认点、限制、后续动作）：当前仅能确认“含 `np.inf` 时 NumPy 2.2.x（含 2.2.2/2.2.6）、2.5.1、2.5.5 与 NumPy 1.26.4 的 `np.fft.fft` 输出 NaN 模式不同”，且最新稳定版 2.5.5 仍复现。尚未确认文档是否有意保证该模式的稳定性，也未确认该差异是否属于 NumPy 上游接受的 bug。因此状态保守写为“待确认”、分类暂记“环境差异”，不宣称新 bug，不提交 issue。已评估上游提交价值：不建议直接作为 bug issue 提交，因为输入含 `np.inf` 时 FFT 结果在数学上未定义，文档也未承诺 NaN/Inf 传播模式，维护者很可能视为实现细节；若后续确需反馈，只适合考虑低优先级的文档/兼容性询问，且需先说明 2.2.x–2.5.5 一致而 1.26.4 不同。当前建议保留为已分析的有效数组差异记录。
+- 备注（待确认点、限制、后续动作）：当前仅能确认“含 `np.inf` 时 NumPy 2.2.x（含 2.2.2/2.2.6）、2.5.1、2.5.5 与 NumPy 1.26.4 的 `np.fft.fft` 输出 NaN 模式不同”，且最新稳定版 2.5.5 仍复现。尚未确认文档是否有意保证该模式的稳定性，也未确认该差异是否属于 NumPy 上游接受的 bug。因此状态保守写为“待确认”、分类暂记为“未完全归因的环境差异（疑似 #25536）”，不宣称新 bug，不提交 issue。已评估上游提交价值：不建议直接作为 bug issue 提交，因为输入含 `np.inf` 时 FFT 结果在数学上未定义，文档也未承诺 NaN/Inf 传播模式，维护者很可能视为实现细节；若后续确需反馈，只适合考虑低优先级的文档/兼容性询问，且需先说明 2.2.x–2.5.5 一致而 1.26.4 不同。当前建议保留为已分析的有效数组差异记录。
 
 ## 补充：干净环境小预算 FFT 检查中的 `fft2` 同类差异
 
@@ -250,4 +250,10 @@ real_close False imag_close True
 | no_semantic 20261229 `ch_25599X8t` | `np.fft.rfftn(a341, axes=(0, 1), norm='forward', s=(8, 8))` | `a341` `(10, 1)`，1 | `a343` `(8, 5)` complex128 | 0 / 20 | 40 / 40 | 与 2.2.2 一致 |
 | no_custom_fitness 20261229 `ch_uE2R7Bz4` | `np.fft.rfft2(a417, norm='ortho')` | `a417` `(2, 8, 1)`，5 | `a553` `(2, 8, 1)` complex128 | 9 / 11 | 13 / 11 | 与 2.2.2 一致 |
 
-- 结论：固定种子扩展新增的 29 条候选均归入本记录；加上前 36 条，本记录共收录 65 条同类候选（原始 repeat3 1 条、干净环境 2 条、L3+ 7 条、无种子离线消融 9 次运行 21 条、固定种子 5 种子 ×3 组共 15 次运行 34 条：RANDOM 20、no_semantic 3、no_custom_fitness 11）。状态保持“待确认”，分类“环境差异”，不提交上游 issue。
+- 结论：固定种子扩展新增的 29 条候选均归入本记录；加上前 36 条，本记录共收录 65 条同类候选（原始 repeat3 1 条、干净环境 2 条、L3+ 7 条、无种子离线消融 9 次运行 21 条、固定种子 5 种子 ×3 组共 15 次运行 34 条：RANDOM 20、no_semantic 3、no_custom_fitness 11）。状态保持“待确认”，分类“未完全归因的环境差异（疑似 #25536）”，不提交上游 issue。
+
+## 归因收敛与后续策略（2026-12-26，离线文档整理）
+
+- **统一表述**：65 条候选的输入均含 `np.inf`；输出 shape/dtype 相同、两侧均有限的元素一致（或仅有浮点舍入级差异），差异集中在 NaN/Inf 掩码位置或数量；隔离 NumPy 2.5.5 复核与 2.2.2 一致、与 1.26.4 不一致。版本证据显示 NumPy 2.0–2.5.5 共享 pocketfft submodule commit `33ae5dc94c9cdc7f1c78346504a85de87cadaa12`，1.26.4 使用旧 `numpy/fft/_pocketfft.c`；疑似来源是 2.0 的 pocketfft gufunc 重构 PR #25536，但尚未做源码级逐调用验证。因此分类收敛为“**未完全归因的环境差异（疑似 NumPy 2.0 pocketfft gufunc 重构 #25536）**”，不表述为“已定位根因”或“新 bug”。
+- **后续过滤/标记策略（尚未改动官方 handler）**：默认搜索式 FFT 运行建议在生成器侧过滤含 `np.inf`/`np.nan` 的输入，或在测试元数据中标记 `has_non_finite_input` 并单独统计，不作为普通有效差异重复计入候选数；若要研究非有限值语义，则单列该维度并保留两侧输出对照。该策略是后续改进建议，本次未修改 artifact/handler，也未重跑，避免改变既有 37 次统计与 65 条候选口径。
+- **不做的动作**：不提交上游 issue；不把 65 条计为 65 个独立 bug；不宣称已确认根因。若未来需要根因级确认，再针对 #25536 的调用路径做源码级逐调用对比或最小 C/ufunc 复现。

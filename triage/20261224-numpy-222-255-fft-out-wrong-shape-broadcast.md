@@ -177,3 +177,4 @@ MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/envs/py_310_numpy_222
   - #33826（`ege-arhan`，`BUG: Validate full output shape in numpy.fft`）：`2026-12-24T11:56:00Z` 创建，`11:59:35Z` 关闭；`jorenham` 提示未人工审核并引用 NumPy AI policy。
   - #33827（`FaazAbidi`，`BUG: fft: check the full shape of the out argument`）：`2026-12-24T12:03:26Z` 创建，`14:20:23Z` 关闭；`ngoldbaum` 评论 “Please don’t open PRs for issues that have not yet had a maintainer comment on them”。
 - 状态结论：上游仍未确认也未明确否认 bug，也没有技术 review 或修复合并；本条保持“已提交 / 待确认（疑似真实 bug）”，继续不宣称已确认新 bug、不主动发布 AI 生成回复或 PR。
+- 回复草稿与影响边界：已根据维护者“缺少真实影响分析”的反馈，在 `notes/issue-draft-fft-out-wrong-shape-broadcast.md` 起草英文回复（**未发布，待人工审阅**）。诚实影响边界是“错误形状 `out` 被静默接受并按 ufunc 广播写入正确 FFT 结果的副本，未观测到算术错误、越界写或内存破坏”；可辩护的实际风险限于静默破坏 `out=` 形状契约、可能掩盖调用方 shape 假设，以及 N-D 默认 axes 下返回新数组但同步写入 `out` 的不一致。草稿同时列出 2.2.2/2.5.5/2.6.0rc1 矩阵、178 用例探测和重复 issue 检索结果，并注明若维护者认为 ufunc 风格广播是有意设计，可改为澄清文档/测试；两个第三方 PR #33826/#33827 不作为支持证据。
