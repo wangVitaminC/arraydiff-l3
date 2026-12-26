@@ -113,27 +113,21 @@ The validation does not check the untransformed axes against the expected result
 - On 2.6.0rc1, with default axes for 2-D/N-D transforms and the same `x` `(1, 3)` / `out` `(4, 3)`, `fft2`, `ifft2`, `rfft2`, `fftn`, `ifftn`, and `rfftn` return a new `(1, 3)` array while also writing into `out` (`r is out` is `False`); with `axes=(1,)` they return `out` with shape `(4, 3)`. `irfft2` and `irfftn` return `out` shaped `(4, 4)` in both cases. This appears to be the same validation gap combined with the N-D `out` handling.
 - This is separate from open PR #33654 (empty `axes` handling); its current diff only changes `_cook_nd_args` and does not touch this shape validation.
 
-## 建议回复草稿（未发布，待用户审阅）
+## 建议回复草稿（修订版，未发布，待用户确认）
 
-> 状态：**未发布**。截至 2026-12-26 的 issue 状态为 open、comments=2；本回复仅在本地起草，不自动发布，也不代表维护者已要求补充信息。若决定发布，请由提交者按本人语气人工改写并确认数字。
+> 状态：**未发布**。截至 2026-12-26 的 issue 状态为 open、comments=2；本回复仅在本地修订，不自动发布，也不代表维护者已要求补充信息。发布前请重新查看最新评论，由提交者从 GitHub 网页手动发布；披露句按实际情况保留或调整。
 
 ```markdown
-Thanks for the feedback — the missing impact analysis is a fair criticism of the original report. Here is a short, factual version based on the testing I have done.
+Fair point about the original issue not explaining impact. I rechecked this on NumPy 2.5.5 and 2.6.0rc1 with the 178-case `out=` probe.
 
-What happens:
-When `out` has the right ndim and right length along the transformed axis, but a larger untransformed axis that broadcasts against an input axis of length 1, `_raw_fft` does not reject it. pocketfft writes the broadcast result into `out` and returns `out` with that wrong shape. In the minimal repro, `x` is `(1, 3)`, `out` is `(4, 3)`, and the return value is `out` with shape `(4, 3)` whose four rows all equal `np.fft.fft(x)`. The transform values are not miscomputed, and nothing is written outside `out`.
+The main reproducer is narrow: for `x` of shape `(1, 3)`, `axis=-1`, and `out` of shape `(4, 3)`, `np.fft.fft` returns `out` with shape `(4, 3)` instead of raising `ValueError`. The four rows contain the broadcast copy of the `(1, 3)` result, so I did not observe an arithmetic error or an out-of-bounds write in this case. The issue is the silent shape-contract violation. Separately, on 2.6.0rc1 some default-axes N-D calls return a new `(1, 3)` array while still writing into `out`.
 
-Why I think there is still a case for fixing it:
-The `np.fft` docstring says `out` should be "of the appropriate shape", and the same `_raw_fft` check already raises `ValueError: output array has wrong shape.` for wrong ndim and for a wrong length along the transformed axis. Only this broadcastable size-1 untransformed-axis case is accepted silently. The practical impact is therefore a silent shape-contract violation (and an unexpected output shape / allocation for callers), not arithmetic corruption or memory unsafety. It is narrow: it needs the 2.x-only `out=` argument plus an untransformed input axis of length 1. I could not find an existing issue covering this specific path; #28890/#32973 and #33654 address different `out`/`axes`/`s` paths.
+All 14 `np.fft` functions with `out=` show the broadcast acceptance on 2.5.5 and 2.6.0rc1; 11/14 do on 2.2.2, with the other three affected by the older `out`-ignored issue #30909. The same check is still present in `_raw_fft` on `main` at `65f89ed83667761ae728c513d40aa5642a868583`. I did not find an existing issue for this specific path; #28890/#32973 and #33654 cover different cases.
 
-Scope observed so far:
-- 14/14 `np.fft` functions that take `out` reproduce on NumPy 2.5.5 and 2.6.0rc1; 11/14 reproduce on 2.2.2 (the other 3 are affected by the older `out`-handling issue #30909).
-- The same check is present in `numpy/fft/_pocketfft.py` on `main` at `65f89ed83667761ae728c513d40aa5642a868583`.
-- In the N-D case with default axes, some functions return a new `(1, 3)` array while also writing into `out`, instead of returning `out`: this looks like the same validation gap combined with the N-D `out` path.
-
-If ufunc-style `out` broadcasting is intentional for `np.fft`, then I think the docstring/tests should say so explicitly; otherwise validating `out.shape` against the expected result shape would make this path consistent with the existing wrong-shape errors. Either way, thanks for taking a look.
+If ufunc-style `out` broadcasting is intentional here, the docstring and tests should say so explicitly; otherwise checking `out.shape` against the expected result shape would make this path consistent with the existing wrong-shape errors. I do not have a real-world failure to report, so I understand if this is treated as a low-priority contract/doc issue. I used AI assistance to draft the original issue; the reproducers and probe outputs above were executed and checked locally.
 ```
 
-- 影响边界（内部核对）：`out` 内写入的是正确 FFT 结果的广播副本，4 行数值相同；未观测到越界写、内存破坏或 FFT 算术结果错误。可辩护的“真实影响”限于：`out=` 调用者在形状约定被破坏时没有报错（可能掩盖下游 shape 假设错误），以及默认 axes 的 N-D 情形出现“返回新数组但同步写入 `out`”的不一致。评审时不要把该问题描述为数据损坏或计算错误。
+- 影响边界（内部核对）：主复现中 `out` 内写入的是正确 FFT 结果的广播副本，4 行数值相同；未观测到越界写、内存破坏或该复现中的 FFT 算术结果错误。2.5.5 的 `nontrivial_s_size1_axis_out` 曾出现 `max_abs_diff=18.0`，2.6.0rc1 已由 #32973 修复，因此对外只对最小复现限定“未观察到数值错误/越界写”，不说成内存安全结论。
 - 已核对的对照：同版本 `wrong_shape_axis`、`wrong_shape_other_axis` 均抛 `ValueError`；1.26.4 无 `out` 参数（`TypeError`），SciPy 1.18.0 也无 `out` 参数；`np.add` 等 ufunc 支持 `out` 广播，因此回复中主动承认“若维护者认为 ufunc 风格广播是有意设计，可改为澄清文档/测试”，避免坚持唯一修复方向。
 - 两个第三方 PR（#33826/#33827）不是本项目提交或要求提交；回复中不引用它们作为支持证据。
+- 修订要点（2026-12-26 审阅后）：压缩正文至约 200 词；移除小标题、项目符号和破折号；将“没有算错/没有越界写”限定为最小复现中未观察到；改为 ufunc 广播表述而非“pocketfft 自己广播”；补充“没有真实用户故障案例”的诚实边界和 AI 辅助披露句。发布前请由本人按实际经历确认披露句并调整语气。
