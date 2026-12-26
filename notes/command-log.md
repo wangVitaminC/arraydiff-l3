@@ -1290,4 +1290,45 @@ PY
 
 - 检查结果：84 个相对链接、103 个去重行内路径（通配符模板除外）无缺失；30 次运行日志/`statistics.csv`/审计 JSON 均存在；表 13f 30 行与原始 CSV/审计一致；12 个 invalid 均为双侧 `Singular matrix`；30 份审计 `unexpected_np_calls=0`、候选 0；表 13e 均值/标准差与原始数据一致。
 - 修订文档：`report/report.md`（顶部日期、表 13e/13g 标题、Section 9 日期与 65 条分解、10.2.13 首批注释、附录 A 65 条分解）、`README.md`（×10 种子快速复现补充追加批次命令）、`notes/requirement-semantics-experiment.md`（5.2 命令按实际时间线重排重审与追加顺序）、`notes/handoff.md`（更新提交状态与下一步）。
-- 校验：`git diff --check` 通过；`git status --short` 仅显示上述 5 个文档文件修改；本轮未重跑 fuzzer、未修改实验数据；修订尚未 commit/push，最新已提交基线为 `39e5a2f`。
+- 校验：`git diff --check` 通过；`git status --short` 仅显示上述 5 个文档文件修改；本轮未重跑 fuzzer、未修改实验数据。修订随后提交并推送为 `bb43e5a`（`git push ssh://git@ssh.github.com:443/wangVitaminC/arraydiff-l3.git main`，`39e5a2f..bb43e5a main -> main`）。
+
+## 2026-12-26 交付前干净环境复现复检（全新容器/输出目录，--network none）
+
+- 目的：在交付收尾阶段复检核心流程不依赖既有输出目录或网络；使用全新 Docker 容器与全新输出目录 `results/clean_env_check_20261226/`，不覆盖既有主实验或 2026-12-24 检查结果。
+- 开始前只读检查：`git status --short` 为空（工作区干净，最新提交 `bb43e5a`）；Docker 可用（ServerVersion 29.10.2）；`results/clean_env_check_20261226` 不存在。
+- 复检命令（依次执行；官方示例和 FFT b10 均加 `--network none`）：
+
+```bash
+mkdir -p results/clean_env_check_20261226/example_b10
+MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-clean-20261226-example-b10 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/clean_env_check_20261226/example_b10',target=/target,type=bind \
+  arraydiff-numpy-222-1264 -b 10 -i 5 -m 10 -r /target \
+  > results/clean_env_check_20261226/example_b10_run.log 2>&1
+
+mkdir -p results/clean_env_check_20261226/fft_b10
+MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-clean-20261226-fft-b10 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook',target=/hook,type=bind,readonly \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/clean_env_check_20261226/fft_b10',target=/target,type=bind \
+  arraydiff-numpy-222-1264 -b 10 -i 5 -m 10 -r /target \
+  > results/clean_env_check_20261226/fft_b10_run.log 2>&1
+
+ARRAYDIFF_FIXED_OUT_DIR=results/clean_env_check_20261226/fixed_rounds_pilot \
+ARRAYDIFF_FIXED_MASTER_LOG=results/clean_env_check_20261226/fixed_rounds_pilot/batch.log \
+ARRAYDIFF_FIXED_SEEDS=20261225 ARRAYDIFF_FIXED_ARMS=baseline \
+ARRAYDIFF_FIXED_MAX_ROUNDS=3 ARRAYDIFF_FIXED_BUDGET=300 \
+ARRAYDIFF_FIXED_AUDIT=0 bash scripts/run_requirement_semantics_fixed_rounds.sh
+
+/d/Python312/python.exe scripts/llm_pilot_to_fuzzer.py audit \
+  --run-dir results/clean_env_check_20261226/fixed_rounds_pilot/runs/baseline_20261225 \
+  --spec results/llm_pilot_to_fuzzer/specs/spec_reference.json \
+  --output results/clean_env_check_20261226/fixed_rounds_pilot/audit_baseline_20261225.json \
+  > results/clean_env_check_20261226/fixed_rounds_pilot/audit_baseline_20261225.log 2>&1
+```
+
+- 结果：
+  - 官方示例：退出码 0，运行目录 `results/clean_env_check_20261226/example_b10/ga_NvE3Vrck`；`statistics.csv` 为 `round=1, time=151.57, max_pop=10, budget=10, test_count=21, invalid_test_count=0`；21 个测试、42 个 `result.txt` 全部为 `1`；无 error/traceback，无 `reports/bugs/`。
+  - FFT b10：退出码 0，运行目录 `results/clean_env_check_20261226/fft_b10/ga_cj26H1K0`；日志含 `[arraydiff-hook] FFT extension enabled (16 handlers)` 与 `API subset active: ['Fft']`；`statistics.csv` 为 `round=1, time=147.5, max_pop=10, budget=10, test_count=21, invalid_test_count=0`；21 个测试、42 个 `result.txt` 全部为 `1`；无 error/traceback；生成 8 个 FFT API（`fftfreq, fftn, fftshift, ifft, irfft, rfft, rfftfreq, rfftn`），未生成 `reports/bugs/`（0 候选）。
+  - 固定轮次 3 轮 pilot（`baseline`，seed `20261225`，`-b 300 -i 5 -m 8`，`--network none`）：退出码 0，运行目录 `results/clean_env_check_20261226/fixed_rounds_pilot/runs/baseline_20261225/ga_259Ricc5`；日志含 `random seed set: 20261225`、`LLM spec loaded`、`fixed round limit enabled: 3`、比较器修复和精确 handler 过滤提示，无 early-stop warning；`statistics.csv` 为 `round=3, time=177.76, max_pop=8, budget=300, test_count=32, invalid_test_count=0`；32 个测试、64 个 `result.txt` 全部为 `1`；无 error/traceback，无 `reports/bugs/`；审计退出码 0，`unexpected_np_calls` 为空、`candidate_bug_rows=0`。
+- 说明：本轮三次 `time` 均高于 2026-12-24 检查（机器负载/冷启动等条件未控制，差异待确认），仅作为流程可完成性证据，不用于性能比较。复检产物位于被 `.gitignore` 忽略的 `results/clean_env_check_20261226/`，未改动既有结果；0 次 LLM API 调用、0 token 成本；未新增候选，环境差异记录仍为 65 条，新确认 bug 数仍为 0。
+- 更新文档：`README.md`、`report/report.md`（4.4、10.2.6、10.3、附录 B）、`notes/handoff.md`、本文件。

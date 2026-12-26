@@ -204,6 +204,18 @@ print(np.dot(np.array([[np.nan, np.nan]]), np.array(0.)))
 - FFT 冒烟的 2 条候选差异来自 `ch_33qOnnOD` 与 `ch_X9qn2tYF`，测试均为 `np.fft.fft2(a47, norm='forward')`，输入 `a47` 为形状 `(8, 5)`、含 `np.inf` 的 `float64` 数组。两版本输出 `a49` 形状均为 `(8, 5)`、dtype 均为 `complex128`；NumPy 2.2.2 侧 NaN 37 个 / Inf 11 个，NumPy 1.26.4 侧 NaN 39 个 / Inf 11 个；位置 `[3,0]` 为 `inf-infj` vs `nan-infj`，位置 `[5,0]` 为 `inf+infj` vs `nan+infj`，`np.allclose(..., rtol=1e-7, equal_nan=True)` 返回 `False`。该差异与 6.3 节属于同一类跨版本非有限值输出模式差异，不是比较器 `inf+finite*j` 误报；状态仍为“待确认”，分类为环境差异，不视为新 bug，也不提交上游 issue。记录已补充至 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`。
 - 检查命令见 [10.2.6 干净环境复现检查](#1026-干净环境复现检查)，完整命令与输出摘要见 `notes/command-log.md`。
 
+2026-12-26 交付前脱网复检：在不存在的新目录 `results/clean_env_check_20261226/` 下以全新容器、`--network none` 复跑三项检查（官方示例、FFT b10 及固定轮次 3 轮 pilot），不覆盖既有结果：
+
+| 检查 | 参数 / 配置 | 运行 ID | `statistics.csv` time | 测试数 | 无效测试数 | 候选差异 |
+|---|---|---|---:|---:|---:|---:|
+| 官方示例 | `-b 10 -i 5 -m 10` | `ga_NvE3Vrck` | 151.57 | 21 | 0 | 0 |
+| FFT 子集 b10 | `-b 10 -i 5 -m 10` | `ga_cj26H1K0` | 147.50 | 21 | 0 | 0 |
+| 固定轮次 pilot（`baseline`，seed `20261225`，3 轮） | `-b 300 -i 5 -m 8` | `ga_259Ricc5` | 177.76 | 32 | 0 | 0 |
+
+- 三次退出码均为 0，两版本 `result.txt` 共 42/42/64 个全部为 `1`，无 error/traceback；固定轮次 pilot 日志包含 `random seed set: 20261225`、`LLM spec loaded`、`fixed round limit enabled: 3`，无 early-stop warning；审计 `unexpected_np_calls` 为空、`candidate_bug_rows=0`。
+- 本次 FFT b10 生成 8 个 FFT API（`fftfreq, fftn, fftshift, ifft, irfft, rfft, rfftfreq, rfftn`），未生成候选差异；官方示例与固定轮次 pilot 亦未生成 `reports/bugs/`。单次 b10/pilot 的 `time` 高于 2026-12-24 检查，因未做性能对照且运行条件/负载未控制，仅作流程可完成性证据，不用于性能比较。
+- 复检产物位于 `results/clean_env_check_20261226/`，命令与日志见 `notes/command-log.md`；本次未产生新候选，附录 A 的 65 条环境差异记录不变。
+
 ### 4.5 L3+ 增强实验批次
 
 为回应小预算、少量重复和单一 API 类别覆盖的局限，2026-12-24 在原始主实验之外新增 L3+ 批次。该批次由 `scripts/run_l3plus_experiments.sh` 顺序执行，共 6 次运行，批次日志 `results/l3plus_batch.log` 记录开始 18:15:06、结束 19:37:51，耗时约 83 分钟，6 次退出码均为 0；新增输出约 264 MB（位于被 `.gitignore` 忽略的 `results/`）。
@@ -973,12 +985,12 @@ ARRAYDIFF_PROBE_NUMPY_PATH="C:/Users/Len/AppData/Local/Temp/arraydiff-numpy260rc
 - 主实验：查看各输出目录下的 `reports/statistics.csv` 与 `reports/bugs/bugs.csv`（如有）；日志位于 `results/main_fft_subset_*_run.log`。
 - L3+ 增强实验：查看 `results/l3plus_b600_fix_r{2,3,4,5}`、`results/l3plus_b1800_fix`、`results/l3plus_linalg_b600_fix` 下的 `reports/statistics.csv` 与 `reports/bugs/bugs.csv`（如有）；日志位于 `results/l3plus_*_run.log`，批次时间线位于 `results/l3plus_batch.log`；候选最小测试复核产物位于 `results/l3plus_triage_20261224/`。
 - 契约探测：检查 `results/fft_out_contract/numpy_222.json`、`numpy_255.json`、`numpy_260rc1.json` 中的 `case_count` 与 `flagged_cases`。
-- 干净环境检查：查看 `results/clean_env_check_20261224/example_b10/ga_5S5fa6zl/reports/statistics.csv`、`results/clean_env_check_20261224/fft_b10/ga_5AdkG5CK/reports/statistics.csv` 及 `.../fft_b10/ga_5AdkG5CK/reports/bugs/bugs.csv`。
+- 干净环境检查：查看 `results/clean_env_check_20261224/example_b10/ga_5S5fa6zl/reports/statistics.csv`、`results/clean_env_check_20261224/fft_b10/ga_5AdkG5CK/reports/statistics.csv` 及 `.../fft_b10/ga_5AdkG5CK/reports/bugs/bugs.csv`；2026-12-26 脱网复检查看 `results/clean_env_check_20261226/example_b10/ga_NvE3Vrck/reports/statistics.csv`、`results/clean_env_check_20261226/fft_b10/ga_cj26H1K0/reports/statistics.csv`、`results/clean_env_check_20261226/fixed_rounds_pilot/runs/baseline_20261225/ga_259Ricc5/reports/statistics.csv` 与 `results/clean_env_check_20261226/fixed_rounds_pilot/audit_baseline_20261225.json`。
 - 完整命令、输出和路径说明见 `notes/command-log.md`；相关机制说明见 `notes/fuzzer-mechanics.md`。
 
 #### 10.2.6 干净环境复现检查
 
-在全新容器和全新输出目录中运行官方示例和 FFT 子集冒烟（不覆盖主实验结果）：
+2026-12-24 在全新容器和全新输出目录中运行官方示例和 FFT 子集冒烟（不覆盖主实验结果）：
 
 ```bash
 mkdir -p results/clean_env_check_20261224/example_b10
@@ -997,6 +1009,38 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-clean-fft-b10 \
 ```
 
 本次运行结果：两次退出码均为 0；`statistics.csv` 中 `test_count=21`、`invalid_test_count=0`；FFT 运行日志含 `[arraydiff-hook] FFT extension enabled (16 handlers)`，生成 11 个 FFT API；`reports/bugs/` 含 2 条与 `np.inf` 输入相关的待确认非有限值模式候选（见 4.4 节）。
+
+2026-12-26 交付前脱网复检（`--network none`，全新容器与目录 `results/clean_env_check_20261226/`；固定轮次 pilot 输出到独立目录并复用只读 spec）：
+
+```bash
+mkdir -p results/clean_env_check_20261226/example_b10
+MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-clean-20261226-example-b10 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/clean_env_check_20261226/example_b10',target=/target,type=bind \
+  arraydiff-numpy-222-1264 -b 10 -i 5 -m 10 -r /target \
+  > results/clean_env_check_20261226/example_b10_run.log 2>&1
+
+mkdir -p results/clean_env_check_20261226/fft_b10
+MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-clean-20261226-fft-b10 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook',target=/hook,type=bind,readonly \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/clean_env_check_20261226/fft_b10',target=/target,type=bind \
+  arraydiff-numpy-222-1264 -b 10 -i 5 -m 10 -r /target \
+  > results/clean_env_check_20261226/fft_b10_run.log 2>&1
+
+ARRAYDIFF_FIXED_OUT_DIR=results/clean_env_check_20261226/fixed_rounds_pilot \
+ARRAYDIFF_FIXED_MASTER_LOG=results/clean_env_check_20261226/fixed_rounds_pilot/batch.log \
+ARRAYDIFF_FIXED_SEEDS=20261225 ARRAYDIFF_FIXED_ARMS=baseline \
+ARRAYDIFF_FIXED_MAX_ROUNDS=3 ARRAYDIFF_FIXED_BUDGET=300 \
+ARRAYDIFF_FIXED_AUDIT=0 bash scripts/run_requirement_semantics_fixed_rounds.sh
+
+/d/Python312/python.exe scripts/llm_pilot_to_fuzzer.py audit \
+  --run-dir results/clean_env_check_20261226/fixed_rounds_pilot/runs/baseline_20261225 \
+  --spec results/llm_pilot_to_fuzzer/specs/spec_reference.json \
+  --output results/clean_env_check_20261226/fixed_rounds_pilot/audit_baseline_20261225.json \
+  > results/clean_env_check_20261226/fixed_rounds_pilot/audit_baseline_20261225.log 2>&1
+```
+
+复检结果：三项退出码均为 0；官方示例 `ga_NvE3Vrck`（21 tests，`time=151.57`）、FFT b10 `ga_cj26H1K0`（21 tests，`time=147.5`，8 个 FFT API）和固定轮次 pilot `ga_259Ricc5`（3 轮、32 tests，`time=177.76`）的 `invalid_test_count` 均为 0，两版本 `result.txt` 42/42/64 个全部为 `1`，无 error/traceback，均未生成 `reports/bugs/`；固定轮次 pilot 审计 `unexpected_np_calls` 为空、`candidate_bug_rows=0`。本次 `time` 高于 2026-12-24 检查，因未做性能对照且运行条件/负载未控制，仅作流程可完成性证据，不用于性能比较。
 
 #### 10.2.7 L3+ 增强实验批次
 
@@ -1243,6 +1287,9 @@ Pilot 结果：`round=3, time=87.8, test_count=32, invalid_test_count=0`（`-b 3
 | `results/main_fft_subset_b600_repeat3_run.log` | b600 第 3 次日志 |
 | `results/clean_env_check_20261224/example_b10_run.log` | 干净环境官方示例日志（4.4 节） |
 | `results/clean_env_check_20261224/fft_b10_run.log` | 干净环境 FFT 子集冒烟日志（4.4 节） |
+| `results/clean_env_check_20261226/example_b10_run.log` | 2026-12-26 脱网干净环境复检官方示例日志（4.4 节） |
+| `results/clean_env_check_20261226/fft_b10_run.log` | 2026-12-26 脱网干净环境复检 FFT b10 日志（4.4 节） |
+| `results/clean_env_check_20261226/fixed_rounds_pilot/` | 2026-12-26 脱网固定轮次 3 轮 pilot 输出、日志与审计（4.4、10.2.6 节） |
 | `results/l3plus_batch.log` | L3+ 批次时间线与各运行状态（4.5 节） |
 | `results/l3plus_b600_fix_r2_run.log`–`r5_run.log` | L3+ 4 次 b600 FFT 日志 |
 | `results/l3plus_b1800_fix_run.log` | L3+ b1800 FFT 日志 |
@@ -1320,6 +1367,9 @@ Pilot 结果：`round=3, time=87.8, test_count=32, invalid_test_count=0`（`-b 3
 | FFT b600 repeat3 | `ga_u7dVPgSK` | [main_fft_subset_b600_repeat3_run.log](../results/main_fft_subset_b600_repeat3_run.log) | [statistics.csv](../results/main_fft_subset_b600_repeat3/ga_u7dVPgSK/reports/statistics.csv)；[bugs.csv](../results/main_fft_subset_b600_repeat3/ga_u7dVPgSK/reports/bugs/bugs.csv) 及 `bugs/ch_kX5u4nQU`、`bugs/ch_kX5u4nQU_minimal` |
 | 干净环境官方示例 | `ga_5S5fa6zl` | [example_b10_run.log](../results/clean_env_check_20261224/example_b10_run.log) | [statistics.csv](../results/clean_env_check_20261224/example_b10/ga_5S5fa6zl/reports/statistics.csv) |
 | 干净环境 FFT b10 冒烟 | `ga_5AdkG5CK` | [fft_b10_run.log](../results/clean_env_check_20261224/fft_b10_run.log) | [statistics.csv](../results/clean_env_check_20261224/fft_b10/ga_5AdkG5CK/reports/statistics.csv)；[bugs.csv](../results/clean_env_check_20261224/fft_b10/ga_5AdkG5CK/reports/bugs/bugs.csv) 及 `bugs/ch_33qOnnOD`、`bugs/ch_33qOnnOD_minimal`、`bugs/ch_X9qn2tYF`、`bugs/ch_X9qn2tYF_minimal` |
+| 脱网复检官方示例 | `ga_NvE3Vrck` | [example_b10_run.log](../results/clean_env_check_20261226/example_b10_run.log) | [statistics.csv](../results/clean_env_check_20261226/example_b10/ga_NvE3Vrck/reports/statistics.csv)（无 `reports/bugs/`） |
+| 脱网复检 FFT b10 | `ga_cj26H1K0` | [fft_b10_run.log](../results/clean_env_check_20261226/fft_b10_run.log) | [statistics.csv](../results/clean_env_check_20261226/fft_b10/ga_cj26H1K0/reports/statistics.csv)（无 `reports/bugs/`） |
+| 脱网复检固定轮次 pilot（3 轮） | `ga_259Ricc5` | [baseline_20261225.log](../results/clean_env_check_20261226/fixed_rounds_pilot/runs/baseline_20261225.log) | [statistics.csv](../results/clean_env_check_20261226/fixed_rounds_pilot/runs/baseline_20261225/ga_259Ricc5/reports/statistics.csv)；[audit_baseline_20261225.json](../results/clean_env_check_20261226/fixed_rounds_pilot/audit_baseline_20261225.json)（无 `reports/bugs/`） |
 | L3+ FFT b600 r2 | `ga_16HhhKrg` | [l3plus_b600_fix_r2_run.log](../results/l3plus_b600_fix_r2_run.log) | [statistics.csv](../results/l3plus_b600_fix_r2/ga_16HhhKrg/reports/statistics.csv)；[bugs.csv](../results/l3plus_b600_fix_r2/ga_16HhhKrg/reports/bugs/bugs.csv) 及 `bugs/ch_IICzp2aZ`、`bugs/ch_IICzp2aZ_minimal` |
 | L3+ FFT b600 r3 | `ga_z2p7J1F1` | [l3plus_b600_fix_r3_run.log](../results/l3plus_b600_fix_r3_run.log) | [statistics.csv](../results/l3plus_b600_fix_r3/ga_z2p7J1F1/reports/statistics.csv)；[bugs.csv](../results/l3plus_b600_fix_r3/ga_z2p7J1F1/reports/bugs/bugs.csv) 及 `bugs/ch_PPkjg02S`、`bugs/ch_PPkjg02S_minimal` |
 | L3+ FFT b600 r4 | `ga_lYyWcn8j` | [l3plus_b600_fix_r4_run.log](../results/l3plus_b600_fix_r4_run.log) | [statistics.csv](../results/l3plus_b600_fix_r4/ga_lYyWcn8j/reports/statistics.csv)；[bugs.csv](../results/l3plus_b600_fix_r4/ga_lYyWcn8j/reports/bugs/bugs.csv) 及 `bugs/ch_59Vk6DYS`、`bugs/ch_59Vk6DYS_minimal` |
@@ -1346,7 +1396,7 @@ Pilot 结果：`round=3, time=87.8, test_count=32, invalid_test_count=0`（`-b 3
 | 固定轮次 pilot `baseline` seed `20261225`（3 轮） | `ga_259Ricc5` | [baseline_20261225.log](../results/requirement_semantics/fixed_rounds_pilot/runs/baseline_20261225.log) | [statistics.csv](../results/requirement_semantics/fixed_rounds_pilot/runs/baseline_20261225/ga_259Ricc5/reports/statistics.csv)（无 `reports/bugs/`；pilot 未审计） |
 | 固定轮次 3 arm ×10 seed ×6 轮（30 次） | seed25–29 各为 `ga_259Ricc5` / `ga_8KZWuV7t` / `ga_83WO8F8W` / `ga_tB6zy3aQ` / `ga_MV4pLd2E`，seed 20261230–20270103 各为 `ga_QEENhbUw` / `ga_Vj6Z06P4` / `ga_YUVhySWp` / `ga_g370DWk3` / `ga_Rp2iDr25`（三 arm 相同） | `results/requirement_semantics/fixed_rounds/runs/{arm}_{seed}.log` | `results/requirement_semantics/fixed_rounds/runs/{arm}_{seed}/{run_id}/reports/statistics.csv`（30 次均无 `reports/bugs/`；审计位于 `results/requirement_semantics/fixed_rounds/audits/`） |
 
-说明：b100、b600 与 L3+ LinAlg b600 未生成 `reports/bugs/`；默认池 b600 第 3 次重复也未生成 `reports/bugs/`；离线消融 `no_semantic` 首轮与 `no_custom_fitness` 首轮及 repeat3 未生成 `reports/bugs/`；官方示例三次运行也均未生成 `reports/bugs/`；干净环境官方示例未生成 `reports/bugs/`，干净环境 FFT 冒烟生成 2 条候选差异（见 4.4 节）。L3+ 的 4 次 b600 与 1 次 b1800 各生成 1 条和 3 条候选差异；无种子离线消融 9 次合计 21 条（首轮 4 + 重复 6 次 17），固定种子 15 次合计 34 条（seed25 5 + seed26–29 29），均归入 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`；LinAlg b10 预检运行 `ga_1lCCpaXK` 位于 `results/l3plus_linalg_b10_pilot/`，候选复核目录为 `results/l3plus_triage_20261224/`、`results/ablation_random_triage_20261225/`、`results/ablation_triage_20261225/`、`results/ablation_seed_triage_20261225/` 与 `results/ablation_seed_triage_20261226_20261229/`。除上表外，前期 pilot 日志位于 `results/pilot_*_run.log`，`out=` 契约探测与参数差异探测结果见 [10.3 结果文件索引](#103-结果文件索引)；需求语义固定轮次 30 次运行均未生成 `reports/bugs/`（0 候选），其审计、重审与聚合产物见 5.8.3 节与 10.3 节；完整命令与输出摘要见 [notes/command-log.md](../notes/command-log.md)。
+说明：b100、b600 与 L3+ LinAlg b600 未生成 `reports/bugs/`；默认池 b600 第 3 次重复也未生成 `reports/bugs/`；离线消融 `no_semantic` 首轮与 `no_custom_fitness` 首轮及 repeat3 未生成 `reports/bugs/`；官方示例三次运行也均未生成 `reports/bugs/`；干净环境官方示例未生成 `reports/bugs/`，干净环境 FFT 冒烟生成 2 条候选差异（见 4.4 节）；2026-12-26 脱网复检三项均未生成 `reports/bugs/`。L3+ 的 4 次 b600 与 1 次 b1800 各生成 1 条和 3 条候选差异；无种子离线消融 9 次合计 21 条（首轮 4 + 重复 6 次 17），固定种子 15 次合计 34 条（seed25 5 + seed26–29 29），均归入 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`；LinAlg b10 预检运行 `ga_1lCCpaXK` 位于 `results/l3plus_linalg_b10_pilot/`，候选复核目录为 `results/l3plus_triage_20261224/`、`results/ablation_random_triage_20261225/`、`results/ablation_triage_20261225/`、`results/ablation_seed_triage_20261225/` 与 `results/ablation_seed_triage_20261226_20261229/`。除上表外，前期 pilot 日志位于 `results/pilot_*_run.log`，`out=` 契约探测与参数差异探测结果见 [10.3 结果文件索引](#103-结果文件索引)；需求语义固定轮次 30 次运行均未生成 `reports/bugs/`（0 候选），其审计、重审与聚合产物见 5.8.3 节与 10.3 节；完整命令与输出摘要见 [notes/command-log.md](../notes/command-log.md)。
 
 ### 附录 C：术语表
 

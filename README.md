@@ -10,7 +10,7 @@
 
 - 校验官方 Zenodo v2 artifact：2,771,009 个文件与清单匹配，54 个代码文件中 53 个与 Docker 镜像一致。
 - 加载并运行官方预构建镜像 `arraydiff-numpy-222-1264:latest`，完成 3 组官方示例和典型差异 NumPy-27902 核验。
-- 在全新容器、全新输出目录完成干净环境复现检查：官方示例和 FFT b10 冒烟均通过，FFT 检查发现 2 条与既有记录同类的待确认 `fft2(np.inf)` 候选差异。
+- 在全新容器、全新输出目录完成干净环境复现检查：2026-12-24 官方示例和 FFT b10 冒烟均通过，FFT 检查发现 2 条与既有记录同类的待确认 `fft2(np.inf)` 候选差异；2026-12-26 以 `--network none` 复检官方示例、FFT b10 与固定轮次 3 轮 pilot 均通过（0 invalid、0 候选、无 error/traceback）。
 - 新增 16 个 FFT handler（1D/2D/N-D 正逆变换、实数变换、shift、freq）及可选的非有限值比较器修复。
 - 完成 1 次 b100、3 次独立 b600 主实验；三次 b600 均覆盖 16/16 个 FFT API。
 - 完成 L3+ 增强实验：统一比较器 b600 ×5（含 repeat3）、b1800 FFT 和 LinAlg b600 对照；L3+ 新增 7 条候选全部复核为同类 `np.inf` 非有限值模式差异。
@@ -300,6 +300,8 @@ ARRAYDIFF_FIXED_SEEDS="20261230 20261231 20270101 20270102 20270103" \
 | FFT 子集冒烟 | `-b 10 -i 5 -m 10` | `ga_5AdkG5CK` | 52.42 | 21 | 0 | 2 |
 
 两次运行退出码均为 0，21 个测试的两版本 `result.txt` 共 42 个全部为 `1`，无 error/traceback；FFT 运行生成 11 个 FFT API（b10 不代表 16 个全覆盖）。2 条候选差异均为 `np.fft.fft2(a47, norm='forward')`（`a47` 含 `np.inf`），与 [triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md](triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md) 中记录属于同类跨版本非有限值模式差异，仍为“待确认 / 环境差异”，不视为新 bug。完整命令与输出见报告 4.4、10.2.6 节和 [notes/command-log.md](notes/command-log.md)。
+
+2026-12-26 交付前脱网复检：在全新容器、全新输出目录 `results/clean_env_check_20261226/`、`--network none` 下复跑官方示例、FFT 子集 b10 与固定轮次 3 轮 pilot（`baseline`、seed `20261225`、`-b 300`），三次退出码均为 0，测试数 21/21/32、invalid 均 0，两版本 `result.txt` 全部为 `1`，无 error/traceback；三项均未生成候选差异（固定轮次 pilot 审计 `unexpected_np_calls` 为空、`candidate_bug_rows=0`），不改变既有 65 条环境差异统计。命令、日志与结果见 [notes/command-log.md](notes/command-log.md) 和报告 10.2.6 节。
 
 ## 相关文档
 
