@@ -1487,3 +1487,65 @@ done
 - 更新 `notes/handoff.md`：记录回复草稿已修订（`551e753`）并推送但未发布，修正“当前改动尚未提交 git”的过期表述；下一步是否发布回复仍待用户明确确认。
 - 本次未发布 GitHub 公开评论、未调用 LLM API、未改代码、未提交/推送文档改动。
 - 2026-12-26 用户决定暂不发布 #33824 回复；同步更新草稿状态、`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md` 与 `notes/handoff.md`，保留本地草稿，仍未发布公开评论。
+
+## 2026-12-26 官方 `api_matcher.py` 单 API 前置标定（离线 dry-run，无外部 LLM 调用）
+
+- 范围：按用户“先做单 API 前置标定”检查官方脚本依赖、补齐 Octave 运行环境，并用本地离线 stub 跑通 `sin` 三阶段（映射、NumPy/Octave 等价代码执行与 `npy-matlab` 比较、可选参数提取），不发起外部 LLM API 请求、不修改官方 artifact/原镜像。`git status` 开始时仅工作区干净；新增文件位于 `scripts/`，输出写在 gitignored 的 `results/official_matcher_calib_20261226/`。
+- 环境评估（一次性容器内 apt 干跑；默认 `deb.debian.org` 的 `apt-get update` 超时后改用清华镜像）：
+  ```bash
+  MSYS_NO_PATHCONV=1 docker run --rm --entrypoint sh arraydiff-numpy-222-1264:latest -c '
+    cat > /etc/apt/sources.list <<"EOF"
+  deb https://mirrors.tuna.tsinghua.edu.cn/debian/ bookworm main contrib non-free non-free-firmware
+  deb https://mirrors.tuna.tsinghua.edu.cn/debian/ bookworm-updates main contrib non-free non-free-firmware
+  deb https://mirrors.tuna.tsinghua.edu.cn/debian-security/ bookworm-security main contrib non-free non-free-firmware
+  EOF
+    rm -f /etc/apt/sources.list.d/debian.sources
+    apt-get update -qq
+    apt-get --print-uris --yes --no-install-recommends install octave 2>/dev/null | awk "/^\x27/ {s+=\$3} END {print s/1048576 \" MiB\"}"
+  '
+  ```
+  结果：Octave 安装下载量约 `139.603 MiB`；`apt-get -s` 为 223 个包（9 升级、214 新装）。
+- 新增 `scripts/octave_calib.Dockerfile` 并构建本地校准镜像（基于原镜像，不改原镜像）：
+  ```bash
+  docker build -f scripts/octave_calib.Dockerfile -t arraydiff-octave-calib:20261226 .
+  docker run --rm --entrypoint sh arraydiff-octave-calib:20261226 -c \
+    'command -v octave-cli; octave-cli --version | head -1; python -c "import sys,numpy,openai,yaml; print(sys.version.split()[0], numpy.__version__, openai.__version__, yaml.__version__)"'
+  ```
+  结果：构建成功；镜像 `arraydiff-octave-calib:20261226`（`4.89GB`）；容器内 `/usr/bin/octave-cli`、`GNU Octave, version 7.3.0`、Python 3.12.8、NumPy 2.2.6、openai 1.84.0、PyYAML 6.0.2。注意这是 Debian Octave 7.3.0，不是官方 `llm.Dockerfile` 源码编译的 Octave 10.1.0。
+- 新增 `scripts/octave_matcher_stub.py`（仅本地 loopback，按 `sin` 阶段返回固定响应；记录请求中 `model/temperature/max_tokens/字符数`，不记录任何 key/Authorization）并运行未修改官方 `/run/api_matcher.py`：
+  ```bash
+  mkdir -p results/official_matcher_calib_20261226/run_path results/official_matcher_calib_20261226/output
+  MSYS_NO_PATHCONV=1 docker run --rm --entrypoint sh \
+    -v "D:/paper reproduction/arraydiff-l3/scripts:/calib_scripts:ro" \
+    -v "D:/paper reproduction/arraydiff-l3/results/official_matcher_calib_20261226:/calib" \
+    arraydiff-octave-calib:20261226 -c '
+  set -e
+  python /calib_scripts/octave_matcher_stub.py --host 127.0.0.1 --port 18080 --log /calib/stub_requests.jsonl > /calib/stub_server.log 2>&1 &
+  STUB_PID=$!
+  trap "kill $STUB_PID 2>/dev/null || true" EXIT
+  python - <<"PY"
+  import socket, time
+  for _ in range(50):
+      try:
+          s = socket.create_connection(("127.0.0.1", 18080), 0.2); s.close(); break
+      except OSError:
+          time.sleep(0.1)
+  else:
+      raise SystemExit("stub did not start")
+  PY
+  cd /run
+  OPENAI_API_KEY=offline-stub-key OPENAI_BASE_URL=http://127.0.0.1:18080/v1 python -u api_matcher.py \
+    --run-path /calib/run_path \
+    --npy-matlab-path /run/artifact/npy-matlab-master/npy-matlab \
+    --output-dir /calib/output \
+    --model-name stub-model \
+    --temperature 1.0 \
+    --octave-apis sin
+  ' 2>&1 | tee results/official_matcher_calib_20261226/matcher_dryrun.log
+  ```
+  结果：退出码 0；日志含 `LLM selected numpy api: sin`、`The two APIs are proved to be equivalent`、`Octave API optional parameters: []`；生成 `output/sin.yaml`、仅表头的 `output/octave_api_not_handle.csv` 与 `output/octave_api_non_array.csv`；`run_path` 无残留临时目录。用 `diff` 比较 `results/official_matcher_calib_20261226/output/sin.yaml` 与 `artifact/extracted/array_diff_artifact/rq1/deepseek-chat/exp_1/sin.yaml`，结果完全一致。
+- 只读核对 stub 请求（`results/official_matcher_calib_20261226/stub_requests.jsonl`）：3 条本地请求，`model=stub-model`、`temperature=1.0`、`max_tokens=None`、`stream=None`；三段 `prompt_chars` 为 13,843 / 3,417 / 994（合计 18,254），响应预览分别为 `sin`、`sin` 代码块、`[]`。0 次外部 LLM API 调用；`stub_server.log` 为空、`matcher_dryrun.log` 已保留。
+- 离线估算（只读本地 YAML 与官方参考输出，不调用 API）：
+  - 用官方模板/16 API YAML 复算基础 3 阶段 prompt：16×3=48 次调用共 `327,031` 字符（`sin` 复算 13,843/3,417/994 与 stub 实测完全一致）；按 3 字符/token ≤109,010 tokens，按冻结试点实际 4.24 字符/token 约 77,130 tokens。
+  - 统计官方 `rq1/deepseek-chat/exp_1` 16 API 输出：20 个可选参数、17 条输出需求；当前 `optional_parameter_requirement.yaml` 对映射后 NumPy API 有 12 条需求（覆盖 11 个 API）。按官方脚本逻辑（仅非空可选参数进入需求循环）估算参考流程约 77 次/模型（48 基础 + 9 需求映射 + 9 参数证明 + 11 其余可选参数），prompt 约 `412,712` 字符（≈97,338 tokens @4.24 字符/token，≤137,571 tokens @3 字符/token）；不同模型可选参数数量不同，约 77–90 次/模型，含 20%–50% 重试约 92–135 次/模型，5 家约 460–675 次，理论上限约 1,155–1,350 次（5 家）。
+- 更新文档：`scripts/octave_calib.Dockerfile`、`scripts/octave_matcher_stub.py`、`notes/llm-followup-feasibility-and-cost.md`（新增 2026-12-26 单 API 前置标定小节、细化调用量与费用区间、下一命令示例）、`report/report.md`（5.8、8.3、10.3 同步）、`README.md`（脚本表与 LLM 试点后说明）、`notes/handoff.md`、本文件。本轮未发起外部 LLM API 调用、未发布上游评论/PR、未提交 git。

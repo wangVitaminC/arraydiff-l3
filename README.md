@@ -100,7 +100,9 @@ flowchart TB
 | [notes/requirement-semantics-experiment.md](notes/requirement-semantics-experiment.md) | 需求语义进入生成器小实验：规则、探针、运行、审计与边界 |
 | [notes/llm-pilot-protocol.md](notes/llm-pilot-protocol.md) | LLM 最小试点冻结协议、参考标签与费用估算 |
 | [notes/llm-pilot-fuzzer-validation.md](notes/llm-pilot-fuzzer-validation.md) | LLM 试点 handler 子集接回验证：实现、命令、结果、可观测参数审计与边界 |
-| [notes/llm-followup-feasibility-and-cost.md](notes/llm-followup-feasibility-and-cost.md) | LLM 后续动作可行性、成本估算与 8 条截断补跑结果（含官方 `api_matcher.py` 环境阻塞与调用量级） |
+| [notes/llm-followup-feasibility-and-cost.md](notes/llm-followup-feasibility-and-cost.md) | LLM 后续动作可行性、成本估算与 8 条截断补跑结果（含官方 `api_matcher.py` 单 API 离线前置标定与调用量级） |
+| [scripts/octave_calib.Dockerfile](scripts/octave_calib.Dockerfile) | 基于官方镜像安装 Debian Octave 7.3.0 的本地校准镜像定义（非官方 Octave 10.1.0） |
+| [scripts/octave_matcher_stub.py](scripts/octave_matcher_stub.py) | 本地离线 OpenAI 兼容 stub，仅用于验证官方 `api_matcher.py` 的 `sin` 三阶段执行链路，不发外部请求 |
 | [scripts/arraydiff_compare_probe.py](scripts/arraydiff_compare_probe.py) | 比较器修复验证脚本 |
 | [triage/](triage/) | 9 条差异 triage 记录、状态规则与模板 |
 | [notes/](notes/) | 交接笔记、命令日志、实验汇总、fuzzer 机制与 issue 草稿 |
@@ -178,7 +180,7 @@ flowchart TB
 
 ### LLM 需求迁移最小试点（2026-12-25）
 
-在用户批准 80 次调用与费用预估后，用冻结的单提示词协议对 5 个国产 OpenAI 兼容模型 ×16 个 Octave API 执行每对 1 次调用（`temperature=1.0`、`max_tokens=4096`）；这不是官方多阶段 `api_matcher.py` 全流程，模型也不是论文原始 5 模型。详见报告 4.8、5.8 节与 [notes/llm-pilot-protocol.md](notes/llm-pilot-protocol.md)。
+在用户批准 80 次调用与费用预估后，用冻结的单提示词协议对 5 个国产 OpenAI 兼容模型 ×16 个 Octave API 执行每对 1 次调用（`temperature=1.0`、`max_tokens=4096`）；这不是官方多阶段 `api_matcher.py` 全流程，模型也不是论文原始 5 模型。详见报告 4.8、5.8 节与 [notes/llm-pilot-protocol.md](notes/llm-pilot-protocol.md)。2026-12-26 另用本地 Octave 7.3.0 校准镜像与离线 stub 完成官方 `api_matcher.py` 的单 API（`sin`）三阶段 dry-run（3 次本地 loopback 请求、0 次外部 LLM 调用），真实单 API 调用标定尚待批准；官方脚本的 `octave-cli`/`npy-matlab` 执行与比较链路已跑通，但该镜像并非官方 Octave 10.1.0 环境。
 
 | 模型 | schema 合法 | 映射正确（全 16） | 需求 P / R / F1 | type 准确率 | 成功响应 tokens | 平均延迟(s) |
 |---|---:|---:|---|---:|---:|---:|
