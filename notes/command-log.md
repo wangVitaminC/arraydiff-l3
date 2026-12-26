@@ -1243,3 +1243,35 @@ done
 - 产物：`results/requirement_semantics/fixed_rounds_pilot/`（pilot 输出与 `batch.log`）、`results/requirement_semantics/fixed_rounds/`（15 runs、日志、15 份重审 JSON/日志、`summary.json`、`summary.md`、`batch.log`、`reaudit.log`、`summarize.log`），均 gitignored。
 - 更新文档：`notes/requirement-semantics-experiment.md`（新增第五节、旧产物索引改为第六节）、`notes/command-log.md`、`report/report.md`、`README.md`。
 - 边界与状态：固定轮次在本轮消除墙钟截断且无 early-stop，但同种子各 arm 的 RNG 消耗路径不同，不是严格 CRN；5 seeds 下 aware arm 覆盖/目标调用仍低于 baseline（15.00 vs 15.80；243.60/258.20 vs 362.60），不足以推断需求语义提升或降低检出，**不产生 bug 结论**。本轮 15 次不计入前序 37 次有效主实验统计（23792.05s / 9483 tests / 69 候选）；0 次 LLM API 调用、0 token 成本；**新确认 bug 数仍为 0**。未 commit/push，等待用户指示。
+
+## 2026-12-26 追加 5 个种子，合并为 10 种子固定轮次对照（脱网，无 LLM API 调用）
+
+- 批准与范围：用户于 2026-12-26 回复“按方案执行”，同意在不改动已有 15 次运行的前提下追加种子 `20261230`、`20261231`、`20270101`、`20270102`、`20270103`（3 arm ×5 新种子 = 15 次），保持 6 轮、`-b 600 -i 5 -m 8`、`--network none`、`PYTHONHASHSEED=0`、`ARRAYDIFF_COMPARE_FIX=1`，随后把全部 30 份审计聚合为 10 种子汇总并更新文档。
+- 备份旧汇总：
+
+```bash
+cp results/requirement_semantics/fixed_rounds/summary.json results/requirement_semantics/fixed_rounds/summary_5seeds.json
+cp results/requirement_semantics/fixed_rounds/summary.md results/requirement_semantics/fixed_rounds/summary_5seeds.md
+```
+
+- 追加批次首次启动（2026-12-26T10:03:15+08:00–10:03:24+08:00）因 Docker Desktop 未运行而失败：`failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine`，15 次均在 0–1 秒内退出，未产生结果；`batch.log` 保留失败记录。
+- 启动 Docker Desktop 后确认 `docker info` 引擎版本 29.10.2，重跑追加批次（2026-12-26T10:04:04+08:00–10:41:24+08:00，墙钟约 2240 秒）：
+
+```bash
+ARRAYDIFF_FIXED_SEEDS="20261230 20261231 20270101 20270102 20270103" \
+  bash scripts/run_requirement_semantics_fixed_rounds.sh
+```
+
+  - 追加 15 次均退出码 0、完成 6 轮/56 tests，`failed=0`；日志含 `fixed round limit enabled: 6`，无 `stopping at round ... due to time budget` warning；两个 aware arm 含 `requirement semantics active from ...`，baseline 不含。
+  - 新种子 run ID（三 arm 相同）：`20261230` `ga_QEENhbUw`、`20261231` `ga_Vj6Z06P4`、`20270101` `ga_YUVhySWp`、`20270102` `ga_g370DWk3`、`20270103` `ga_Rp2iDr25`。
+  - 追加批次 `statistics.csv` time 合计 2206.66 秒；脚本内审计 15 份并聚合全部 30 份审计，`SUMMARY DONE`，30 份审计 `round=6`、`tests=56`、`unexpected_np_calls={}`、候选 0。
+- 合并 10 种子汇总（`summary.json` / `summary.md`，30 次运行）：
+  - `baseline`（10 runs）：time `168.48 ± 48.60` [124.55–287.20]s；轮次 `6.00 ± 0.00`；tests `56.00 ± 0.00`；invalid `0.30 ± 0.48`（合计 3）；覆盖 `15.70 ± 0.48`；目标调用 `321.30 ± 59.69`（合计 3213）；候选 0；time 合计 1684.76s。
+  - `reference_aware`（10 runs）：time `148.44 ± 25.68` [116.81–180.14]s；轮次 `6.00 ± 0.00`；tests `56.00 ± 0.00`；invalid `0.50 ± 0.71`（合计 5）；覆盖 `15.20 ± 1.32`；目标调用 `256.00 ± 42.00`（合计 2560）；候选 0；time 合计 1484.36s。
+  - `consensus_aware`（10 runs）：time `159.38 ± 48.16` [109.62–240.93]s；轮次 `6.00 ± 0.00`；tests `56.00 ± 0.00`；invalid `0.40 ± 0.52`（合计 4）；覆盖 `15.40 ± 0.97`；目标调用 `278.10 ± 39.28`（合计 2781）；候选 0；time 合计 1593.84s。
+  - 总计：30 次 1680 tests、12 invalid（全部两侧同错 `Singular matrix`：baseline 3、reference 5、consensus 4）、0 候选、0 意外 NumPy 调用；`statistics.csv` time 合计 4762.96s，目标 API 调用合计 8554。
+- 10 种子需求审计 `present/observations`：baseline `sum.dim 163/220`、`mean.dim 131/216`、`sort.dim 173/173`、`conv.shape 71/97`、`zeros.class 316/316`、`ones.class 283/283`、`all.dim 97/157`、`diff.k 168/255`、`diff.dim 173/255`、`max.dim 163/246`、`eye.class 237/237`；reference_aware `169/175`、`172/178`、`160/160`、`104/104`、`241/241`、`317/317`、`101/102`、`155/155`、`155/155`、`186/198`、`211/211`；consensus_aware `165/174`、`211/216`、`157/157`、`73/73`、`315/315`、`304/304`、`102/119`、无 `diff.k`、`181/181`、`127/128`、`184/184`、`diag.k 217/217`。所有已观测 mapped requirement 的 `violations=0`，但该口径仍是 AST 语法/取值类型合规（`dynamic` 接受整数/负整数/`None`），不等于满足 Octave 非负轴语义；baseline 仍出现 `sort.dim` 的 `None:32`/`-1:24`、`diff.dim` 的 `-1:87`、`diff.k` 的 `0:60` 等，aware arm 值分布收紧。
+- 新增 15 次明细（time/tests/invalid/覆盖/目标调用）：baseline `20261230` 202.05/56/0/16/301、`20261231` 124.55/56/1/16/292、`20270101` 287.20/56/0/15/249、`20270102` 126.94/56/0/15/268、`20270103` 126.11/56/0/16/290；reference_aware `20261230` 123.81/56/0/15/257、`20261231` 150.87/56/1/16/253、`20270101` 118.08/56/2/16/300、`20270102` 125.23/56/0/16/296、`20270103` 116.81/56/0/14/236；consensus_aware `20261230` 126.45/56/0/16/285、`20261231` 240.93/56/1/16/277、`20270101` 109.62/56/0/16/312、`20270102` 115.03/56/0/16/337、`20270103` 112.98/56/0/15/279。
+- 产物：`results/requirement_semantics/fixed_rounds/` 下 30 次 runs 与日志、30 份 audits JSON/日志、`summary.json`、`summary.md`、`summarize.log`、`summary_5seeds.json`、`summary_5seeds.md`、`batch.log`，均 gitignored。
+- 更新文档：`notes/requirement-semantics-experiment.md`、`report/report.md`（摘要、4.9、5.8.3、8、9、10.1、10.2.13、10.3、附录 B、写作待办）、`README.md`、`notes/handoff.md`。
+- 边界与状态：固定轮次使 30 次的轮次/测试数对齐，但同种子各 arm 的 RNG 消耗路径不同，仍非严格 CRN；10 种子下 aware arm 覆盖（15.20/15.40）与目标调用（256.00/278.10）仍低于 baseline（15.70/321.30），不足以推断需求语义提升或降低检出，**不产生 bug 结论**。本轮 30 次不计入前序 37 次有效主实验统计（23792.05s / 9483 tests / 69 候选）；0 次 LLM API 调用、0 token 成本；**新确认 bug 数仍为 0**。最新提交仍为 `785b76a`，本轮文档改动未 commit/push，等待用户指示。
