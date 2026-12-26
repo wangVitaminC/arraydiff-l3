@@ -168,13 +168,7 @@ ARRAYDIFF_FIXED_AUDIT=0 bash scripts/run_requirement_semantics_fixed_rounds.sh
 # Full 第一批：3 arm ×5 seed ×6 轮（默认 600 秒安全上限；批次约 43 分钟）
 bash scripts/run_requirement_semantics_fixed_rounds.sh
 
-# 备份 5 种子汇总后追加第二批 5 个种子（2026-12-26；复用已有 15 次运行，批次约 37 分钟）
-cp results/requirement_semantics/fixed_rounds/summary.json results/requirement_semantics/fixed_rounds/summary_5seeds.json
-cp results/requirement_semantics/fixed_rounds/summary.md results/requirement_semantics/fixed_rounds/summary_5seeds.md
-ARRAYDIFF_FIXED_SEEDS="20261230 20261231 20270101 20270102 20270103" \
-  bash scripts/run_requirement_semantics_fixed_rounds.sh
-
-# allowlist 修正后重审 15 份审计并重新聚合（未重跑 fuzzer）
+# allowlist 修正后重审首批 15 份审计并重新聚合（未重跑 fuzzer；追加批次随后直接使用修复后的审计）
 for seed in 20261225 20261226 20261227 20261228 20261229; do
   for arm in baseline reference_aware consensus_aware; do
     if [ "$arm" = "consensus_aware" ]; then spec=spec_llm_consensus.json; else spec=spec_reference.json; fi
@@ -188,6 +182,12 @@ done
 /d/Python312/python.exe scripts/analyze_requirement_semantics.py \
   --audits-dir results/requirement_semantics/fixed_rounds/audits \
   --output-dir results/requirement_semantics/fixed_rounds
+
+# 备份修正后的 5 种子汇总，再追加第二批 5 个种子（2026-12-26；复用已有 15 次运行，批次约 37 分钟）
+cp results/requirement_semantics/fixed_rounds/summary.json results/requirement_semantics/fixed_rounds/summary_5seeds.json
+cp results/requirement_semantics/fixed_rounds/summary.md results/requirement_semantics/fixed_rounds/summary_5seeds.md
+ARRAYDIFF_FIXED_SEEDS="20261230 20261231 20270101 20270102 20270103" \
+  bash scripts/run_requirement_semantics_fixed_rounds.sh
 ```
 
 脚本每次运行在 Docker 内设置 `PYTHONPATH=/hook`、`ARRAYDIFF_LLM_SPEC_PATH=/spec/<spec>`、`ARRAYDIFF_REQUIREMENT_SEMANTICS`、`ARRAYDIFF_COMPARE_FIX=1`、`ARRAYDIFF_SEED=<seed>`、`ARRAYDIFF_MAX_ROUNDS=6`、`PYTHONHASHSEED=0`，挂载 hook/spec 只读与输出目录，并传 `-b 600 -i 5 -m 8 -r /target`；详细实现见 `scripts/run_requirement_semantics_fixed_rounds.sh` 与 `notes/command-log.md`。

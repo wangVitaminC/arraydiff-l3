@@ -279,11 +279,15 @@ cd "D:/paper reproduction/arraydiff-l3"
   scripts/analyze_requirement_semantics.py
 ```
 
-需求语义固定轮次 ×10 种子对照（离线，不调用 LLM API；3 arm ×10 seed ×6 轮共 30 次，分两批各约 43/37 分钟，完整参数与追加种子命令见报告 10.2.13 节）：
+需求语义固定轮次 ×10 种子对照（离线，不调用 LLM API；3 arm ×10 seed ×6 轮共 30 次，分两批各约 43/37 分钟；默认脚本只跑首批 5 种子，完整参数见报告 10.2.13 节）：
 
 ```bash
 cd "D:/paper reproduction/arraydiff-l3"
+# 首批 5 种子（3 arm ×5 seed ×6 轮，15 次）
 bash scripts/run_requirement_semantics_fixed_rounds.sh
+# 追加 5 种子并聚合全部 30 次（复用首批结果）
+ARRAYDIFF_FIXED_SEEDS="20261230 20261231 20270101 20270102 20270103" \
+  bash scripts/run_requirement_semantics_fixed_rounds.sh
 ```
 
 ## 干净环境复现检查

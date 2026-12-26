@@ -1274,4 +1274,20 @@ ARRAYDIFF_FIXED_SEEDS="20261230 20261231 20270101 20270102 20270103" \
 - 新增 15 次明细（time/tests/invalid/覆盖/目标调用）：baseline `20261230` 202.05/56/0/16/301、`20261231` 124.55/56/1/16/292、`20270101` 287.20/56/0/15/249、`20270102` 126.94/56/0/15/268、`20270103` 126.11/56/0/16/290；reference_aware `20261230` 123.81/56/0/15/257、`20261231` 150.87/56/1/16/253、`20270101` 118.08/56/2/16/300、`20270102` 125.23/56/0/16/296、`20270103` 116.81/56/0/14/236；consensus_aware `20261230` 126.45/56/0/16/285、`20261231` 240.93/56/1/16/277、`20270101` 109.62/56/0/16/312、`20270102` 115.03/56/0/16/337、`20270103` 112.98/56/0/15/279。
 - 产物：`results/requirement_semantics/fixed_rounds/` 下 30 次 runs 与日志、30 份 audits JSON/日志、`summary.json`、`summary.md`、`summarize.log`、`summary_5seeds.json`、`summary_5seeds.md`、`batch.log`，均 gitignored。
 - 更新文档：`notes/requirement-semantics-experiment.md`、`report/report.md`（摘要、4.9、5.8.3、8、9、10.1、10.2.13、10.3、附录 B、写作待办）、`README.md`、`notes/handoff.md`。
-- 边界与状态：固定轮次使 30 次的轮次/测试数对齐，但同种子各 arm 的 RNG 消耗路径不同，仍非严格 CRN；10 种子下 aware arm 覆盖（15.20/15.40）与目标调用（256.00/278.10）仍低于 baseline（15.70/321.30），不足以推断需求语义提升或降低检出，**不产生 bug 结论**。本轮 30 次不计入前序 37 次有效主实验统计（23792.05s / 9483 tests / 69 候选）；0 次 LLM API 调用、0 token 成本；**新确认 bug 数仍为 0**。最新提交仍为 `785b76a`，本轮文档改动未 commit/push，等待用户指示。
+- 边界与状态：固定轮次使 30 次的轮次/测试数对齐，但同种子各 arm 的 RNG 消耗路径不同，仍非严格 CRN；10 种子下 aware arm 覆盖（15.20/15.40）与目标调用（256.00/278.10）仍低于 baseline（15.70/321.30），不足以推断需求语义提升或降低检出，**不产生 bug 结论**。本轮 30 次不计入前序 37 次有效主实验统计（23792.05s / 9483 tests / 69 候选）；0 次 LLM API 调用、0 token 成本；**新确认 bug 数仍为 0**。文档改动随后提交并推送为 `39e5a2f`；报告终稿检查后的文档修订见下一节。
+
+## 2026-12-26 报告终稿通读检查与文档一致性修订（只读检查后修改文档，未改动实验数据）
+
+- 检查范围：`report/report.md` 全文、相对链接/行内路径、附录 B 路径与固定轮次 30 次运行产物；重算表 13e/13f 的原始 `statistics.csv` 与审计 JSON，并核对 invalid examples、`unexpected_np_calls`、`candidate_bug_rows`。
+- 只读检查命令（示例）：
+
+```bash
+git status --short && git log -1 --oneline
+/d/Python312/python.exe - <<'PY'
+# 解析 report.md 相对链接/行内路径并核对文件存在；重算固定轮次 CSV/JSON 汇总
+PY
+```
+
+- 检查结果：84 个相对链接、103 个去重行内路径（通配符模板除外）无缺失；30 次运行日志/`statistics.csv`/审计 JSON 均存在；表 13f 30 行与原始 CSV/审计一致；12 个 invalid 均为双侧 `Singular matrix`；30 份审计 `unexpected_np_calls=0`、候选 0；表 13e 均值/标准差与原始数据一致。
+- 修订文档：`report/report.md`（顶部日期、表 13e/13g 标题、Section 9 日期与 65 条分解、10.2.13 首批注释、附录 A 65 条分解）、`README.md`（×10 种子快速复现补充追加批次命令）、`notes/requirement-semantics-experiment.md`（5.2 命令按实际时间线重排重审与追加顺序）、`notes/handoff.md`（更新提交状态与下一步）。
+- 校验：`git diff --check` 通过；`git status --short` 仅显示上述 5 个文档文件修改；本轮未重跑 fuzzer、未修改实验数据；修订尚未 commit/push，最新已提交基线为 `39e5a2f`。
