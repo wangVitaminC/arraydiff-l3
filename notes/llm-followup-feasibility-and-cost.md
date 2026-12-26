@@ -1,13 +1,13 @@
-# LLM 后续动作：可行性与成本估算及动作 A 执行结果（2026-12-26）
+# LLM 后续动作：可行性与成本估算及动作 A/B 标定结果（2026-12-26）
 
-> 第 2–3 节为执行前的只读可行性与成本估算；动作 A（8 条截断补跑）已于 2026-12-26 获用户明确批准并执行，实际结果见 2.4 节与 `report/report.md` 5.8.4 节。动作 B（官方 `api_matcher.py`）的真实 LLM 调用仍未执行、官方 artifact 未修改；2026-12-26 已完成 Octave 校准镜像与单 API 离线 stub dry-run（无外部 LLM 调用），见第 3 节末尾“2026-12-26 单 API 前置标定”小节。所有金额均为按假设混合单价换算的估计，不是平台实时报价，实际以平台账单为准。
+> 第 2–3 节为执行前的只读可行性与成本估算；动作 A（8 条截断补跑）已于 2026-12-26 获用户明确批准并执行，实际结果见 2.4 节与 `report/report.md` 5.8.4 节。动作 B（官方 `api_matcher.py`）已于 2026-12-26 获批准完成 `deepseek-flash` × `sin` 单 API 真实标定（3 次外部调用、4,719 tokens）和 `deepseek-flash` ×16 API 单模型批量标定（86 次调用、182,706 tokens），5 模型 ×16 API 批量仍未执行，官方 artifact 未修改；同日前置完成 Octave 校准镜像与单 API 离线 stub dry-run（无外部 LLM 调用），见第 3 节末尾小节。所有金额均为按假设混合单价换算的估计，不是平台实时报价，实际以平台账单为准。
 
 ## 1. 范围
 
 两项待批动作（其中动作 A 已完成）：
 
 1. 仅重跑 2026-12-25 最小试点中因 `max_tokens=4096` 截断的 8 个 `(provider, octave_api)` 请求，观察提高推理预算后能否得到合法 JSON（**已完成，8 次调用**）。
-2. 评估使用官方多阶段 `api_matcher.py` 对同一 16 个 Octave API 跑 5 个国产模型（或论文原始模型）的可行性与成本（**未执行**）。
+2. 评估使用官方多阶段 `api_matcher.py` 对同一 16 个 Octave API 跑 5 个国产模型（或论文原始模型）的可行性与成本（**5 模型 ×16 API 批量未执行；单 API `deepseek-flash` × `sin` 与单模型 `deepseek-flash` ×16 API 已于 2026-12-26 完成真实标定**）。
 
 ## 2. 动作 A：重跑 8 个被截断请求（已完成）
 
@@ -53,7 +53,7 @@
 - **限制与解释**：`temperature=1.0` 下这是 8 次新采样，不是原截断轨迹的续写；7/8 新采样 completion 小于 4096，仅 `zhipu/zeros` 为 5,307（原 4096 记录均恰好写满 4096 reasoning tokens 后 `length` 结束）。因此只能表述为“提高预算后新采样全部完成且合法”，不能推断原截断响应只需略增 token 即可继续，也不能把 8/8 合法当作重复采样下的稳定截断率。补跑 8 条需求合计 TP 9 / FP 5 / FN 1（FP/FN 仍均属参考标签边界族）。若将这 8 条新采样事后替换原 80 对中的截断记录（不替换冻结主口径），整体 schema/映射 72/80 → 80/80，微平均需求 P/R/F1 0.8354/0.7765/0.8049 → 0.8065/0.8824/0.8427；详见 `notes/llm-pilot-protocol.md` 补跑记录与 `report/report.md` 5.8.4 节。
 - **产物**：`results/llm_pilot_rerun_8_8192_20261226/`（`protocol.json`、`raw/`、`summary.json`、`summary.csv`、`runs.jsonl`、`run_*.log`、`summarize.log`）；密钥仅从环境变量读取，日志与记录不含明文 key。
 
-## 3. 动作 B：官方 `api_matcher.py` 可行性与成本（未执行）
+## 3. 动作 B：官方 `api_matcher.py` 可行性与成本（单 API 与单模型 16 API 真实标定已执行，5×16 批量未执行）
 
 ### 官方流程结构（只读源码检查）
 
@@ -115,30 +115,15 @@
   - 已验证 `sin` 最少 3 次调用（映射、API 等价证明、可选参数提取；`sin` 无官方参数需求）。
   - 16 个 API 首轮固定 3×16=48 次调用，对应 prompt 共 327,031 字符（按 3 字符/token 保守 ≤109,010 tokens；按冻结试点实际 4.24 字符/token 约 77,130 tokens）。
   - 按官方 `deepseek-chat` 参考输出（20 个可选参数、12 条官方需求，其中 9 个带可选参数的 API 进入需求阶段），参考流程合计约 77 次调用（48 基础 + 9 参数需求映射 + 9 参数证明 + 11 其余可选参数需求），prompt 约 412,712 字符（≈97,338 tokens @4.24 字符/token，≤137,571 tokens @3 字符/token）。不同模型可选参数数量不同（试点最多约 26 个）时约 77–90 次/模型；含 20%–50% 重试约 92–135 次/模型，5 家约 460–675 次；若各阶段均重试到上限 3 次，理论上限约 1,155–1,350 次（5 家）。前文“80–95 次/模型、5 家 400–800 次”是保守粗估，修订为上述区间。
-  - 费用：仅输入 token 5 家约 0.49–0.69M（按 4.24 字符/token 至 3 字符/token），含 20%–50% 重试约 0.58–1.03M；官方脚本无 `max_tokens`/timeout，推理模型输出可能显著增加总 tokens。按输入+输出/推理总计约 0.6–2.0M、10/30/50 元每百万混合单价，粗估约 6–20 / 18–60 / 30–100 元；若推理输出多或重试接近上限，仍可能落入前文 15–48 / 45–144 / 75–240 元区间。单 API `sin` 真实标定预计 3 次调用、输入约 4.3k–6.1k tokens，费用很低，但尚未执行。
-- **下一步（待用户批准，仍未发起）**：选 `deepseek` 的 `deepseek-flash` 对 `sin` 做 1 个 API 真实调用标定。命令示例（API key 仅从环境变量继承；执行前需创建独立输出目录）：
-
-  ```bash
-  mkdir -p results/official_matcher_calib_20261226/real_sin/run_path \
-           results/official_matcher_calib_20261226/real_sin/output
-  OPENAI_API_KEY="${DEEPSEEK_API_KEY:?set DEEPSEEK_API_KEY}" \
-  MSYS_NO_PATHCONV=1 docker run --rm --entrypoint sh \
-    -e OPENAI_API_KEY \
-    -e OPENAI_BASE_URL=https://api.deepseek.com/v1 \
-    -v "D:/paper reproduction/arraydiff-l3/results/official_matcher_calib_20261226/real_sin:/calib" \
-    arraydiff-octave-calib:20261226 -c '
-      cd /run
-      python -u api_matcher.py \
-        --run-path /calib/run_path \
-        --npy-matlab-path /run/artifact/npy-matlab-master/npy-matlab \
-        --output-dir /calib/output \
-        --model-name deepseek-flash \
-        --temperature 1.0 \
-        --octave-apis sin
-    '
-  ```
+  - 费用：仅输入 token 5 家约 0.49–0.69M（按 4.24 字符/token 至 3 字符/token），含 20%–50% 重试约 0.58–1.03M；官方脚本无 `max_tokens`/timeout，推理模型输出可能显著增加总 tokens。按输入+输出/推理总计约 0.6–2.0M、10/30/50 元每百万混合单价，粗估约 6–20 / 18–60 / 30–100 元；若推理输出多或重试接近上限，仍可能落入前文 15–48 / 45–144 / 75–240 元区间。单 API `sin` 真实标定实际 3 次调用、总 4,719 tokens（prompt 4,487 / completion 232，含 reasoning 125），实测 prompt token 与字符比约 4.07 字符/token；按此对 16 API 静态字符数外推，基础 48 次约 80,400 prompt tokens、参考 77 次流程约 101,450 prompt tokens（仅单 API 标定点外推，非账单）。
+- **真实单 API 标定（2026-12-26，已获用户批准并执行）**：在隔离目录 `results/official_matcher_calib_20261226/real_sin/` 使用官方 `/run/api_matcher.py --octave-apis sin --model-name deepseek-flash --temperature 1.0`，通过新增的仅回环转发代理 `scripts/openai_usage_proxy.py` 转发到 `https://api.deepseek.com/v1`，代理强制最多 3 次外部请求并记录请求元数据与响应 `usage`（不记录 key/Authorization）。结果：退出码 0，3/3 次 HTTP 200、`finish_reason=stop`、0 重试、无第 4 次外部请求；逐次 prompt chars/tokens：13,843/3,193、3,417/1,040、994/254；completion tokens 20/145/67（其中 reasoning 18/42/65）；总计 prompt 4,487 + completion 232 = **4,719 tokens**，延迟 0.509/1.032/0.853 s。按 10/30/50 元每百万混合单价约 0.05/0.14/0.24 元（以平台账单为准）。官方脚本判定 NumPy `sin` 与 Octave `sin` 等价，可选参数 `[]`，输出 `sin.yaml` 与官方 `rq1/deepseek-chat/exp_1/sin.yaml` 完全一致；`run_path` 无残留，日志与记录不含鉴权信息。该结果只覆盖 `deepseek-flash` 单个 `sin` API、`temperature=1.0` 单次采样，不能直接当作其他 15 个 API 或其他模型的账单上界。
+- **单模型 16 API 批量标定（2026-12-26，已获批准并执行）**：在 `results/official_matcher_calib_20261226/real_16api/` 对 16 个 API（`sum/mean/sort/conv/zeros/ones/diag/reshape/transpose/all/diff/trace/max/eye/inv/sin`）运行未修改官方 `/run/api_matcher.py --model-name deepseek-flash --temperature 1.0`，经仅回环转发代理设置 `--max-requests 270` 硬上限并记录 usage（不记录 key/Authorization）。实际 86 次外部请求，0 次被上限拦截、86/86 HTTP 200、86/86 `finish_reason=stop`、0 重试；构成为基础 48（16 映射 + 16 API 等价证明 + 16 可选参数提取）+ NumPy 参数需求映射 10 + 参数证明 5 + 其余 Octave 参数需求提取 23 = 86（落在事前 77–90 次区间内）。总 tokens **182,706**（prompt 106,516 / completion 76,190；其中 reasoning 73,465，占 completion 96.4%），prompt 字符 421,000；总延迟 424.478 s、均值 4.936 s、最大 40.569 s；按 10/30/50 元每百万混合单价约 **1.83 / 5.48 / 9.14 元**（实际以平台账单为准）。
+  - 输出：16 个 YAML 与 2 个仅表头 CSV（`octave_api_not_handle.csv`、`octave_api_non_array.csv`）；`run_path` 无残留、代理日志为空、请求记录不含鉴权字段。16/16 `corresponding_numpy_api` 与官方 `deepseek-chat` 参考一致（`conv→convolve`、`inv→linalg.inv`，其余同名）；完整 YAML 与官方参考一致 6/16（`conv/transpose/all/trace/inv/sin`），其余 10 个（`sum/mean/sort/zeros/ones/diag/reshape/diff/max/eye`）仅可选参数/需求列表不同，映射阶段一致。
+  - 逐 API 调用数/总 tokens：`sum` 6/12,514；`mean` 8/16,934；`sort` 6/8,622；`conv` 5/14,613；`zeros` 6/12,567；`ones` 7/21,251；`diag` 6/16,249；`reshape` 7/14,956；`transpose` 3/5,126；`all` 5/9,249；`diff` 5/8,571；`trace` 3/5,013；`max` 6/10,434；`eye` 7/15,858；`inv` 3/5,851；`sin` 3/4,898。
+  - 边界：`temperature=1.0` 下每 API 为单次采样；本批 `sin` 重采样为 3 次调用、prompt 4,487 + completion 411 = 4,898 tokens（reasoning 304），与更早单 API `sin` 的 4,719 tokens（completion 232 / reasoning 125）prompt 相同而输出用量不同，说明 token 用量存在采样方差。该批次只覆盖 `deepseek-flash` 单模型，不能代替 5 模型批量或论文原始模型。
+- **下一步（5×16 批量待批准，仍未发起）**：单模型 16 API 实测 86 次、182,706 tokens（按 10/30/50 元每百万约 1.83/5.48/9.14 元）。若按本次单模型用量线性外推，5 模型约 430 次、0.91M tokens（约 9.1/27.4/45.7 元 @10/30/50 元每百万）；考虑模型间可选参数数量、推理输出与重试差异，批量估算仍按约 460–675 次与约 **0.9–2.0M tokens**（约 9–20 / 27–60 / 46–100 元）准备预算。需用户明确批准批量预算和执行计划后再启动；后续继续使用代理请求上限、独立输出目录和逐次 usage 记录。
 
 ## 4. 当前结论
 
 - 动作 A 已于 2026-12-26 获批准并执行 8 次，实际 8/8 HTTP 200、`stop`、schema 合法、映射正确，0 重试；实际 token 51,028（事前上界 94,823），按 10/30/50 元每百万混合单价约 0.51/1.53/2.55 元。因 `temperature=1.0` 下为新采样且 7/8 completion 小于 4096，只作为 8192 预算可行性补跑，不替换冻结 4096 主口径，也不作预算因果结论。
-- 动作 B 的 Octave/`npy-matlab` 前置链路已于 2026-12-26 通过离线 stub dry-run（`sin` 3 阶段、0 外部 LLM 调用；使用 Debian Octave 7.3.0，非官方 10.1.0）；真实单 API 调用标定尚未获批准/未执行。官方脚本无 token 上限/多 provider 路由，5 家 ×16 API 预计约 460–675 次（含 20%–50% 重试），需先完成真实单 API 标定再决定；本轮未发起任何 LLM API 调用。
+- 动作 B 的 Octave/`npy-matlab` 前置链路已于 2026-12-26 通过离线 stub dry-run（`sin` 3 阶段、0 外部 LLM 调用；使用 Debian Octave 7.3.0，非官方 10.1.0）；同日获批准完成 `deepseek-flash` × `sin` 真实单 API 标定（3 次外部调用、4,719 tokens、0 重试，输出与官方参考一致）及 `deepseek-flash` ×16 API 单模型批量标定（86 次外部调用、182,706 tokens、0 重试，按 10/30/50 元每百万约 1.83/5.48/9.14 元；16/16 映射与官方参考一致，6/16 YAML 完全一致）。官方脚本无 token 上限/多 provider 路由，5 家 ×16 API 批量仍未执行；按单模型实测外推 5 模型约 430 次/0.91M tokens，考虑模型与推理输出差异按约 460–675 次与 0.9–2.0M tokens 准备预算，需用户另行批准后再启动。

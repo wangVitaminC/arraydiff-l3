@@ -1549,3 +1549,77 @@ done
   - 用官方模板/16 API YAML 复算基础 3 阶段 prompt：16×3=48 次调用共 `327,031` 字符（`sin` 复算 13,843/3,417/994 与 stub 实测完全一致）；按 3 字符/token ≤109,010 tokens，按冻结试点实际 4.24 字符/token 约 77,130 tokens。
   - 统计官方 `rq1/deepseek-chat/exp_1` 16 API 输出：20 个可选参数、17 条输出需求；当前 `optional_parameter_requirement.yaml` 对映射后 NumPy API 有 12 条需求（覆盖 11 个 API）。按官方脚本逻辑（仅非空可选参数进入需求循环）估算参考流程约 77 次/模型（48 基础 + 9 需求映射 + 9 参数证明 + 11 其余可选参数），prompt 约 `412,712` 字符（≈97,338 tokens @4.24 字符/token，≤137,571 tokens @3 字符/token）；不同模型可选参数数量不同，约 77–90 次/模型，含 20%–50% 重试约 92–135 次/模型，5 家约 460–675 次，理论上限约 1,155–1,350 次（5 家）。
 - 更新文档：`scripts/octave_calib.Dockerfile`、`scripts/octave_matcher_stub.py`、`notes/llm-followup-feasibility-and-cost.md`（新增 2026-12-26 单 API 前置标定小节、细化调用量与费用区间、下一命令示例）、`report/report.md`（5.8、8.3、10.3 同步）、`README.md`（脚本表与 LLM 试点后说明）、`notes/handoff.md`、本文件。本轮未发起外部 LLM API 调用、未发布上游评论/PR、未提交 git。
+
+## 2026-12-26 官方 `api_matcher.py` 真实单 API 标定（`deepseek-flash` × `sin`，3 次外部调用）
+
+- 范围：用户明确批准真实单 API 标定；开始时工作区干净，最新已推送提交 `9fa1274`。预算边界为按官方 `sin` 三阶段流程最多 3 次外部 LLM 请求（映射、API 等价证明、可选参数提取），输出写入独立目录 `results/official_matcher_calib_20261226/real_sin/`（gitignored），不修改官方 artifact/镜像，不发布任何 GitHub 评论。
+- 新增 `scripts/openai_usage_proxy.py`：仅监听回环的 OpenAI 兼容转发代理，将 `/v1/chat/completions` 原样转发到指定 upstream，记录请求元数据（model/temperature/max_tokens/stream/message 字符数）与响应 `usage`/`finish_reason`/延迟，不记录 Authorization 或 API key；支持 `--max-requests` 硬上限。先用本地 stub 测试：初始版本把请求计数写成实例属性导致第 2 次请求未被拦截，已改为类级计数后重测；`py_compile` 通过，测试中第 1 次返回 200、第 2 次返回 429、日志含 `usage` 且不含伪造 Authorization 值。
+- 真实标定命令（`DEEPSEEK_API_KEY` 仅从主机环境变量传入容器 `OPENAI_API_KEY`，命令与日志均不落盘 key 值；容器内代理监听 `127.0.0.1:18083`，upstream 为 `https://api.deepseek.com/v1`，`--max-requests 3`）：
+
+  ```bash
+  REAL_DIR="results/official_matcher_calib_20261226/real_sin"
+  mkdir -p "$REAL_DIR/run_path" "$REAL_DIR/output"
+  OPENAI_API_KEY="${DEEPSEEK_API_KEY:?set DEEPSEEK_API_KEY}" \
+  MSYS_NO_PATHCONV=1 docker run --rm --entrypoint sh \
+    -e OPENAI_API_KEY \
+    -e OPENAI_BASE_URL=http://127.0.0.1:18083/v1 \
+    -v "D:/paper reproduction/arraydiff-l3/scripts:/calib_scripts:ro" \
+    -v "D:/paper reproduction/arraydiff-l3/$REAL_DIR:/calib" \
+    arraydiff-octave-calib:20261226 -c '
+      python /calib_scripts/openai_usage_proxy.py --host 127.0.0.1 --port 18083 \
+        --upstream https://api.deepseek.com/v1 --log /calib/llm_requests.jsonl --max-requests 3 &
+      # 等待代理就绪后：
+      cd /run
+      python -u api_matcher.py \
+        --run-path /calib/run_path \
+        --npy-matlab-path /run/artifact/npy-matlab-master/npy-matlab \
+        --output-dir /calib/output \
+        --model-name deepseek-flash \
+        --temperature 1.0 \
+        --octave-apis sin > /calib/matcher.log 2>&1
+    '
+  ```
+  实际执行时在容器内用 `trap` 清理代理并写出 `matcher_exit_code`，主机记录 `host_exit_code`；两者均为 `0`。
+- 结果：3 次请求全部 `upstream_status=200`、`finish_reason=stop`、`max_tokens=None`、`temperature=1.0`、`blocked_by_max_requests` 均为空（第 4 次未发生）；逐次 prompt chars/tokens 为 13,843/3,193、3,417/1,040、994/254，completion tokens 20/145/67（reasoning 18/42/65），延迟 0.509/1.032/0.853 s；总计 prompt 4,487 + completion 232 = **4,719 tokens**。按 10/30/50 元每百万混合单价约 0.05/0.14/0.24 元（非平台账单）。`matcher.log` 含 `LLM selected numpy api: sin`、`The two APIs are proved to be equivalent`、`Octave API optional parameters: []`；`output/sin.yaml` 与官方 `rq1/deepseek-chat/exp_1/sin.yaml` `diff` 完全一致，`run_path` 无残留，`proxy_server.log` 为空；`llm_requests.jsonl` 不含 `authorization`/`bearer`/`api_key`/`sk-` 字符串。
+- 文档更新：`notes/llm-followup-feasibility-and-cost.md`（新增真实标定结果、修订估算口径与下一步）、`report/report.md`（5.8、8.3、10.3 同步）、`README.md`（脚本表与 LLM 试点说明）、`notes/handoff.md`、本文件。5 模型 ×16 API 批量仍未执行、待用户另行批准；本轮未发布上游评论/PR，改动未提交 git。
+
+## 2026-12-26 官方 `api_matcher.py` 单模型 16 API 批量标定（`deepseek-flash`，86 次外部调用）
+
+- 范围：用户批准“先跑单模型”，在 `deepseek-flash` × `sin` 单 API 标定后，对同一 16 个 Octave API（`sum/mean/sort/conv/zeros/ones/diag/reshape/transpose/all/diff/trace/max/eye/inv/sin`）运行未修改官方 `/run/api_matcher.py`，`--temperature 1.0`，输出写入独立目录 `results/official_matcher_calib_20261226/real_16api/`（gitignored）。使用仅回环代理 `scripts/openai_usage_proxy.py` 转发到 `https://api.deepseek.com/v1`，设置 `--max-requests 270` 硬上限（事前估算 77–90 次/模型，含 20%–50% 重试约 92–135 次，270 为宽裕硬上限）；不修改官方 artifact/镜像，5 模型批量未执行，不发布 GitHub 评论。
+- 配置与命令：`DEEPSEEK_API_KEY` 仅从主机环境变量映射为容器内 `OPENAI_API_KEY`（命令与日志不写 key 值）；运行配置记录在 `real_16api/run_config.json`（`model=deepseek-flash`、`temperature=1.0`、`max_requests=270`、`upstream=https://api.deepseek.com/v1`、`script=/run/api_matcher.py (official, unmodified)`、`image=arraydiff-octave-calib:20261226`、`octave=7.3.0`）。实际执行命令如下（容器内代理监听回环 `127.0.0.1:18084`，`trap` 清理代理并写出 `matcher_exit_code`，主机记录 `host_exit_code`，两者均为 `0`）：
+  ```bash
+  REAL_DIR="results/official_matcher_calib_20261226/real_16api"
+  mkdir -p "$REAL_DIR/run_path" "$REAL_DIR/output"
+  # 写入 run_config.json（字段见上）
+  OPENAI_API_KEY="${DEEPSEEK_API_KEY:?set DEEPSEEK_API_KEY}" \
+  MSYS_NO_PATHCONV=1 docker run --rm --entrypoint sh \
+    -e OPENAI_API_KEY \
+    -e OPENAI_BASE_URL=http://127.0.0.1:18084/v1 \
+    -v "D:/paper reproduction/arraydiff-l3/scripts:/calib_scripts:ro" \
+    -v "D:/paper reproduction/arraydiff-l3/$REAL_DIR:/calib" \
+    arraydiff-octave-calib:20261226 -c '
+  set -u
+  python /calib_scripts/openai_usage_proxy.py --host 127.0.0.1 --port 18084 --upstream https://api.deepseek.com/v1 --log /calib/llm_requests.jsonl --max-requests 270 > /calib/proxy_server.log 2>&1 &
+  PROXY_PID=$!
+  trap "kill $PROXY_PID 2>/dev/null || true" EXIT
+  # 循环等待 127.0.0.1:18084 可连接后：
+  cd /run
+  python -u api_matcher.py \
+    --run-path /calib/run_path \
+    --npy-matlab-path /run/artifact/npy-matlab-master/npy-matlab \
+    --output-dir /calib/output \
+    --model-name deepseek-flash \
+    --temperature 1.0 \
+    --octave-apis sum,mean,sort,conv,zeros,ones,diag,reshape,transpose,all,diff,trace,max,eye,inv,sin > /calib/matcher.log 2>&1
+  STATUS=$?
+  echo "$STATUS" > /calib/matcher_exit_code
+  exit "$STATUS"
+  '
+  code=$?
+  echo "$code" > "$REAL_DIR/host_exit_code"
+  exit "$code"
+  ```
+- 结果：`llm_requests.jsonl` 共 86 条请求，0 次被上限拦截、86/86 `upstream_status=200`、86/86 `finish_reason=stop`、0 重试；调用构成 48 次基础（16 映射 + 16 API 等价证明 + 16 可选参数提取）+ 10 次 NumPy 参数需求映射 + 5 次参数证明 + 23 次其余 Octave 参数需求提取 = 86（落在事前 77–90 次区间内）。总 prompt 106,516 tokens / completion 76,190 tokens（其中 reasoning 73,465，占 completion 96.4%）/ 合计 **182,706 tokens**；prompt 字符合计 421,000；延迟合计 424.478 s、均值 4.936 s、最大 40.569 s；按 10/30/50 元每百万混合单价约 1.83/5.48/9.14 元（非平台账单）。逐 API 调用数/总 tokens：`sum` 6/12,514；`mean` 8/16,934；`sort` 6/8,622；`conv` 5/14,613；`zeros` 6/12,567；`ones` 7/21,251；`diag` 6/16,249；`reshape` 7/14,956；`transpose` 3/5,126；`all` 5/9,249；`diff` 5/8,571；`trace` 3/5,013；`max` 6/10,434；`eye` 7/15,858；`inv` 3/5,851；`sin` 3/4,898。
+- 输出核对：`output/` 生成 16 个 YAML 与两个仅表头 CSV（`octave_api_not_handle.csv`、`octave_api_non_array.csv`）；`run_path` 为空、`proxy_server.log` 为空；16/16 `corresponding_numpy_api` 与官方 `rq1/deepseek-chat/exp_1` 参考一致（`conv→convolve`、`inv→linalg.inv`，其余同名），完整 YAML 完全一致 6/16（`conv/transpose/all/trace/inv/sin`），其余 10 个（`sum/mean/sort/zeros/ones/diag/reshape/diff/max/eye`）仅可选参数/需求列表不同。本批 `sin` 重采样为 4,898 tokens（prompt 4,487 / completion 411 / reasoning 304），与更早单 API `sin` 4,719 tokens（completion 232 / reasoning 125）prompt 一致而输出用量不同，体现 `temperature=1.0` 采样方差。
+- 安全与边界：`llm_requests.jsonl` 不含 `authorization`/`bearer`/`api_key`/`sk-` 字符串；`matcher.log` 与 `proxy_server.log` 不含 key。该批为单模型、每 API 单次采样，不能替代 5 模型批量或论文 RQ1 全量复现；按单模型实测外推 5 模型约 430 次/0.91M tokens，考虑模型差异按约 460–675 次与 0.9–2.0M tokens 准备预算，仍需用户另行批准。
+- 文档更新：`notes/llm-followup-feasibility-and-cost.md`（新增单模型 16 API 批量结果、更新下一步预算估算与结论）、`report/report.md`（5.8、5.8.4 边界、8.2、8.3、10.3 同步）、`README.md`（一页速览、LLM 标定说明、成本口径、脚本表）、`notes/handoff.md`、本文件。未提交 git。
