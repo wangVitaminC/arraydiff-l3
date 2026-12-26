@@ -1,6 +1,6 @@
 # Upstream issue draft: FFT `out` wrong shape broadcast
 
-- 状态：已于 2026-12-24 提交为 numpy/numpy#33824（当前 open；2026-12-24T14:21:52Z 维护者 `ngoldbaum` 评论质疑 issue 文本疑似 AI 生成且缺少真实影响分析，未确认也未否认 bug；关联 PR [numpy/numpy#33826](https://github.com/numpy/numpy/pull/33826) 由第三方用 Codex 生成，因 NumPy AI policy 被 numpy member 于 3 分 35 秒后关闭，未合并）
+- 状态：已于 2026-12-24 提交为 numpy/numpy#33824（当前 open；截至 2026-12-26 无 labels、comments=2：2026-12-24 维护者 `ngoldbaum` 质疑 issue 文本疑似 AI 生成且缺少真实影响分析，2026-12-25 第三方用户 `yassinox-uz` 附议，未确认也未否认 bug；时间线中第三方 PR [numpy/numpy#33826](https://github.com/numpy/numpy/pull/33826) 因 NumPy AI policy 被关闭、[numpy/numpy#33827](https://github.com/numpy/numpy/pull/33827) 因维护者要求先等待维护者评论而被关闭，均未合并）
 - Issue 链接：https://github.com/numpy/numpy/issues/33824
 - 目标仓库：`numpy/numpy`
 - 对应 triage：`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`

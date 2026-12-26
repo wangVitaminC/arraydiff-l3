@@ -1332,3 +1332,37 @@ ARRAYDIFF_FIXED_AUDIT=0 bash scripts/run_requirement_semantics_fixed_rounds.sh
   - 固定轮次 3 轮 pilot（`baseline`，seed `20261225`，`-b 300 -i 5 -m 8`，`--network none`）：退出码 0，运行目录 `results/clean_env_check_20261226/fixed_rounds_pilot/runs/baseline_20261225/ga_259Ricc5`；日志含 `random seed set: 20261225`、`LLM spec loaded`、`fixed round limit enabled: 3`、比较器修复和精确 handler 过滤提示，无 early-stop warning；`statistics.csv` 为 `round=3, time=177.76, max_pop=8, budget=300, test_count=32, invalid_test_count=0`；32 个测试、64 个 `result.txt` 全部为 `1`；无 error/traceback，无 `reports/bugs/`；审计退出码 0，`unexpected_np_calls` 为空、`candidate_bug_rows=0`。
 - 说明：本轮三次 `time` 均高于 2026-12-24 检查（机器负载/冷启动等条件未控制，差异待确认），仅作为流程可完成性证据，不用于性能比较。复检产物位于被 `.gitignore` 忽略的 `results/clean_env_check_20261226/`，未改动既有结果；0 次 LLM API 调用、0 token 成本；未新增候选，环境差异记录仍为 65 条，新确认 bug 数仍为 0。
 - 更新文档：`README.md`、`report/report.md`（4.4、10.2.6、10.3、附录 B）、`notes/handoff.md`、本文件。
+
+## 2026-12-26 复查上游 #33824 / #33826 / #33827
+
+- 只读检查：`git status --short` 为空（工作区干净，最新提交 `54c86a6`）；`gh` 不可用、直连 GitHub API 超时，改用备用地址 `140.82.112.5`。
+- API 抓取命令（`curl --resolve`，JSON 快照保存到 `results/upstream_issue_33824_20261226/`，该目录被 `.gitignore` 忽略）：
+
+```bash
+curl --resolve api.github.com:443:140.82.112.5 -sS --max-time 30 \
+  -H 'Accept: application/vnd.github+json' \
+  https://api.github.com/repos/numpy/numpy/issues/33824
+curl --resolve api.github.com:443:140.82.112.5 -sS --max-time 30 \
+  -H 'Accept: application/vnd.github+json' \
+  'https://api.github.com/repos/numpy/numpy/issues/33824/comments?per_page=100'
+curl --resolve api.github.com:443:140.82.112.5 -sS --max-time 30 \
+  -H 'Accept: application/vnd.github.mockingbird-preview+json' \
+  'https://api.github.com/repos/numpy/numpy/issues/33824/timeline?per_page=100'
+for n in 33826 33827; do
+  curl --resolve api.github.com:443:140.82.112.5 -sS --max-time 30 \
+    -H 'Accept: application/vnd.github+json' \
+    "https://api.github.com/repos/numpy/numpy/pulls/$n"
+  curl --resolve api.github.com:443:140.82.112.5 -sS --max-time 30 \
+    -H 'Accept: application/vnd.github+json' \
+    "https://api.github.com/repos/numpy/numpy/issues/$n/comments?per_page=100"
+done
+```
+
+- #33824：`state=open`、labels/assignees/milestone 为空、`comments=2`、创建 `2026-12-24T09:02:04Z`、`updated_at=2026-12-25T11:29:01Z`；时间线无关闭、重开或标签事件。评论为：
+  - 维护者 `ngoldbaum`（`2026-12-24T14:21:52Z`）：“The issue text appears to be AI-generated and there is no analysis about real-world impact.”
+  - 第三方用户 `yassinox-uz`（`2026-12-25T11:27:50Z`）：“Indeed, well spotted.”（附议，非维护者确认）
+- 关联 PR：时间线出现两个第三方 PR，均已关闭未合并：
+  - #33826（`ege-arhan`，`BUG: Validate full output shape in numpy.fft`）：`2026-12-24T11:56:00Z` 创建、`11:59:35Z` 关闭；`jorenham` 评论未人工审核并引用 NumPy AI policy。
+  - #33827（`FaazAbidi`，`BUG: fft: check the full shape of the out argument`）：`2026-12-24T12:03:26Z` 创建、`14:20:23Z` 关闭；`ngoldbaum` 评论 “Please don’t open PRs for issues that have not yet had a maintainer comment on them”。
+- 结论：上游仍未确认也未明确否认 bug，无技术 review 结论或修复合并；本条保持“已提交 / 待确认（疑似真实 bug）”，不宣称已确认新 bug、不主动发布 AI 生成回复或 PR。
+- 更新文档：`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`、`notes/issue-draft-fft-out-wrong-shape-broadcast.md`、`notes/fft-experiment-summary.md`、`report/report.md`、`README.md`、`notes/handoff.md`、本文件。本轮未重跑实验、未修改实验数据、0 次 LLM API 调用。

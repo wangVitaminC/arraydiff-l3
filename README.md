@@ -21,7 +21,7 @@
 - 完成 **需求语义进入生成器小实验**（2026-12-25，脱网、无 LLM API 调用）：新增 `ARRAYDIFF_REQUIREMENT_SEMANTICS=1` 运行时内存 patch，在不修改官方 artifact/Docker 的前提下按冻结 spec 将已映射 `dynamic_range`/`static_range` 需求约束 `Sum/Mean/All/Max` 的 `axis`、`Sort` 的 `axis`、`Convolve` 的 `mode`、`Diff` 的 `n`/`axis`、共识 `Diag` 的 `k`（创建 handler 的 `dtype` 已始终显式，仅登记）；3 种模式各 200 个固定样本的确定性探针确认已映射参数显式率 100% 且排除 `None`/负轴。3 arm ×2 seed 共 6 次 120 秒 MOSA（`baseline`、`reference_aware`、`consensus_aware`，种子 `20261225`/`20261226`）均退出码 0、0 invalid、0 候选、0 意外 NumPy 调用，合计 232 tests；已观测 mapped requirement 的 AST 合规率 100%、违规 0，但 aware arm 覆盖 10–14/16 与 baseline 15–16/16 的差异受随机路径、墙钟截断和未调用 `np.convolve` 影响，非严格配对且仅 2 个种子，不能推断需求语义改善检出，不计入 37 次统计。
 - 完成 **需求语义固定轮次 ×10 种子对照**（2026-12-25/26，脱网、无 LLM API 调用）：新增可选 `ARRAYDIFF_MAX_ROUNDS` 固定轮次 hook（`-b` 保留为安全时间上限，提前触发时 warning），pilot 验证 3 轮/32 tests/0 invalid 后，完成 3 arm ×10 seed ×6 轮共 30 次 MOSA（首批种子 `20261225`–`20261229`，2026-12-26 追加 `20261230`–`20270103`，`-b 600 -i 5 -m 8`）；全部无 early-stop，每次 56 tests，合计 1680 tests、12 invalid（均为两侧同错 `Singular matrix`）、0 候选、0 意外 NumPy 调用（官方 `Empty` 的 `np.empty` 已补入审计 allowlist 并重审）。`statistics.csv` time 均值：baseline `168.48 ± 48.60` 秒、reference_aware `148.44 ± 25.68` 秒、consensus_aware `159.38 ± 48.16` 秒；覆盖 15.70 ± 0.48 / 15.20 ± 1.32 / 15.40 ± 0.97（满分 16），目标调用 321.30 ± 59.69 / 256.00 ± 42.00 / 278.10 ± 39.28；固定轮次消除墙钟轮次漂移，但同种子仍非严格 CRN，10 种子仍不足以推断检出效果，不产生 bug 结论，不计入 37 次统计。
 - 用 178 个固定用例在 NumPy 2.2.2、2.5.5、2.6.0rc1 上探测 `out=` 契约。
-- 形成 9 条 triage 记录，并向 NumPy 上游提交 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)（当前 open；维护者 `ngoldbaum` 2026-12-24 评论质疑文本疑似 AI 生成且缺少真实影响分析，未确认 bug；关联 PR #33826 因 AI policy 被关闭未合并）。
+- 形成 9 条 triage 记录，并向 NumPy 上游提交 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)（当前 open；截至 2026-12-26 共 2 条评论：维护者 `ngoldbaum` 2026-12-24 评论质疑文本疑似 AI 生成且缺少真实影响分析，2026-12-25 第三方用户附议，未确认 bug；关联 PR #33826、#33827 均被关闭未合并）。
 
 ## 环境与版本
 
@@ -196,7 +196,7 @@
 Triage 记录共 9 条，状态规则见 [triage/README.md](triage/README.md)：
 
 - **已确认（3 条）**：`ifft2`/`irfft2` 忽略 `out` 参数，对应上游已有 issue [#30909](https://github.com/numpy/numpy/issues/30909)，已在 NumPy 2.5.0 中修复，未重复提交；默认池 `np.delete`/`np.diagflat` 标量输入差异对应 [#28824](https://github.com/numpy/numpy/issues/28824)、[#16477](https://github.com/numpy/numpy/issues/16477)/[#27783](https://github.com/numpy/numpy/issues/27783)，均为 1.26.4 已知上游问题且 2.x 已修复，未重复提交；默认池 `np.trunc` 整数输入配整数 `out` 的差异是 NumPy 2.1 有意的 API 变更（PR [#26766](https://github.com/numpy/numpy/pull/26766)），不是 bug，未重复提交。
-- **已提交（1 条）**：`numpy/numpy#33824` 报告 FFT 函数在长度为 1 的未变换轴上接受错误形状的 `out` 并静默广播；截至 2026-12-25 状态为 `open`、无 labels、1 条评论，维护者 `ngoldbaum` 于 2026-12-24 评论“issue text appears to be AI-generated and there is no analysis about real-world impact”（未确认也未否认 bug）；同日关联 PR [#33826](https://github.com/numpy/numpy/pull/33826)（第三方 AI 生成）创建约 3 分 35 秒后因 NumPy AI policy 被关闭未合并，无技术 review 结论。分类保持“待确认（疑似真实 bug）”，对外注明上游反馈，不宣称已确认新 bug。证据链：最小复现 `fft([[1,2,3]], out=(4,3))`；1.26.4 无 `out` 参数，2.2.2/2.5.1/2.5.5/2.6.0rc1 均复现，178 个固定用例中 2.5.5/2.6.0rc1 为 14/14 API、2.2.2 为 11/14；源码在 `_raw_fft` 仅校验被变换轴。SciPy 1.18.0 无 `out` 关键字，不能作为直接对照。
+- **已提交（1 条）**：`numpy/numpy#33824` 报告 FFT 函数在长度为 1 的未变换轴上接受错误形状的 `out` 并静默广播；截至 2026-12-26 状态为 `open`、无 labels、2 条评论：维护者 `ngoldbaum` 于 2026-12-24 评论“issue text appears to be AI-generated and there is no analysis about real-world impact”（未确认也未否认 bug）；2026-12-25 第三方用户 `yassinox-uz` 评论“Indeed, well spotted.”附议（非维护者确认）。时间线中两个第三方 PR 均被关闭未合并：[#33826](https://github.com/numpy/numpy/pull/33826) 创建约 3 分 35 秒后因 NumPy AI policy 被关闭，[#33827](https://github.com/numpy/numpy/pull/33827) 于 2026-12-24T12:03:26Z 创建、14:20:23Z 被 `ngoldbaum` 以“issue 尚未有维护者评论”为由要求不要提交并关闭；两者均无技术 review 结论。分类保持“待确认（疑似真实 bug）”，对外注明上游反馈，不宣称已确认新 bug。证据链：最小复现 `fft([[1,2,3]], out=(4,3))`；1.26.4 无 `out` 参数，2.2.2/2.5.1/2.5.5/2.6.0rc1 均复现，178 个固定用例中 2.5.5/2.6.0rc1 为 14/14 API、2.2.2 为 11/14；源码在 `_raw_fft` 仅校验被变换轴。SciPy 1.18.0 无 `out` 关键字，不能作为直接对照。
 - **非缺陷（1 条）**：复数 `inf + finite*j` 场景下的比较器误报，分类为“无效输入或测试问题”。
 - **待确认（4 条）**：2 条设计差异（`out` 参数、`freq`/`device` 参数）、1 条环境差异（`np.inf` 输入下跨版本 NaN/Inf 模式，记录包含原始 repeat3、干净环境、L3+、无种子离线消融 9 次与固定种子 5 种子 15 次共 65 条同类候选）、1 条已知空 `axes` 上游问题族（#28890、#32973、#33654）。
 
@@ -314,5 +314,5 @@ ARRAYDIFF_FIXED_SEEDS="20261230 20261231 20270101 20270102 20270103" \
 - 运行机制笔记：[notes/fuzzer-mechanics.md](notes/fuzzer-mechanics.md)
 - Issue 草稿与状态：[notes/issue-draft-fft-out-wrong-shape-broadcast.md](notes/issue-draft-fft-out-wrong-shape-broadcast.md)
 - 上游 issue：<https://github.com/numpy/numpy/issues/33824>
-- 关联 PR（已关闭未合并）：<https://github.com/numpy/numpy/pull/33826>
+- 关联 PR（均已关闭未合并）：<https://github.com/numpy/numpy/pull/33826>、<https://github.com/numpy/numpy/pull/33827>
 - 官方 artifact：<https://zenodo.org/records/19312972>

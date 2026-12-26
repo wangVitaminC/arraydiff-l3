@@ -167,3 +167,13 @@ MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/envs/py_310_numpy_222
 - 维护者评论：NumPy maintainer `ngoldbaum` 于 `2026-12-24T14:21:52Z` 评论原文：“The issue text appears to be AI-generated and there is no analysis about real-world impact.”
 - 关联 PR：numpy/numpy#33826 于 `2026-12-24T11:56:00Z` 创建，`11:56:14Z` 被 bot 标记 `00 - Bug`；`jorenham` 于 `11:59:35Z` 评论 “They have not yet been reviewed by a human” 并引用 NumPy AI policy，随即关闭 PR（created → closed 约 3 分 35 秒，`merged=false`，无 review comment）。关闭原因是 AI policy / 人工审核流程，不是对补丁技术内容或 bug 是否成立的评审结论。
 - 影响与定位：维护者评论既不是“确认 bug”，也不是“明确否认 bug”；它指出 issue 文本疑似 AI 生成且缺少真实影响分析。因此本条状态保持“已提交 / 待确认（疑似真实 bug）”，但对外必须注明上游反馈；不宣称已确认新 bug。若后续长期无回复或被明确否认，应将本条降级为“待确认行为/设计差异”。后续不在 issue 下补充 AI 生成内容，也不重复提交 AI 生成 PR；如维护者要求，再以人工撰写的真实影响说明（如具体下游代码受错误形状影响）作简短回应。
+
+## 上游跟进（2026-12-26 复查）
+
+- 复查方式：通过备用 GitHub API 地址 `curl --resolve api.github.com:443:140.82.112.5 ...` 抓取 issue #33824、comments、timeline 以及 PR #33826/#33827 与其 comments；API 快照见 `results/upstream_issue_33824_20261226/`（gitignored）。
+- issue 状态：仍为 `open`，labels、assignees、milestone 为空，创建于 `2026-12-24T09:02:04Z`，`updated_at=2026-12-25T11:29:01Z`，`comments=2`；时间线无关闭、重开或标签事件。
+- 评论：除 2026-12-24 维护者 `ngoldbaum` 的质疑评论外，2026-12-25T11:27:50Z 新增第三方用户 `yassinox-uz` 附议：“Indeed, well spotted.”；该评论不是维护者确认。
+- 关联 PR：时间线显示两个第三方 PR，均已关闭且未合并：
+  - #33826（`ege-arhan`，`BUG: Validate full output shape in numpy.fft`）：`2026-12-24T11:56:00Z` 创建，`11:59:35Z` 关闭；`jorenham` 提示未人工审核并引用 NumPy AI policy。
+  - #33827（`FaazAbidi`，`BUG: fft: check the full shape of the out argument`）：`2026-12-24T12:03:26Z` 创建，`14:20:23Z` 关闭；`ngoldbaum` 评论 “Please don’t open PRs for issues that have not yet had a maintainer comment on them”。
+- 状态结论：上游仍未确认也未明确否认 bug，也没有技术 review 或修复合并；本条保持“已提交 / 待确认（疑似真实 bug）”，继续不宣称已确认新 bug、不主动发布 AI 生成回复或 PR。
