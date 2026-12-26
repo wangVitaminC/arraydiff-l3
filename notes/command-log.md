@@ -1471,3 +1471,19 @@ done
 - 事后敏感度（只读汇总，不替换冻结主口径）：以本次 8 条新采样替换原 80 对中截断记录后，schema/映射 72/80→80/80，微平均需求 P/R/F1 0.8354/0.7765/0.8049→0.8065/0.8824/0.8427（TP/FP/FN 66/13/19→75/18/10）；逐模型 F1：deepseek 0.8824→0.8571、dashscope 0.8571 不变、zhipu 0.8824→0.8421、ark 0.8387→0.8750、moonshot 0.5333→0.7895。新采样 8 条为 TP 9/FP 5/FN 1，5 FP 与 1 FN 仍属参考标签边界族。
 - 关键限制：`temperature=1.0` 下这是 8 次新随机采样，不是对原截断响应的续写；原 4096 记录均恰好写满 4096 completion/reasoning tokens，而本次 7/8 新采样 completion <4096（997–3,728），仅 `zhipu/zeros` 为 5,307。故只能报告“提高预算后新采样 8/8 完成且合法”，不能推断原截断轨迹只需略增预算，也不能把 8/8 合法当作重复采样下稳定截断率；不替换表 13 主口径、不改变 37 次 fuzzer 统计与“新确认 bug 数为 0”。
 - 更新文档：`scripts/llm_pilot_migrate.py`、`notes/llm-pilot-protocol.md`、`notes/llm-followup-feasibility-and-cost.md`、`report/report.md`（5.8.4、8.2、8.3、10.2.10、10.3、0.1 等）、`README.md`、`notes/handoff.md`、本文件。未执行动作 B（官方 `api_matcher.py`），未提交 git。
+
+## 2026-12-26 复核 #33824 并同步交接文档
+
+- 只读复核命令：
+  ```bash
+  curl -sS --max-time 20 --resolve api.github.com:443:140.82.112.5 \
+    -H 'Accept: application/vnd.github+json' \
+    https://api.github.com/repos/numpy/numpy/issues/33824
+  curl -sS --max-time 20 --resolve api.github.com:443:140.82.112.5 \
+    -H 'Accept: application/vnd.github+json' \
+    'https://api.github.com/repos/numpy/numpy/issues/33824/comments?per_page=100'
+  ```
+- 结果：`state=open`、`comments=2`、`labels=[]`、`updated_at=2026-12-25T11:29:01Z`；评论仍为 `ngoldbaum` 2026-12-24 质疑 AI 文本/缺影响分析，以及第三方 `yassinox-uz` 2026-12-25 附议，无新评论、无维护者确认。
+- 更新 `notes/handoff.md`：记录回复草稿已修订（`551e753`）并推送但未发布，修正“当前改动尚未提交 git”的过期表述；下一步是否发布回复仍待用户明确确认。
+- 本次未发布 GitHub 公开评论、未调用 LLM API、未改代码、未提交/推送文档改动。
+- 2026-12-26 用户决定暂不发布 #33824 回复；同步更新草稿状态、`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md` 与 `notes/handoff.md`，保留本地草稿，仍未发布公开评论。

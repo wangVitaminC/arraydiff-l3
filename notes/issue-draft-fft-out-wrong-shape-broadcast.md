@@ -115,7 +115,7 @@ The validation does not check the untransformed axes against the expected result
 
 ## 建议回复草稿（修订版，未发布，待用户确认）
 
-> 状态：**未发布**。截至 2026-12-26 的 issue 状态为 open、comments=2；本回复仅在本地修订，不自动发布，也不代表维护者已要求补充信息。发布前请重新查看最新评论，由提交者从 GitHub 网页手动发布；披露句按实际情况保留或调整。
+> 状态：**未发布**。2026-12-26 用户决定暂不发布，草稿保留；截至 2026-12-26 的 issue 状态为 open、comments=2；本回复仅在本地修订，不自动发布，也不代表维护者已要求补充信息。若未来决定发布，请重新查看最新评论，由提交者从 GitHub 网页手动发布；披露句按实际情况保留或调整。
 
 ```markdown
 Fair point about the original issue not explaining impact. I rechecked this on NumPy 2.5.5 and 2.6.0rc1 with the 178-case `out=` probe.
