@@ -1972,3 +1972,8 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-fft-static-au
 - 发布后复核：GET issue/comments 返回 `state=open`、`labels=[]`、`comments=3`、`updated_at=2026-12-27T06:51:24Z`、`locked=false`；第 3 条为本项目回复，尚无维护者后续回应。未宣称已确认新 bug（新确认 bug 数仍为 0）。
 - 文档同步：`notes/issue-draft-fft-out-wrong-shape-broadcast.md`（标题/状态/发布记录）、`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`、`notes/handoff.md`、`notes/fft-experiment-summary.md`、`notes/fuzzer-mechanics.md`、`report/report.md`、`README.md`、`SUMMARY.md` 与本日志；同步修正“回复未发布”的过期状态并保留历史复查快照说明。
 - 校验：`git diff --check` 退出码 0；文档改动在任务结束时尚未提交、尚未推送。无 LLM/GPU 调用，未修改实验数据或官方 artifact。
+
+
+## 2026-12-27 #33824 回复发布文档提交与推送
+
+- `e670a5c` `Document #33824 reply publication`：`git push origin main` 成功（`97f815f..e670a5c`）。工作区随后干净。
