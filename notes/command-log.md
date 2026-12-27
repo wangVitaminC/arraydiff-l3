@@ -1839,4 +1839,12 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-fft-nonfinite
 - mark pilot 2（修正后同种子/参数，名称 `arraydiff-fft-nonfinite-mark-pilot2`，目录 `results/fft_nonfinite_mark_pilot2/`，日志 `results/fft_nonfinite_mark_pilot2_run.log`）：rc=0，`round=1,time=32.54,max_pop=8,budget=240,test_count=16,invalid_test_count=0`；`grep -R -n "fft_nonfinite_input" results/fft_nonfinite_mark_pilot2 --include='test_*.py'` 无命中（同种子未选中真实非有限输入）。
 - filter pilot（修正后同种子/参数，`-e ARRAYDIFF_FFT_NONFINITE_MODE=filter`，名称 `arraydiff-fft-nonfinite-filter-pilot`，目录 `results/fft_nonfinite_filter_pilot/`，日志 `results/fft_nonfinite_filter_pilot_run.log`）：rc=0，日志含 policy `filter`，`round=1,time=30.41,max_pop=8,budget=240,test_count=16,invalid_test_count=0`；生成的 `rfft(a13)`、`fftshift(a23)`、`rfftn/fft2(a31)`、`ifft(a28)` 输入均为有限数组。
 - 验证命令：`/d/Python312/python.exe -m py_compile scripts/arraydiff_subset_hook/fft_handlers.py scripts/arraydiff_subset_hook/sitecustomize.py scripts/fft_nonfinite_input_probe.py` 通过；`git diff --check` 退出码 0（仅 LF/CRLF 提示）。
-- 文档同步：`notes/fuzzer-mechanics.md` 6.16、`README.md`、`report/report.md`、`notes/handoff.md`、`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`、`SUMMARY.md`、`notes/fft-experiment-summary.md` 与本日志。边界：仅静态创建代码检测，不识别运行时派生非有限值；默认 `mark` 保留生成行为，`filter` 可选；未重跑主批次，未提交/未推送；新确认 bug 仍为 0，无 LLM/GPU 调用。
+- 文档同步：`notes/fuzzer-mechanics.md` 6.16、`README.md`、`report/report.md`、`notes/handoff.md`、`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`、`SUMMARY.md`、`notes/fft-experiment-summary.md` 与本日志。边界：仅静态创建代码检测，不识别运行时派生非有限值；默认 `mark` 保留生成行为，`filter` 可选；未重跑主批次；新确认 bug 仍为 0，无 LLM/GPU 调用。
+- 提交与推送（2026-12-27，经用户明确要求）：
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+git add README.md SUMMARY.md notes/command-log.md notes/fft-experiment-summary.md notes/fuzzer-mechanics.md notes/handoff.md report/report.md scripts/arraydiff_subset_hook/fft_handlers.py scripts/arraydiff_subset_hook/sitecustomize.py triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md scripts/fft_nonfinite_input_probe.py
+git commit -m "Add FFT non-finite input mark/filter policy"
+git push origin main
+```
+  结果：提交 `4bd5ae7`（11 files changed, 387 insertions(+), 28 deletions(-)，新增 `scripts/fft_nonfinite_input_probe.py`）；`git push origin main` 成功（`57bed0b..4bd5ae7  main -> main`）。随后仅追加本提交/推送记录并再提交推送。
