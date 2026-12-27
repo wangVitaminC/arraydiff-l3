@@ -1,6 +1,6 @@
-# 官方 api_matcher 字段级差异定向实验设计（2026-12-27，待批准）
+# 官方 api_matcher 字段级差异定向实验设计（2026-12-27，已执行）
 
-> 状态：仅离线设计与预算估算，**尚未执行**；无 LLM API 调用，未创建新的 results 目录。依据 `results/official_matcher_calib_20261226/field_level_analysis_20261227/field_level_report.md` 对现有 5 模型 ×16 API 共 80 个 YAML 的字段级分析。
+> 状态：设计已获用户批准并于 2026-12-27 执行；8/8 YAML、50 次请求、159,878 tokens、0 拦截。离线字段分析仅 3/8 复现基线全部主要结构类别，按预注册规则倾向 H2（采样方差，需更多重复）；详见末尾“执行结果”节。原设计内容保留如下。依据 `results/official_matcher_calib_20261226/field_level_analysis_20261227/field_level_report.md` 对现有 5 模型 ×16 API 共 80 个 YAML 的字段级分析。
 
 ## 1. 目标与假设
 
@@ -30,13 +30,13 @@
 
 暂不纳入 `glm-5.3-flash`（`diff:k` 与 deepseek 同类，且全 16 API 用量 416,110 tokens 最高）、`doubao`（缺 `k` 与 qwen 同类）、`kimi-k3`（曾受 3 次/分钟限流与 429 影响，`zeros` 解析问题不在本批 4 API 范围内）。若本批结果不支持系统性假设，再决定是否扩展到 glm/doubao 或增加重复次数。
 
-## 3. 执行方案（待批准后才运行）
+## 3. 执行方案（原设计；已按批准执行）
 
 - 沿用本地校准镜像 `arraydiff-octave-calib:20261226`（Debian Octave 7.3.0，非官方 10.1.0）、未修改官方 `/run/api_matcher.py`、`temperature=1.0`，与既有 5 模型批次保持一致。
 - 使用新目录 `results/official_matcher_calib_20261226/targeted_4api_20261227/`，不覆盖既有基线结果；API key 仅从环境变量读取，日志不含 key/Authorization。
 - 每个 provider 串行执行；代理硬上限 `MAX_REQUESTS=60`/provider，批次在 provider 完成后检查累计 `MAX_TOTAL_TOKENS=250000`。注意该 token 门槛是 provider 间检查，**不是单请求硬上限**；若触发上限、持续 429/502/鉴权失败或 `verified_exit_code != 0`，停止并保留日志，不自动加预算或额外重试（官方脚本内部最多 3 次尝试除外）。
 
-建议命令（本次未执行；`OUT_BASE` 使用脚本同口径的 Windows 风格绝对路径以适配 Docker 挂载）：
+执行命令（已在批准后按原设计执行；`OUT_BASE` 使用脚本同口径的 Windows 风格绝对路径以适配 Docker 挂载）：
 
 ```bash
 ROOT_W="$(cd "$(dirname scripts/run_official_matcher_5models.sh)/.." && pwd -W)"
@@ -83,4 +83,37 @@ bash scripts/run_official_matcher_5models.sh
 
 - 产物：上述新目录下的 `run_config.json`、`llm_requests.jsonl`、`output/*.yaml`、`matcher.log`、`verified_exit_code`（均位于 gitignored 的 `results/`）。
 - 执行后用现有 `scripts/analyze_official_matcher_fields.py` 的对比逻辑做离线字段级分析；执行前如需将新目录纳入脚本，应作为单独代码改动并在无 API 调用下先校验。结果与基线/官方参考并列报告，不替换 5 模型 ×16 API 主口径。
-- 本次仅完成设计，尚未申请或执行任何外部 LLM 调用；若批准执行上述命令，预计外部请求约 40–80 次、约 16–25 万 tokens，按假定价约 1.6–2.5 / 4.9–7.5 / 8.1–12.5 元。
+- 原设计估算外部请求约 40–80 次、约 16–25 万 tokens，按假定价约 1.6–2.5 / 4.9–7.5 / 8.1–12.5 元；实际执行结果见下节。
+
+## 7. 执行结果（2026-12-27，已获用户批准）
+
+- **执行命令**：使用第 3 节建议命令（`OUT_BASE=.../targeted_4api_20261227`、`APIS=mean,diff,diag,reshape`、`PROVIDERS=deepseek,dashscope`、`MAX_REQUESTS=60`、`MAX_TOTAL_TOKENS=250000`，输出经 `tee` 写入 `batch.log`）；官方镜像、未修改 `/run/api_matcher.py`、prompt 与 Octave 环境均未改动。运行后新增离线分析脚本 `scripts/analyze_targeted_matcher_resampling.py`（复用既有字段级对比逻辑，无网络/LLM 调用），命令为 `/d/Python312/python.exe -I scripts/analyze_targeted_matcher_resampling.py`。
+- **产物目录**：`results/official_matcher_calib_20261226/targeted_4api_20261227/`（gitignored；含 `deepseek/`、`dashscope/`、`batch.log`）与 `field_level_analysis/`（`targeted_field_summary.json`、`targeted_field_records.json`、`targeted_field_per_combo.csv`、`targeted_field_report.md`；gitignored）。既有基线输出未写入（文件 mtime 均仍为 2026-12-26）。
+
+### 7.1 运行与预算
+
+| provider | model | 请求 / HTTP 200 / `stop` | 非 200 / 拦截 | prompt / completion / reasoning / total tokens | 成功延迟合计 / 均值 / 最大 (s) | YAML / 可解析 / 映射一致 | `verified_exit_code` |
+|---|---|---:|---:|---|---:|---:|---:|
+| `deepseek` | `deepseek-flash` | 26 / 26 / 26 | 0 / 0 | 30,849 / 30,541 / 29,706 / 61,390 | 133.675 / 5.141 / 18.725 | 4 / 4 / 4 | 0 |
+| `dashscope` | `qwen3.8-flash` | 24 / 24 / 24 | 0 / 0 | 31,559 / 66,929 / 66,070 / 98,488 | 798.546 / 33.273 / 116.393 | 4 / 4 / 4 | 0 |
+| **合计** | — | **50 / 50 / 50** | **0 / 0** | **62,408 / 97,470 / 95,776 / 159,878** | **932.221 / — / —** | **8 / 8 / 8** | 两 provider 均 0 |
+
+- 两 provider 的 `host_exit_code=0`、`matcher_exit_code=0`、`verified_exit_code=0`；`batch.log` 记录 `BATCH_DONE overall_status=0 cumulative_tokens=159878`，未触发 25 万 tokens 门槛（159,878 ≤ 250,000），0 次被 `MAX_REQUESTS` 拦截，无 429/502/鉴权失败。成功请求时间 2026-12-27 03:55:38–03:57:51 UTC（DeepSeek）与 03:57:57–04:10:51 UTC（DashScope）；两个 `octave_api_*.csv` 均仅表头。
+- 实际 159,878 tokens（略低于事前约 16–25 万估算），按 10/30/50 元每百万混合单价约 **1.60 / 4.80 / 7.99 元**（以平台账单为准）；5 模型批次及本批累计 1,681,629 tokens，官方 `api_matcher.py` 真实调用累计 1,869,054 tokens。
+
+### 7.2 字段级判定
+
+| 模型 | API | 基线主要结构类别 | 新采样主要结构类别 | 复现全部 / 同集合 | 判定 |
+|---|---|---|---|---|---|
+| `deepseek-flash` | `mean` | `optional_missing:all`, `req_missing:all`, `req_order_changed` | 同左 | 是 / 是 | 稳定同集合 |
+| `deepseek-flash` | `diff` | `req_type_mismatch:k` | `req_type_mismatch:k`, `req_order_changed` | 是 / 否 | `diff:k` 类型差异稳定复现，另新增需求顺序差异（`dim,k` vs `k,dim`） |
+| `deepseek-flash` | `diag` | `optional_extra:m,n`, `req_extra:k,m,n`, `requirements_presence_changed` | `optional_extra:m,n`, `req_extra:n`, `requirements_presence_changed` | 否 / 否 | 部分改变：`req_extra:k,m` 消失，仍多可选参数 `m/n` 与需求 `n` |
+| `deepseek-flash` | `reshape` | `optional_extra:m,n,…`, `optional_presence_changed` | 同左 | 是 / 是 | 稳定同集合 |
+| `qwen3.8-flash` | `mean` | `optional_missing:all,vecdim`, `req_missing:all,vecdim`, `req_order_changed` | `optional_missing:all`, `req_missing:all`, `req_order_changed` | 否 / 否 | `vecdim` 缺失消失（新采样补回），仍缺 `all` 且需求顺序不同 |
+| `qwen3.8-flash` | `diff` | `req_missing:k` | `req_type_mismatch:k` | 否 / 否 | 缺 `k` 消失但变为 `k` 类型 `static_range` 不匹配（改变类别） |
+| `qwen3.8-flash` | `diag` | `optional_extra:m,n`, `req_extra:k`, `requirements_presence_changed` | `req_extra:k`, `requirements_presence_changed` | 否 / 否 | 可选参数 `m,n` 多出消失，仍多需求 `k` |
+| `qwen3.8-flash` | `reshape` | `optional_extra:m,n,...`, `optional_presence_changed`, `req_extra:n,m,...`, `requirements_presence_changed` | `optional_extra:m,n,…`, `optional_presence_changed`, `req_extra:…`, `requirements_presence_changed` | 否 / 否 | 多出需求 `n,m` 消失；省略号从 ASCII `...` 变为 Unicode `…` |
+
+- **预注册规则结果**：8 个组合中仅 **3/8** 复现基线全部主要结构类别（`deepseek-flash` 的 `mean`/`diff`/`reshape`，`qwen3.8-flash` 0/4），严格类别集合相同仅 **2/8**（`deepseek-flash` 的 `mean`/`reshape`）；未达到 ≥6/8 的 H1 阈值，倾向支持 **H2（采样方差，需更多重复或多次采样汇总）**。分模型：DeepSeek 3/4 复现全部、2/4 同集合；DashScope 0/4、0/4。
+- **解释边界**：上述类别按字段名/值精确比较，Unicode `…` 与 ASCII `...` 记为不同名称；即使把两种省略号视为同一变体，`qwen3.8-flash:reshape` 仍丢失需求 `n,m`，且 `deepseek:diag`、`qwen:mean/diff/diag` 的主要类别也发生改变，复现全部类别仍不足 6/8，H2 倾向不变。原始文本完全一致 **0/8**、解析后字典完全一致 **0/8**（符合设计预期，且设计未设该成功线）；`description` 措辞差异仅作统计，不作语义判定。该强制复采样结果仍是 n=2（基线 + 本次）探索性证据，不作显著性结论，不修改既有 5 模型 ×16 API 主口径，也不产生新 bug 结论。
+- **成功标准与安全检查**：8/8 YAML 生成且全部可解析、8/8 `corresponding_numpy_api` 与官方参考一致；0 次被上限拦截；两 provider `verified_exit_code=0`；无新增 YAML 解析错误；对结果目录 31 个文件扫描，敏感鉴权前缀/头字段模式 0 命中，`DEEPSEEK_API_KEY` 与 `DASHSCOPE_API_KEY` 环境变量值出现 0 次；JSONL 50 行全部合法且无鉴权类字段。既有主口径、官方 artifact 与基线输出未被改写。
