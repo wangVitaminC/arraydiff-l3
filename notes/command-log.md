@@ -1737,3 +1737,9 @@ cd "/d/paper reproduction/arraydiff-l3" && /d/Python312/python.exe -I scripts/an
 - 校验与安全检查：`/d/Python312/python.exe -I -m py_compile scripts/analyze_targeted_matcher_resampling.py` 通过；`bash -n scripts/run_official_matcher_5models.sh` 通过；独立只读断言核对 summary JSON、逐组合类别集合、CSV 8 行与 `batch.log` 累计 tokens 159,878 ≤ 250,000 全部通过（`ASSERTIONS_OK`）；对结果目录 31 个文件扫描，JSONL 26+24 行全部合法且状态均 200/blocked=0，无鉴权类字段，敏感鉴权前缀/头字段模式 0 命中，`DEEPSEEK_API_KEY` 与 `DASHSCOPE_API_KEY` 环境变量值出现 0 次；既有基线 YAML mtime 未变（仍为 2026-12-26），官方 artifact/Docker 镜像未改动。
 - 文档更新：`notes/matcher-targeted-experiment-design.md`（状态改为已执行并追加第 7 节执行结果）、`notes/llm-followup-feasibility-and-cost.md`（状态/累计 tokens/定向重采样结果）、`README.md`（边界、一页速览、已完成内容、校准小节、脚本/笔记表）、`report/report.md`（头部状态、0.1 速览、0 节边界、5.8.6 指针、新增 5.8.7 与表 13m/13n、原 5.9 表重编号为 13o/13p、8.1/8.2/8.3/9 节边界、仓库结构与 10.3 结果索引）、`notes/handoff.md`、本文件同步。未宣称新 bug（**新确认 bug 数仍为 0**），不修改 37 次主统计/既有 80 输出主口径，未发布 `#33824` 回复。
 - 工作区状态：`README.md`、`report/report.md`、`notes/handoff.md`、`notes/command-log.md`、`notes/matcher-targeted-experiment-design.md`、`notes/llm-followup-feasibility-and-cost.md` 已修改，`scripts/analyze_targeted_matcher_resampling.py` 未跟踪；结果目录 gitignored；另有此前已知差异正对照基准的新增脚本/笔记与文档更新仍在工作区；未提交、未推送。
+
+## 2026-12-27 定向重采样提交与推送
+
+- 暂存并核对 7 个文件（6 个文档修改 + 新增 `scripts/analyze_targeted_matcher_resampling.py`），`git diff --cached --check` 通过。
+- 提交：`c15cd64`（`Document targeted matcher resampling results`，7 files changed，894 insertions(+)，27 deletions(-)）。
+- 推送：`git push` 成功（远端 `ssh://ssh.github.com:443/wangVitaminC/arraydiff-l3.git`，`ce8b928..c15cd64 main -> main`）；未发起 LLM API 调用，未修改官方 artifact 或结果基线，`#33824` 回复保持未发布。
