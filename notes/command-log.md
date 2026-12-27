@@ -1764,3 +1764,9 @@ cd "/d/paper reproduction/arraydiff-l3" && /d/Python312/python.exe -I scripts/an
 - 校验与安全检查：`/d/Python312/python.exe -m py_compile scripts/aggregate_targeted_matcher_n4.py` 通过（`PY_COMPILE_OK`）；`git diff --check` 退出码 0（仅 LF/CRLF 提示）；rep2/rep3 各 31 个文件扫描，JSONL 26+23 与 27+23 行全部合法、均 HTTP 200/`blocked=0`、无鉴权类字段，敏感鉴权前缀/头字段模式 0 命中，`DEEPSEEK_API_KEY`/`DASHSCOPE_API_KEY` 环境变量值出现 0 次（`key_env` 仅为变量名元数据）；n=4 汇总目录 5 个文件敏感扫描 0 命中；exit code 文件均为 0；既有基线/官方参考 mtime 未变，官方 artifact/Docker 镜像未改动。
 - 文档更新：`notes/matcher-targeted-experiment-design.md`（状态更新为 n=4，追加第 8 节追加重复执行/验证结果）、`notes/llm-followup-feasibility-and-cost.md`（标题/累计 tokens/成本/结论同步 n=4）、`README.md`（边界、速览、已完成内容、校准/成本、脚本/笔记表）、`report/report.md`（头部状态、0/0.1 边界与速览、5.8.6 指针、5.8.7 n=4 正文与表 13m–13p、原 5.9 表重编号 13q/13r、8.1/8.2/8.3/9 节、triage 段、仓库结构与 10.3 结果索引）、`notes/handoff.md`、本文件同步。未宣称新 bug（**新确认 bug 数仍为 0**），不修改 37 次主统计/既有 80 输出主口径，未发布 `#33824` 回复，复试 PPT 仍暂缓。
 - 工作区状态：`README.md`、`report/report.md`、`notes/handoff.md`、`notes/command-log.md`、`notes/matcher-targeted-experiment-design.md`、`notes/llm-followup-feasibility-and-cost.md` 已修改，`scripts/aggregate_targeted_matcher_n4.py` 未跟踪；结果目录 gitignored；未提交、未推送。
+
+## 2026-12-27 n=4 定向重采样结果提交与推送
+
+- 暂存并核对 7 个文件（6 个文档修改 + 新增 `scripts/aggregate_targeted_matcher_n4.py`），`git diff --cached --check` 通过。
+- 提交：`4d96b66`（`Document n=4 targeted matcher resampling results`，7 files changed，1210 insertions(+)，38 deletions(-)）。
+- 推送：`git push` 成功（远端实际 `ssh://ssh.github.com:443/wangVitaminC/arraydiff-l3.git`，`b443761..4d96b66 main -> main`）；未发起 LLM API 调用，未修改官方 artifact 或结果基线，`#33824` 回复保持未发布，复试 PPT 仍暂缓。
