@@ -58,7 +58,7 @@ flowchart TB
 - 校验官方 Zenodo v2 artifact：2,771,009 个文件与清单匹配，54 个代码文件中 53 个与 Docker 镜像一致。
 - 加载并运行官方预构建镜像 `arraydiff-numpy-222-1264:latest`，完成 3 组官方示例和典型差异 NumPy-27902 核验。
 - 在全新容器、全新输出目录完成干净环境复现检查：2026-12-24 官方示例和 FFT b10 冒烟均通过，FFT 检查发现 2 条与既有记录同类的 `fft2(np.inf)` 候选差异（后经源码级核对为已知上游实现变更/环境差异，非 bug）；2026-12-26 以 `--network none` 复检官方示例、FFT b10 与固定轮次 3 轮 pilot 均通过（0 invalid、0 候选、无 error/traceback）。
-- 新增 16 个 FFT handler（1D/2D/N-D 正逆变换、实数变换、shift、freq）及可选的非有限值比较器修复；2026-12-27 起 hook 支持 `ARRAYDIFF_FFT_NONFINITE_MODE=off|mark|filter`（默认 `mark`，标记静态含 `np.inf`/`np.nan` 的 FFT 输入；`filter` 可排除），历史批次统计口径不变。
+- 新增 16 个 FFT handler（1D/2D/N-D 正逆变换、实数变换、shift、freq）及可选的非有限值比较器修复；2026-12-27 起 hook 支持 `ARRAYDIFF_FFT_NONFINITE_MODE=off|mark|filter`（默认 `mark`，标记静态含 `np.inf`/`np.nan` 的 FFT 输入；`filter` 可排除），并完成 1 次 filter b600 离线对照（12 轮、220 tests、0 invalid、0 候选、16/16 API；静态审计发现 1 个测试仍有 2 个非有限输入 FFT 调用，filter 仅在选变量时生效），历史批次统计口径不变。
 - 完成 1 次 b100、3 次独立 b600 主实验；三次 b600 均覆盖 16/16 个 FFT API。
 - 完成 L3+ 增强实验：统一比较器 b600 ×5（含 repeat3）、b1800 FFT 和 LinAlg b600 对照；L3+ 新增 7 条候选全部复核为同类 `np.inf` 非有限值模式差异。
 - 完成 3 次默认 216 API 池 b600 重复对照：测试数 288.00 ± 29.44、覆盖官方清单均值 201.0/214 个 API 名（93.9%，并集 203/214），候选差异 2/3/0 共 5 条（去重 3 类：`np.delete` #28824、`np.diagflat` #16477/#27783 为 1.26.4 已知上游问题；`np.trunc` 为 NumPy 2.1 有意 API 变更），无无效差异。

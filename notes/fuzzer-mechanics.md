@@ -401,6 +401,8 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fftn \
 - 检测方式与修正：通过创建对象的 `get_create_array_code("np")` 匹配 `\bnp\.(?:inf|nan)\b`。`CreateFixedMultipleArraysBase`（如 `np.atleast_2d([[...]], [[np.inf,...]])`）初始时所有子数组共享同一创建 wrapper；首轮真实 mark pilot 因此误标了有限的 `a13`。修正为在同一 `ArrayVariableManager` 中按共享 `creation.o` 的兄弟顺序解析到具体子数组的创建对象；修正后同一固定种子（`20261227`）重跑不再误标。
 - 边界：这是静态创建来源检测，不检查运行时值；由运算派生的非有限值（如 `np.log(0)`、除以零）不会被识别。`mark` 注释只做可见标记，不改变测试结果；`filter` 可能缩小可选变量集合、影响生成覆盖。策略尚未用于重跑既有 37 次主统计与 65 条 triage，历史记录口径不变。
 - 离线验证：确定性探测 `scripts/fft_nonfinite_input_probe.py` 在容器 `/opt/conda/bin/python` 下 51 项检查全部通过（覆盖 `off`/`mark`/`filter`、默认 `mark`、非法值报错、1D/2D/N-D/shift、`Full`/`AtLeast2D` 固定多数组分支）；固定种子 1 轮 pilot（`ARRAYDIFF_MAX_ROUNDS=1`、`-b 240 -i 4 -m 8`、`--network none`）mark 与 filter 均生成 16 tests、0 invalid。mark 修正前 pilot 的误标说明见 `notes/command-log.md` 2026-12-27 条目。
+- b600 filter 对照（2026-12-27，对齐 L3+ 统一比较器配置，`--network none`，`-b 600 -i 6 -m 16`）：退出码 0，日志确认 policy `filter`；`round=12, time=615.25, test_count=220, invalid_test_count=0`，0 候选、0 error/traceback，202/220 个测试含 FFT 调用、覆盖 16/16 API。与 L3+ 统一比较器 b600 ×5（测试 182.60±14.22、候选 5/5）相比方向一致但仅单次无种子，不能作显著性或因果结论；结果目录 `results/fft_nonfinite_filter_b600/`（gitignored），不计入既有 37 次统计。
+- filter 边界实测：静态 AST 审计发现 1/220 个测试（`5/ch_f2dcRDiY`）仍使用直接含 `np.inf` 的 `a41 = np.full((9, 1), np.inf, ...)` 作为 `fftn`/`rfft` 输入（2/4732 个 FFT 调用）；该测试两侧一致、0 候选。filter 仅在 handler 选变量时过滤，后续变异可把已选数组的创建语句改为含 `np.inf` 的 `Full`（与 `ChangeOperator.mutate_array_create_once` 路径一致，具体轨迹未逐日志记录）；严格排除需生成后审计或约束创建语句变异。
 
 
 

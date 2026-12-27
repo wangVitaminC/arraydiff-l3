@@ -68,5 +68,5 @@
 ## 4. 结论与下一步
 
 1. 对外口径保持：**新确认 bug 数为 0**；63/65 条 `np.inf` 为已知上游实现变更/环境差异；`#33824` 为已提交、待上游确认的 API 契约/形状校验问题，本地未见数值错误。
-2. 若继续 FFT fuzzer：已在项目 hook 实现 `ARRAYDIFF_FFT_NONFINITE_MODE=off|mark|filter`（默认 `mark`，`filter` 可排除静态直接含 `np.inf`/`np.nan` 的 FFT 输入；尚未用于重跑主批次）；等待 `#33824` 上游维护者回应，未经明确批准不发布回复、不把第三方关闭 PR 计为贡献。
+2. 若继续 FFT fuzzer：已在项目 hook 实现 `ARRAYDIFF_FFT_NONFINITE_MODE=off|mark|filter`（默认 `mark`）；filter 单次 b600 对照（对齐 L3+ 统一比较器配置，脱网）完成 12 轮、220 tests、0 invalid、0 候选，覆盖 16/16 API；静态审计发现 1 个测试仍有 2 个 `np.inf` FFT 调用（filter 只在选变量时生效，后续变异可改写创建语句），该次不计入既有 37 次统计；等待 `#33824` 上游维护者回应，未经明确批准不发布回复、不把第三方关闭 PR 计为贡献。
 3. 若继续 LLM 方向：仅在明确预算批准后考虑温度/提示词消融；不把正对照扩种子或 n=4 重采样作为论文主声明。第二 API 类别/Octave/CuPy 与温度消融均非当前优先级。

@@ -1848,3 +1848,23 @@ git commit -m "Add FFT non-finite input mark/filter policy"
 git push origin main
 ```
   结果：提交 `4bd5ae7`（11 files changed, 387 insertions(+), 28 deletions(-)，新增 `scripts/fft_nonfinite_input_probe.py`）；`git push origin main` 成功（`57bed0b..4bd5ae7  main -> main`）。随后仅追加本提交/推送记录并再提交推送。
+
+## 2026-12-27 FFT 非有限输入 filter 策略 b600 对照实验（脱网、CPU、0 LLM 调用）
+
+- 目的：用 `ARRAYDIFF_FFT_NONFINITE_MODE=filter` 跑一轮 b600 对照；配置对齐 L3+ 统一比较器 b600 ×5（`ARRAYDIFF_COMPARE_FIX=1`），不是原始官方比较器主实验口径。运行前工作区干净，输出目录 `results/fft_nonfinite_filter_b600/` 为空目录新创建，D 盘空闲 237G；结果约 42MB（gitignored）。
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+mkdir -p results/fft_nonfinite_filter_b600
+MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-fft-nonfinite-filter-b600 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  -e ARRAYDIFF_COMPARE_FIX=1 -e ARRAYDIFF_FFT_NONFINITE_MODE=filter \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/fft_nonfinite_filter_b600,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 600 -i 6 -m 16 -r /target \
+  > results/fft_nonfinite_filter_b600_run.log 2>&1
+```
+- 运行结果：退出码 0；日志含 `non-finite array comparison fix enabled`、`FFT extension enabled (16 handlers)`、`FFT non-finite input policy: filter`、`API subset active: ['Fft']`，末尾 `doing report works...`，无 error/traceback 文件；`results/fft_nonfinite_filter_b600/ga_kCzmZQ0c/reports/statistics.csv`：`round=12, time=615.25, max_pop=16, budget=600, test_count=220, invalid_test_count=0`；日志文件 birth 13:47:41 至 mtime 13:57:58，墙钟约 616.7s。
+- 测试与 API 覆盖（宿主 `/d/Python312/python.exe -I` 扫描 a-side，排除 reports）：a/b 各 220 个测试，440 个 `result.txt` 全部为 `1`，0 invalid；无 `reports/bugs/`、无候选差异。202/220 个测试含至少一个 `np.fft` 调用（91.8%）；覆盖 16/16 API：`fftn` 445、`ifft2` 420、`fftshift` 408、`irfft` 423、`ifftn` 343、`ifftshift` 313、`ifft` 309、`rfft` 302、`rfftfreq` 285、`fft` 251、`rfftn` 244、`fft2` 240、`rfft2` 238、`irfftn` 227、`irfft2` 151、`fftfreq` 133（按调用出现次数计，共 4732 次）。
+- 与 L3+ 统一比较器 b600 ×5 基线（同配置、无 filter）相比：基线轮次 9.80±0.84、测试 182.60±14.22、候选 5/5（每次 1 条，全部为 `np.inf` 已知上游实现变更/环境差异）；本次单次 12 轮、220 tests、0 候选，方向一致但仅 n=1 无种子，不能作显著性/因果结论。
+- 静态审计与 filter 边界：169/220 个测试含 `np.inf` 字面量（多数在非 FFT 输入数组中），0 个含 `np.nan`；AST 映射多变量 `np.atleast_*` 创建结果后，2/4732 个 FFT 调用仍使用静态直接非有限输入，均在同一测试 `results/fft_nonfinite_filter_b600/ga_kCzmZQ0c/5/ch_f2dcRDiY/a/test_f2dcRDiY.py`：`a41 = np.full((9, 1), np.inf, dtype="float64")`，随后 `a97 = np.fft.fftn(a41, axes=(0,), norm='backward')`、`a98 = np.fft.rfft(a41, axis=0, norm='forward')`。原因是 filter 只在 FFT handler 选择输入变量时调用 `semantic_filter`，后续变异仍可把已选数组的创建语句改写为含 `np.inf` 的 `Full`（与 `ChangeOperator.mutate_array_create_once` 可替换创建 handler 的路径一致，具体变异轨迹未逐日志记录）；该测试 a/b 结果一致且未产生候选。因此 filter 不是全量保证，若要严格排除需在生成后审计或约束创建语句变异。
+- 统计口径：该次为策略验证性单次对照，不计入既有 37 次主统计/消融，不改变 65 条归因记录；新确认 bug 仍为 0。结果已同步到 `notes/fuzzer-mechanics.md` 6.16、`report/report.md` 8.4、`SUMMARY.md`、`README.md`、`notes/handoff.md`；当前仅文档更新，未提交、未推送。

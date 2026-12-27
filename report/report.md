@@ -1108,6 +1108,12 @@ print(np.__version__, r is out, r.shape)
 - **跟进 #33824 并准备修复 PR**：监控 issue 的标签、评论和维护者反馈；本地 24 用例影响探测已完成（`scripts/fft_out_wrong_shape_impact_probe.py`），未观察到数值错误/越界写，当前保持 API 契约/形状校验问题（待上游确认）；若获得确认，补充最小复现矩阵和回归测试，针对 `_raw_fft` 的 `out` 形状校验（包括长度 1 未变换轴和广播路径）准备候选补丁与 PR；后续 PR 需由人工撰写并遵守 NumPy AI policy，避免重演第三方 AI PR #33826/#33827 被关闭的情况；若维护者认为属于设计行为，则将 triage 分类更新为设计差异并在报告中注明。
 - **完善长期可复现性**：将更多运行参数、环境版本和比较器开关写入统一实验清单，在干净环境按 10.2 节命令重跑核心流程，并把结果目录（不入 git）与仓库中的总结按日期版本化对应。
 
+### 8.4 FFT 非有限输入 filter 策略 b600 对照（2026-12-27）
+
+- **配置**：单次离线（`--network none`）FFT b600，对齐 L3+ 统一比较器 b600 ×5：`-e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft -e ARRAYDIFF_COMPARE_FIX=1 -e ARRAYDIFF_FFT_NONFINITE_MODE=filter`、`-b 600 -i 6 -m 16`；输出 `results/fft_nonfinite_filter_b600/`，日志 `results/fft_nonfinite_filter_b600_run.log`（gitignored）。该次为策略验证性对照，不计入既有 37 次主统计/消融。
+- **结果**：退出码 0，日志确认 policy `filter`；`ga_kCzmZQ0c/reports/statistics.csv` 为 `round=12, time=615.25, max_pop=16, budget=600, test_count=220, invalid_test_count=0`；a/b 各 220 tests，440 个 `result.txt` 全为 `1`，0 error/traceback，0 候选差异。202/220 个测试含 FFT 调用（91.8%），覆盖 16/16 API（共 4732 次调用）。与 L3+ 统一比较器 b600 ×5 基线（轮次 9.80±0.84、测试 182.60±14.22、候选 5/5）相比，本次单次 0 候选方向一致，但仅 n=1 无种子，不能作显著性/因果结论。
+- **边界发现**：静态审计 220 个 a-side 测试发现 1 个测试（`5/ch_f2dcRDiY`）仍含 2 个静态直接非有限 FFT 调用：`a41 = np.full((9, 1), np.inf, dtype="float64")` 被 `fftn(a41)` 与 `rfft(a41)` 使用；其余 168 个含 `np.inf` 字面量的测试中相关数组未作为 FFT 输入，0 个含 `np.nan`。filter 仅在 FFT handler 选择输入变量时过滤，后续变异可将已选数组的创建语句改写为含 `np.inf` 的 `Full`（与 `ChangeOperator.mutate_array_create_once` 路径一致，具体变异轨迹未逐日志记录）；该测试两侧结果一致、未产生候选。因此 `filter` 并非全量保证，严格排除需增加生成后静态审计或约束创建语句变异；更新后的探针验证见 `notes/fuzzer-mechanics.md` 6.16 与 `notes/command-log.md`。
+
 ## 9. 结论
 
 本项目完成了 L3 及 L3+ 的既定目标：在官方 artifact 上核验了文件完整性（2,771,009 个文件与清单匹配，54 个代码文件中 53 个与镜像一致）、Docker 镜像加载、三次官方示例（21/42/152 个测试，候选差异均为 0）和典型差异 NumPy-27902；随后为论文未覆盖的 FFT API 类别新增 16 个 handler 和可选的比较器非有限值修复，在 NumPy 2.2.2 vs 1.26.4 框架对上完成 b100 与三次 b600 主实验，并完成 L3+ 批次（统一比较器 b600 ×5、b1800 FFT、LinAlg b600 对照），最后用 178 个固定用例在三版 NumPy 上系统探测 `out=` 契约，并完成 65 条 `np.inf` 差异的源码级归因（PR #25536）与 #33824 本地影响分析。
