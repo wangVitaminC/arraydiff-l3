@@ -85,7 +85,7 @@
 - **NumPy 2.5.5 实际复核**：在隔离目录 `C:/Users/Len/AppData/Local/Temp/arraydiff-numpy255` 安装并运行 PyPI 最新稳定版 NumPy 2.5.5（`numpy.__version__ == '2.5.5'`，`numpy.__file__` 指向隔离目录）。最小复现输出与 2.2.x 一致；用保存的 `a157` 重新计算 `np.fft.fft(a157, norm="forward")`，结果与保存的 2.2.2 侧 `a377` 在 `np.array_equal(..., equal_nan=True)` 下逐元素完全一致，与 1.26.4 侧 `a377` 仍为 `real_close=False`、`imag_close=True`，NaN 数 6 vs 10、Inf 数 22 vs 22。
 - 结论：该差异不是旧版本已修复问题，最新稳定版 2.5.5 与预发布 2.6.0rc1 仍复现；2026-12-27 已核对 PR `numpy/numpy#25536`（2024-01-19 合并）：它把旧 C pocketfft 替换为 C++ `pocketfft_hdronly.h` 并改用 gufunc，版本边界为 1.26.4 旧 C `_pocketfft.c` vs 2.0.0+ C++ 实现（2.0–2.5.5 共享 pocketfft submodule commit `33ae5dc...`）；已实跑 2.2.2/2.2.6/2.5.1/2.5.5/2.6.0rc1 均为 2.x 模式。未找到 NumPy 上游专门报告该非有限值模式的 issue，文档未保证 NaN/Inf 传播；未做逐调用 NaN 传播追踪，但按已知上游实现变更/环境差异归类，不按 bug 计数。
 - 提交判断：**不建议直接作为 bug issue 提交**。输入含 `np.inf` 时 FFT 结果在数学上未定义，文档未承诺 NaN/Inf 传播模式；归类为已知上游实现变更/环境差异，当前不提交。
-- 记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`（状态：已确认（已知上游实现变更/环境差异，非 bug）；分类：NumPy 2.0 PR #25536 C→C++ pocketfft/gufunc 变更）。后续默认生成策略建议过滤或单独标记含 `np.inf`/`np.nan` 的输入；该策略尚未改动官方 handler。
+- 记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`（状态：已确认（已知上游实现变更/环境差异，非 bug）；分类：NumPy 2.0 PR #25536 C→C++ pocketfft/gufunc 变更）。后续默认生成策略建议过滤或单独标记含 `np.inf`/`np.nan` 的输入；2026-12-27 已在项目只读 hook 实现 `ARRAYDIFF_FFT_NONFINITE_MODE=off|mark|filter`（默认 `mark`，`filter` 可排除静态直接非有限输入），官方 artifact/handler 未改动。
 
 ### 5.3 系统化 `out=` 契约探测（2026-12-24）
 

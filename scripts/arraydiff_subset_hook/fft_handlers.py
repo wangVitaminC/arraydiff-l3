@@ -1,6 +1,14 @@
+import os
 import random
+import re
 
-from chromosome.basic import CreateArrayBase, DType, get_shapes_str, get_size_of_array_variable
+from chromosome.basic import (
+    CreateArrayBase,
+    CreateFixedMultipleArraysBase,
+    DType,
+    get_shapes_str,
+    get_size_of_array_variable,
+)
 from chromosome.manipulation_array import ExecTransformManipulation
 
 
@@ -8,6 +16,19 @@ FFT_MAX_INPUT_SIZE = 128
 FFT_NORMS = ["backward", "ortho", "forward"]
 FFT_INPUT_DTYPES = [DType.Int64, DType.Float64]
 FFT_SHIFT_DTYPES = [DType.Int64, DType.Float64, DType.Complex]
+FFT_NONFINITE_MODE_ENV = "ARRAYDIFF_FFT_NONFINITE_MODE"
+FFT_NONFINITE_MODES = ("off", "mark", "filter")
+FFT_NONFINITE_MARK = "# fft_nonfinite_input"
+_NONFINITE_CODE_RE = re.compile(r"\bnp\.(?:inf|nan)\b")
+
+
+def fft_nonfinite_mode():
+    mode = os.environ.get(FFT_NONFINITE_MODE_ENV, "mark").strip().lower()
+    if mode not in FFT_NONFINITE_MODES:
+        raise ValueError(
+            f"{FFT_NONFINITE_MODE_ENV} must be one of {FFT_NONFINITE_MODES}, got {mode!r}"
+        )
+    return mode
 
 
 def _fft_size_allowed(v, min_ndim=1):
@@ -17,6 +38,55 @@ def _fft_size_allowed(v, min_ndim=1):
     )
 
 
+def _creation_has_nonfinite(v, avm=None):
+    creation = getattr(v, "creation", None)
+    obj = getattr(creation, "o", None)
+    if isinstance(obj, CreateFixedMultipleArraysBase):
+        variables = getattr(avm, "variables", None) or []
+        siblings = [
+            x
+            for x in variables
+            if getattr(getattr(x, "creation", None), "o", None) is obj
+        ]
+        for index, sibling in enumerate(siblings):
+            if sibling is v:
+                obj = obj.get_create_array(index)
+                break
+        else:
+            return False
+    if obj is None or not hasattr(obj, "get_create_array_code"):
+        return False
+    try:
+        code = obj.get_create_array_code("np")
+    except Exception:
+        return False
+    return bool(_NONFINITE_CODE_RE.search(code))
+
+
+def _fft_filter_inputs(vs, min_ndim, avm=None):
+    allowed = [v for v in vs if _fft_size_allowed(v, min_ndim)]
+    if fft_nonfinite_mode() == "filter":
+        allowed = [v for v in allowed if not _creation_has_nonfinite(v, avm)]
+    return allowed
+
+
+class FftNonFinitePolicyMixin:
+    fft_min_ndim = 1
+
+    def semantic_filter(self, vs):
+        return _fft_filter_inputs(vs, self.fft_min_ndim, self.array_variable_manager)
+
+    def get_code(self, lib_name, vn=None, use_numpy_function_name=False):
+        code = super().get_code(lib_name, vn=vn, use_numpy_function_name=use_numpy_function_name)
+        if (
+            fft_nonfinite_mode() == "mark"
+            and self.chosen_variable is not None
+            and _creation_has_nonfinite(self.chosen_variable, self.array_variable_manager)
+        ):
+            return f"{code}  {FFT_NONFINITE_MARK}"
+        return code
+
+
 def _format_opts(opts):
     parts = [f"{k}={v!r}" for k, v in opts.items() if v is not None]
     if not parts:
@@ -24,13 +94,12 @@ def _format_opts(opts):
     return ", " + ", ".join(parts)
 
 
-class FftTransformManipulation(ExecTransformManipulation):
+class FftTransformManipulation(FftNonFinitePolicyMixin, ExecTransformManipulation):
+    fft_min_ndim = 1
+
     def __init__(self, array_variable_manager, name):
         super().__init__(array_variable_manager, name=name)
         self.support_octave = False
-
-    def semantic_filter(self, vs):
-        return [v for v in vs if _fft_size_allowed(v, min_ndim=1)]
 
     def on_variable_chosen(self):
         self.opts = {}
@@ -104,13 +173,12 @@ class FftRealInverse(FftTransformManipulation):
         return self.copy_after(v)
 
 
-class Fft2TransformManipulation(ExecTransformManipulation):
+class Fft2TransformManipulation(FftNonFinitePolicyMixin, ExecTransformManipulation):
+    fft_min_ndim = 2
+
     def __init__(self, array_variable_manager, name):
         super().__init__(array_variable_manager, name=name, accept_dtypes=FFT_INPUT_DTYPES)
         self.support_octave = False
-
-    def semantic_filter(self, vs):
-        return [v for v in vs if _fft_size_allowed(v, min_ndim=2)]
 
     def on_variable_chosen(self):
         self.opts = {}
@@ -184,13 +252,12 @@ class Fft2RealInverse(Fft2TransformManipulation):
         return self.copy_after(v)
 
 
-class FftNTransformManipulation(ExecTransformManipulation):
+class FftNTransformManipulation(FftNonFinitePolicyMixin, ExecTransformManipulation):
+    fft_min_ndim = 2
+
     def __init__(self, array_variable_manager, name):
         super().__init__(array_variable_manager, name=name, accept_dtypes=FFT_INPUT_DTYPES)
         self.support_octave = False
-
-    def semantic_filter(self, vs):
-        return [v for v in vs if _fft_size_allowed(v, min_ndim=2)]
 
     def on_variable_chosen(self):
         self.opts = {}
@@ -274,13 +341,12 @@ class FftNRealInverse(FftNTransformManipulation):
         return self.copy_after(v)
 
 
-class FftShiftTransformManipulation(ExecTransformManipulation):
+class FftShiftTransformManipulation(FftNonFinitePolicyMixin, ExecTransformManipulation):
+    fft_min_ndim = 1
+
     def __init__(self, array_variable_manager, name):
         super().__init__(array_variable_manager, name=name, accept_dtypes=FFT_SHIFT_DTYPES)
         self.support_octave = False
-
-    def semantic_filter(self, vs):
-        return [v for v in vs if _fft_size_allowed(v, min_ndim=1)]
 
     def on_variable_chosen(self):
         self.opts = {}

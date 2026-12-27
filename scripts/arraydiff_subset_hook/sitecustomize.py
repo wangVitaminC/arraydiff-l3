@@ -306,6 +306,7 @@ def _install_hooks():
         FftInverseShift = fft_handlers.FftInverseShift
         FftFreq = fft_handlers.FftFreq
         FftRealFreq = fft_handlers.FftRealFreq
+        nonfinite_mode = fft_handlers.fft_nonfinite_mode()
 
     original = base.AddHandlers
 
@@ -359,6 +360,11 @@ def _install_hooks():
     base.AddHandlers = hook
     if enable_fft:
         print("[arraydiff-hook] FFT extension enabled (16 handlers)", file=sys.stderr, flush=True)
+        print(
+            f"[arraydiff-hook] FFT non-finite input policy: {nonfinite_mode}",
+            file=sys.stderr,
+            flush=True,
+        )
     if spec_classes is not None:
         print(
             f"[arraydiff-hook] LLM spec exact handler filter active: {sorted(spec_classes)}",

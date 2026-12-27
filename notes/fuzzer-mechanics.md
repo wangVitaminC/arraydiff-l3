@@ -391,5 +391,16 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-pilot-fftn \
 - 其他：非连续步长 2 的 `out` 在 2.5.5 全部正常；只读 `out` 在 2.5.5 全部抛 `ValueError`，2.2.2 的 #30909 三个函数因忽略 `out` 而接受；别名 `out=x` 在 2.5.5 的 6 个 complex 输入函数原地正常，2.2.2 `ifft2` 忽略 `out`；dtype 检查中实数输出函数接受 complex128 `out` 属 safe cast，窄 dtype 转换产生精度损失属 dtype 观察。
 - 对报告的意义：系统化 probe 加固了“FFT `out=` 契约”一节的证据链，区分了已确认 #30909 修复、已知上游空 axes 问题、以及一个待确认的广播形状校验缺口；当前不宣称新 bug，等待是否提交上游的决定。
 
+### 6.16 FFT 非有限输入过滤/标记（2026-12-27）
+
+- 目的：针对 65 条 `np.inf` 候选全部来自直接含 `np.inf`/`np.nan` 的 FFT 输入（已知上游实现变更/环境差异，PR #25536，非 bug），在项目只读 hook 中提供可选策略，避免同类候选反复挤占有效差异统计；官方 artifact 与 handler 未修改。
+- 实现位置：`scripts/arraydiff_subset_hook/fft_handlers.py`、`sitecustomize.py`。新增 `ARRAYDIFF_FFT_NONFINITE_MODE=off|mark|filter`，默认 `mark`；非法值启动时报 `ValueError` 并在 stderr 打印实际策略。
+  - `off`：保持原行为。
+  - `mark`：若 FFT handler 选中的输入数组在创建代码中静态直接含 `np.inf`/`np.nan`，在生成语句末尾追加注释 `# fft_nonfinite_input`；不改变生成/筛选行为，保持既有复现口径。
+  - `filter`：`semantic_filter` 排除创建代码中静态直接含 `np.inf`/`np.nan` 的可选数组；若无其他满足形状约束的候选，则该 handler 本次视为不满足。
+- 检测方式与修正：通过创建对象的 `get_create_array_code("np")` 匹配 `\bnp\.(?:inf|nan)\b`。`CreateFixedMultipleArraysBase`（如 `np.atleast_2d([[...]], [[np.inf,...]])`）初始时所有子数组共享同一创建 wrapper；首轮真实 mark pilot 因此误标了有限的 `a13`。修正为在同一 `ArrayVariableManager` 中按共享 `creation.o` 的兄弟顺序解析到具体子数组的创建对象；修正后同一固定种子（`20261227`）重跑不再误标。
+- 边界：这是静态创建来源检测，不检查运行时值；由运算派生的非有限值（如 `np.log(0)`、除以零）不会被识别。`mark` 注释只做可见标记，不改变测试结果；`filter` 可能缩小可选变量集合、影响生成覆盖。策略尚未用于重跑既有 37 次主统计与 65 条 triage，历史记录口径不变。
+- 离线验证：确定性探测 `scripts/fft_nonfinite_input_probe.py` 在容器 `/opt/conda/bin/python` 下 51 项检查全部通过（覆盖 `off`/`mark`/`filter`、默认 `mark`、非法值报错、1D/2D/N-D/shift、`Full`/`AtLeast2D` 固定多数组分支）；固定种子 1 轮 pilot（`ARRAYDIFF_MAX_ROUNDS=1`、`-b 240 -i 4 -m 8`、`--network none`）mark 与 filter 均生成 16 tests、0 invalid。mark 修正前 pilot 的误标说明见 `notes/command-log.md` 2026-12-27 条目。
+
 
 

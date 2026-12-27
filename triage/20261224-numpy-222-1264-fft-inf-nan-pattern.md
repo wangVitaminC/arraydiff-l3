@@ -255,7 +255,7 @@ real_close False imag_close True
 ## 归因收敛与后续策略（2026-12-26，离线文档整理）
 
 - **统一表述**：65 条候选的输入均含 `np.inf`；输出 shape/dtype 相同、两侧均有限的元素一致（或仅有浮点舍入级差异），差异集中在 NaN/Inf 掩码位置或数量；隔离 NumPy 2.5.5 复核与 2.2.2 一致、与 1.26.4 不一致。版本证据显示 NumPy 2.0–2.5.5 共享 pocketfft submodule commit `33ae5dc94c9cdc7f1c78346504a85de87cadaa12`，1.26.4 使用旧 `numpy/fft/_pocketfft.c`；疑似来源是 2.0 的 pocketfft gufunc 重构 PR #25536，但当时尚未做源码级逐调用验证。因此分类当时收敛为“**未完全归因的环境差异（疑似 NumPy 2.0 pocketfft gufunc 重构 #25536）**”，不表述为“已定位根因”或“新 bug”。
-- **后续过滤/标记策略（尚未改动官方 handler）**：默认搜索式 FFT 运行建议在生成器侧过滤含 `np.inf`/`np.nan` 的输入，或在测试元数据中标记 `has_non_finite_input` 并单独统计，不作为普通有效差异重复计入候选数；若要研究非有限值语义，则单列该维度并保留两侧输出对照。该策略是后续改进建议，本次未修改 artifact/handler，也未重跑，避免改变既有 37 次统计与 65 条候选口径。
+- **后续过滤/标记策略（2026-12-26 当时尚未改动官方 handler；2026-12-27 项目只读 hook 已另行实现，见文末更新）**：默认搜索式 FFT 运行建议在生成器侧过滤含 `np.inf`/`np.nan` 的输入，或在测试元数据中标记 `has_non_finite_input` 并单独统计，不作为普通有效差异重复计入候选数；若要研究非有限值语义，则单列该维度并保留两侧输出对照。该策略是后续改进建议，本次未修改 artifact/handler，也未重跑，避免改变既有 37 次统计与 65 条候选口径。
 - **不做的动作**：不提交上游 issue；不把 65 条计为 65 个独立 bug；不宣称已确认根因。若未来需要根因级确认，再针对 #25536 的调用路径做源码级逐调用对比或最小 C/ufunc 复现。
 
 ## 源码级归因与结论更新（2026-12-27）
@@ -263,4 +263,9 @@ real_close False imag_close True
 - **核实来源**：2026-12-27 通过 WebSearch 检索（本环境 WebFetch/直接 curl 访问 GitHub/NumPy 受网络限制）并结合本地源码/安装包检查，核对 NumPy PR `numpy/numpy#25536`（标题 “MAINT, ENH: Implement calling pocketfft via gufunc and allow out argument”，作者 `mhvk`，2024-01-19 合并，merge commit `539dafa3fbd823bfb490f6355ac2d76d16eddc23`）。其中内部提交 `a62b581d1407ec213d593ccb7a9ee34ff91e158b`（“MAINT: Replace pocketfft with the C++ version and use it in ufuncs”）把 `#include "pocketfft/pocketfft.h"`（旧 C API）改为 `#include "pocketfft/pocketfft_hdronly.h"`（C++ header-only pocketfft），并把 `fft_loop` 从旧 C 的 `make_cfft_plan`/`cfft_function`/`destroy_cfft_plan` 替换为 `get_plan<pocketfft_c<double>>(npts)` 与 `plan->exec(...)`。NumPy 2.0.0 release notes 也列出了 gh-25536 与原生 `out` 参数支持。
 - **版本边界**：本地只读源码/wrapper 对比确认 NumPy 1.26.4 使用旧 `numpy/fft/_pocketfft.c` / `_pocketfft_internal`（`pfi.execute`），2.2.2 起使用 `_pocketfft_umath`（`pfu.fft`/`ifft`/...，支持 `out`）；2.0–2.5.5 共享 pocketfft submodule commit `33ae5dc94c9cdc7f1c78346504a85de87cadaa12`。在同一最小复现 `np.fft.fft([0,0,0,0,0,0,np.inf,0])` 上，已实跑 NumPy 2.2.2、2.2.6、2.5.1、2.5.5、2.6.0rc1 均为 2.x 模式（有限/零实部 + ±inf 虚部，如 2.6.0rc1 输出 `[(inf+0j), infj, (-inf+0j), -infj, (inf+0j), infj, (-inf+0j), -infj]`），1.26.4 输出 `nan` 实部 + ±inf 虚部。
 - **一致性判断**：65 条候选的输入均含 `np.inf`、输出 shape/dtype 相同、差异集中在 NaN/Inf 掩码；最小复现与 2.x 版本边界、PR #25536 的 C→C++ pocketfft/gufunc 变更一致。未找到 NumPy 上游专门报告这一非有限输入 NaN/Inf 模式的 issue；文档未保证 NaN/Inf 传播位置；第三方 Sagebrush issues `#3270`、`#3658` 与 PDLPorters/pdl issue `#577` 仅讨论实现/操作顺序依赖（旁证，不作为 NumPy 上游确认）。未做逐调用 NaN 传播追踪，因此不宣称根因已逐行定位。
-- **结论**：将 65 条同类候选（37 次主统计内 63 条 + 干净环境检查 2 条）从“未完全归因的环境差异”更新为“**已知上游实现变更/环境差异（NumPy 2.0 PR #25536 的 C→C++ pocketfft 与 gufunc 变更；非有限值传播未文档化；非 bug）**”，状态更新为“已确认（已知上游实现变更/环境差异，非 bug）”，不提交上游 issue、不按独立 bug 计数。默认生成策略仍建议过滤或标记 `np.inf`/`np.nan` 输入；本次未改动官方 handler，以免改变既有 37 次统计与 65 条候选口径。
+- **结论**：将 65 条同类候选（37 次主统计内 63 条 + 干净环境检查 2 条）从“未完全归因的环境差异”更新为“**已知上游实现变更/环境差异（NumPy 2.0 PR #25536 的 C→C++ pocketfft 与 gufunc 变更；非有限值传播未文档化；非 bug）**”，状态更新为“已确认（已知上游实现变更/环境差异，非 bug）”，不提交上游 issue、不按独立 bug 计数。默认生成策略仍建议过滤或标记 `np.inf`/`np.nan` 输入；本次未改动官方 artifact/handler，以免改变既有 37 次统计与 65 条候选口径（项目 hook 后续另行实现了该策略，见文末 2026-12-27 更新）。
+
+## 后续策略实现（2026-12-27，项目 hook，未改动官方 artifact）
+
+- 在项目只读 hook `scripts/arraydiff_subset_hook/fft_handlers.py`、`sitecustomize.py` 中实现 `ARRAYDIFF_FFT_NONFINITE_MODE=off|mark|filter`，默认 `mark`：`mark` 对静态创建代码直接含 `np.inf`/`np.nan` 的 FFT 输入在生成语句末尾追加 `# fft_nonfinite_input`；`filter` 在 `semantic_filter` 中排除这些变量；`off` 保持原行为。`CreateFixedMultipleArraysBase` 按子数组解析创建代码，避免把有限兄弟数组误标；仅检测静态创建代码，不识别运行时派生非有限值。
+- 离线验证：`scripts/fft_nonfinite_input_probe.py` 51 项检查通过；固定种子 20261227 的 mark/filter 各 1 轮离线 pilot 均 16 tests、0 invalid。该策略未用于重跑或改写既有 37 次统计与 65 条归因记录；原 2026-12-26 建议条目作为历史背景保留。

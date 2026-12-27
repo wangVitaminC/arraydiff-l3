@@ -1804,3 +1804,39 @@ git diff --check
 ```
   `py_compile` 通过（`PY_COMPILE_OK`）；`git diff --check` 退出码 0（仅 LF/CRLF 提示）；`git status --short` 显示 8 个已修改文档 + 新增 `SUMMARY.md`、`scripts/fft_out_wrong_shape_impact_probe.py`；对 14 个改动/结果文件（含 4 个影响 JSON）扫描敏感 key/Bearer/Authorization 模式与相关环境变量值，`secret_hits=0`；将本日志纳入复扫后仅命中历史本地 stub 占位串 `OPENAI_API_KEY=offline-stub-key`（非真实凭据）；只读断言核对 4 个影响 JSON 的 `summary` 计数（24 用例、主 14 用例及各版本接受/忽略/精确匹配/数值不一致/输入修改/哨兵计数）通过（`IMPACT_ASSERTIONS_OK`）；全库 Markdown 搜索旧口径关键词后，仅余历史 command-log、标注“当时/不再表述为”及上述已更新说明，无当前状态冲突。
 - 工作区状态与下一步：改动均未提交、未推送；下一步建议为等待 `#33824` 上游回应（未经批准不发布回复）、后续 fuzzer 过滤/标记非有限输入；若继续 LLM 需另行批准预算，不做 PPT/demo。
+
+## 2026-12-27 FFT 非有限输入过滤/标记
+
+- 目标：给 FFT fuzzer 加上 `np.inf`/`np.nan` 输入过滤或标记；不改官方 artifact/handler，不改变既有 37 次统计与 65 条归因口径。
+- 代码改动（未提交）：
+  - `scripts/arraydiff_subset_hook/fft_handlers.py`：新增 `ARRAYDIFF_FFT_NONFINITE_MODE=off|mark|filter`（默认 `mark`）、`fft_nonfinite_mode()`、静态创建代码检测 `_creation_has_nonfinite`（含 `CreateFixedMultipleArraysBase` 子数组按共享 `creation.o` 兄弟顺序解析）与 `FftNonFinitePolicyMixin`（`semantic_filter`/`get_code`）；四个 FFT `ExecTransformManipulation` 基类继承该 mixin。生成语句标记为行末注释 `# fft_nonfinite_input`。
+  - `scripts/arraydiff_subset_hook/sitecustomize.py`：启用 FFT 时读取并打印 `[arraydiff-hook] FFT non-finite input policy: <mode>`，非法值启动报错。
+  - `scripts/fft_nonfinite_input_probe.py`（新增）：确定性离线探测 `off`/`mark`/`filter`、默认 `mark`、非法值、1D/2D/N-D/shift、`Full`、`AtLeast2D` 固定多数组分支及标记注释。
+- 探测命令与结果：
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+MSYS_NO_PATHCONV=1 docker run --rm --network none \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts,target=/scripts,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 \
+  --entrypoint bash arraydiff-numpy-222-1264:latest -c \
+  'cd /run && /opt/conda/bin/python /scripts/fft_nonfinite_input_probe.py' \
+  > /tmp/fft_nonfinite_probe.json
+```
+  首次误用 `/opt/conda/envs/py_310_numpy_222/bin/python` 报 `ModuleNotFoundError: No module named 'sympy'`（该 env 缺 sympy，无法导入 `chromosome.manipulation_array`），改用容器 `/opt/conda/bin/python` 后通过；最终 `checks=51`、`failures=[]`、`passed=true`，样例标记 `np.fft.fft2(a_bad, norm='ortho')  # fft_nonfinite_input`。
+- mark pilot 1（固定种子 20261227，1 轮，`-b 240 -i 4 -m 8`，`--network none`，输出 `results/fft_nonfinite_mark_pilot/`，日志 `results/fft_nonfinite_mark_pilot_run.log`，gitignored）：
+```bash
+mkdir -p results/fft_nonfinite_mark_pilot
+MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-fft-nonfinite-mark-pilot \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  -e ARRAYDIFF_COMPARE_FIX=1 -e ARRAYDIFF_MAX_ROUNDS=1 -e ARRAYDIFF_SEED=20261227 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/fft_nonfinite_mark_pilot,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 240 -i 4 -m 8 -r /target \
+  > results/fft_nonfinite_mark_pilot_run.log 2>&1
+```
+  结果：rc=0，`round=1,time=40.11,max_pop=8,budget=240,test_count=16,invalid_test_count=0`。检查发现误标：`ga_83WO8F8W/0/ch_id265H37/a/test_id265H37.py:5` 的 `a21 = np.fft.rfft(a13)  # fft_nonfinite_input`，但 `a13` 是 `np.atleast_2d([[0.0]], [[np.inf,...]], ...)` 的有限首个输出；原因是初始固定多数组子数组共享 wrapper 创建对象且 wrapper 代码含 `np.inf`。已修正为解析具体子数组创建代码，并补入探测。
+- mark pilot 2（修正后同种子/参数，名称 `arraydiff-fft-nonfinite-mark-pilot2`，目录 `results/fft_nonfinite_mark_pilot2/`，日志 `results/fft_nonfinite_mark_pilot2_run.log`）：rc=0，`round=1,time=32.54,max_pop=8,budget=240,test_count=16,invalid_test_count=0`；`grep -R -n "fft_nonfinite_input" results/fft_nonfinite_mark_pilot2 --include='test_*.py'` 无命中（同种子未选中真实非有限输入）。
+- filter pilot（修正后同种子/参数，`-e ARRAYDIFF_FFT_NONFINITE_MODE=filter`，名称 `arraydiff-fft-nonfinite-filter-pilot`，目录 `results/fft_nonfinite_filter_pilot/`，日志 `results/fft_nonfinite_filter_pilot_run.log`）：rc=0，日志含 policy `filter`，`round=1,time=30.41,max_pop=8,budget=240,test_count=16,invalid_test_count=0`；生成的 `rfft(a13)`、`fftshift(a23)`、`rfftn/fft2(a31)`、`ifft(a28)` 输入均为有限数组。
+- 验证命令：`/d/Python312/python.exe -m py_compile scripts/arraydiff_subset_hook/fft_handlers.py scripts/arraydiff_subset_hook/sitecustomize.py scripts/fft_nonfinite_input_probe.py` 通过；`git diff --check` 退出码 0（仅 LF/CRLF 提示）。
+- 文档同步：`notes/fuzzer-mechanics.md` 6.16、`README.md`、`report/report.md`、`notes/handoff.md`、`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`、`SUMMARY.md`、`notes/fft-experiment-summary.md` 与本日志。边界：仅静态创建代码检测，不识别运行时派生非有限值；默认 `mark` 保留生成行为，`filter` 可选；未重跑主批次，未提交/未推送；新确认 bug 仍为 0，无 LLM/GPU 调用。
