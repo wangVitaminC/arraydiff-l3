@@ -1803,7 +1803,7 @@ git status --short
 git diff --check
 ```
   `py_compile` 通过（`PY_COMPILE_OK`）；`git diff --check` 退出码 0（仅 LF/CRLF 提示）；`git status --short` 显示 8 个已修改文档 + 新增 `SUMMARY.md`、`scripts/fft_out_wrong_shape_impact_probe.py`；对 14 个改动/结果文件（含 4 个影响 JSON）扫描敏感 key/Bearer/Authorization 模式与相关环境变量值，`secret_hits=0`；将本日志纳入复扫后仅命中历史本地 stub 占位串 `OPENAI_API_KEY=offline-stub-key`（非真实凭据）；只读断言核对 4 个影响 JSON 的 `summary` 计数（24 用例、主 14 用例及各版本接受/忽略/精确匹配/数值不一致/输入修改/哨兵计数）通过（`IMPACT_ASSERTIONS_OK`）；全库 Markdown 搜索旧口径关键词后，仅余历史 command-log、标注“当时/不再表述为”及上述已更新说明，无当前状态冲突。
-- 工作区状态与下一步：改动均未提交、未推送；下一步建议为等待 `#33824` 上游回应（未经批准不发布回复）、后续 fuzzer 过滤/标记非有限输入；若继续 LLM 需另行批准预算，不做 PPT/demo。
+- 工作区状态与下一步：该次任务结束时改动尚未提交、未推送；后续已提交并推送（`57bed0b`）；下一步建议为等待 `#33824` 上游回应（未经批准不发布回复）、后续 fuzzer 过滤/标记非有限输入；若继续 LLM 需另行批准预算，不做 PPT/demo。
 
 ## 2026-12-27 FFT 非有限输入过滤/标记
 
@@ -1867,7 +1867,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-fft-nonfinite
 - 测试与 API 覆盖（宿主 `/d/Python312/python.exe -I` 扫描 a-side，排除 reports）：a/b 各 220 个测试，440 个 `result.txt` 全部为 `1`，0 invalid；无 `reports/bugs/`、无候选差异。202/220 个测试含至少一个 `np.fft` 调用（91.8%）；覆盖 16/16 API：`fftn` 445、`ifft2` 420、`fftshift` 408、`irfft` 423、`ifftn` 343、`ifftshift` 313、`ifft` 309、`rfft` 302、`rfftfreq` 285、`fft` 251、`rfftn` 244、`fft2` 240、`rfft2` 238、`irfftn` 227、`irfft2` 151、`fftfreq` 133（按调用出现次数计，共 4732 次）。
 - 与 L3+ 统一比较器 b600 ×5 基线（同配置、无 filter）相比：基线轮次 9.80±0.84、测试 182.60±14.22、候选 5/5（每次 1 条，全部为 `np.inf` 已知上游实现变更/环境差异）；本次单次 12 轮、220 tests、0 候选，方向一致但仅 n=1 无种子，不能作显著性/因果结论。
 - 静态审计与 filter 边界：169/220 个测试含 `np.inf` 字面量（多数在非 FFT 输入数组中），0 个含 `np.nan`；AST 映射多变量 `np.atleast_*` 创建结果后，2/4732 个 FFT 调用仍使用静态直接非有限输入，均在同一测试 `results/fft_nonfinite_filter_b600/ga_kCzmZQ0c/5/ch_f2dcRDiY/a/test_f2dcRDiY.py`：`a41 = np.full((9, 1), np.inf, dtype="float64")`，随后 `a97 = np.fft.fftn(a41, axes=(0,), norm='backward')`、`a98 = np.fft.rfft(a41, axis=0, norm='forward')`。原因是 filter 只在 FFT handler 选择输入变量时调用 `semantic_filter`，后续变异仍可把已选数组的创建语句改写为含 `np.inf` 的 `Full`（与 `ChangeOperator.mutate_array_create_once` 可替换创建 handler 的路径一致，具体变异轨迹未逐日志记录）；该测试 a/b 结果一致且未产生候选。因此 filter 不是全量保证，若要严格排除需在生成后审计或约束创建语句变异。
-- 统计口径：该次为策略验证性单次对照，不计入既有 37 次主统计/消融，不改变 65 条归因记录；新确认 bug 仍为 0。结果已同步到 `notes/fuzzer-mechanics.md` 6.16、`report/report.md` 8.4、`SUMMARY.md`、`README.md`、`notes/handoff.md`；当前仅文档更新，未提交、未推送。
+- 统计口径：该次为策略验证性单次对照，不计入既有 37 次主统计/消融，不改变 65 条归因记录；新确认 bug 仍为 0。结果已同步到 `notes/fuzzer-mechanics.md` 6.16、`report/report.md` 8.4、`SUMMARY.md`、`README.md`、`notes/handoff.md`；该次任务结束时仅文档更新、尚未提交；后续已提交并推送（`cc123a1`；提交/推送日志另见后续提交）。
 
 ## 2026-12-27 FFT filter 生成后静态审计实现与验证（脱网、CPU、0 LLM 调用）
 
@@ -1915,7 +1915,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-fft-static-au
   > results/fft_static_audit_filter_pilot_run.log 2>&1
 ```
   结果：退出码 0；启动日志含 `FFT non-finite input policy: filter` 与 `FFT post-generation static audit enabled`；`statistics.csv` 为 `round=1, time=37.2, max_pop=8, budget=240, test_count=16, invalid_test_count=0`；32 个生成测试文件、0 error/traceback、0 次审计跳过（无 `fft_static_audit.jsonl`）。
-- 校验与文档：`py_compile` 通过、`git diff --check` 退出码 0；同步更新 `README.md`、`report/report.md`、`SUMMARY.md`、`notes/fft-experiment-summary.md`、`notes/fuzzer-mechanics.md`、`notes/handoff.md`、`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md` 与本日志。边界：仅静态直接非有限输入，不识别运行时派生值；加入审计后的 b600 未重跑；新确认 bug 仍为 0；无 LLM/GPU 调用。当前改动尚未提交、尚未推送，不计入既有 37 次统计。
+- 校验与文档：`py_compile` 通过、`git diff --check` 退出码 0；同步更新 `README.md`、`report/report.md`、`SUMMARY.md`、`notes/fft-experiment-summary.md`、`notes/fuzzer-mechanics.md`、`notes/handoff.md`、`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md` 与本日志。边界：仅静态直接非有限输入，不识别运行时派生值；加入审计后的 b600 未重跑；新确认 bug 仍为 0；无 LLM/GPU 调用。该次任务结束时改动尚未提交、尚未推送；后续已提交并推送（`89c77f0`），不计入既有 37 次统计。
 
 ## 2026-12-27 带生成后静态审计的 filter b600 对照实验（脱网、CPU、0 LLM 调用）
 
@@ -1940,4 +1940,11 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-fft-static-au
 ```
   退出码 1（存在预期违规），`files_with_violations=4`、`violations=4`，仅命中上述 2 个测试的 a/b 两侧（每文件 1 处），未发现其他静态直接非有限 FFT 输入。
 - 与基线比较：未审计 filter b600 为 12 轮、220 tests、0 候选（1 个漏网测试）；L3+ 统一比较器 b600 ×5 为轮次 9.80±0.84、测试 182.60±14.22、候选 5/5；本次单次无种子，方向一致但不能作显著性/因果结论。
-- 文档同步：`README.md`、`report/report.md` 8.5、`SUMMARY.md`、`notes/fft-experiment-summary.md` 8.2、`notes/fuzzer-mechanics.md` 6.16、`notes/handoff.md`、`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md` 与本日志；文档更新尚未提交/推送。边界：仅静态直接非有限输入，不识别运行时派生值；被跳过测试仍计入 `test_count` 但不计 invalid/候选；新确认 bug 仍为 0；无 LLM/GPU 调用。
+- 文档同步：`README.md`、`report/report.md` 8.5、`SUMMARY.md`、`notes/fft-experiment-summary.md` 8.2、`notes/fuzzer-mechanics.md` 6.16、`notes/handoff.md`、`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md` 与本日志；文档更新在该次任务结束时尚未提交/推送；后续已提交并推送（`2d82023`）。边界：仅静态直接非有限输入，不识别运行时派生值；被跳过测试仍计入 `test_count` 但不计 invalid/候选；新确认 bug 仍为 0；无 LLM/GPU 调用。
+
+
+## 2026-12-27 提交与推送记录（静态审计与带审计 b600）
+
+- `89c77f0` `Add post-generation static audit for FFT filter`：`git push origin main` 成功（`cc123a1..89c77f0`）。
+- `2d82023` `Document audited FFT filter b600 run`：`git push origin main` 成功（`89c77f0..2d82023`）。
+- 推送后工作区干净；随后修正文档中过期的提交状态表述（`notes/handoff.md`、`notes/llm-pilot-fuzzer-validation.md` 与本文件），该修正随后提交并推送（提交号见 `git log`）。

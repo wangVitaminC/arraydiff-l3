@@ -166,4 +166,4 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-llm-spec-cons
 | `results/llm_pilot_to_fuzzer/comparison.json` | 两轮对比摘要 |
 | `results/llm_pilot_to_fuzzer/audit_*.log`、`summarize.log` | 审计与汇总日志 |
 
-结果目录 `results/` 均被 `.gitignore` 忽略；本次未提交 git。
+结果目录 `results/` 均被 `.gitignore` 忽略；相关文件已提交（`bd19c07`）。
