@@ -68,5 +68,5 @@
 ## 4. 结论与下一步
 
 1. 对外口径保持：**新确认 bug 数为 0**；63/65 条 `np.inf` 为已知上游实现变更/环境差异；`#33824` 为已提交、待上游确认的 API 契约/形状校验问题，本地未见数值错误。
-2. 若继续 FFT fuzzer：已在项目 hook 实现 `ARRAYDIFF_FFT_NONFINITE_MODE=off|mark|filter`（默认 `mark`），并为 `filter` 加入生成后 AST 静态审计（执行前跳过仍含静态非有限 FFT 输入的生成测试，保留文件、写 `<run_dir>/fft_static_audit.jsonl`，不计 invalid 仍计入 `test_count`）；filter 单次 b600 对照（对齐 L3+ 统一比较器配置，脱网）完成 12 轮、220 tests、0 invalid、0 候选，覆盖 16/16 API，事后审计发现 1 个测试仍有 2 个 `np.inf` FFT 调用（filter 只在选变量时生效，后续变异可改写创建语句）；新增 62 项确定性探测、runner 集成探针与 1 轮离线 pilot（16 tests、0 invalid、0 跳过）通过，尚未重跑 b600，该次不计入既有 37 次统计；等待 `#33824` 上游维护者回应，未经明确批准不发布回复、不把第三方关闭 PR 计为贡献。
+2. 若继续 FFT fuzzer：已在项目 hook 实现 `ARRAYDIFF_FFT_NONFINITE_MODE=off|mark|filter`（默认 `mark`），并为 `filter` 加入生成后 AST 静态审计（执行前跳过仍含静态非有限 FFT 输入的生成测试，保留文件、写 `<run_dir>/fft_static_audit.jsonl`，不计 invalid 仍计入 `test_count`）；filter 单次 b600 对照（对齐 L3+ 统一比较器配置，脱网）完成 12 轮、220 tests、0 invalid、0 候选，覆盖 16/16 API，事后审计发现 1 个测试仍有 2 个 `np.inf` FFT 调用（filter 只在选变量时生效，后续变异可改写创建语句）；新增 62 项确定性探测、runner 集成探针与 1 轮离线 pilot（16 tests、0 invalid、0 跳过）通过；随后完成 1 次带生成后审计的离线 filter b600 对照（对齐 L3+ 统一比较器配置），13 轮、237 tests（审计跳过 2 个违规测试、执行 235 个）、0 invalid、0 候选、16/16 API，独立重审仅命中这 2 个测试的 a/b 共 4 处，尚未重跑主批次，该次不计入既有 37 次统计；等待 `#33824` 上游维护者回应，未经明确批准不发布回复、不把第三方关闭 PR 计为贡献。
 3. 若继续 LLM 方向：仅在明确预算批准后考虑温度/提示词消融；不把正对照扩种子或 n=4 重采样作为论文主声明。第二 API 类别/Octave/CuPy 与温度消融均非当前优先级。

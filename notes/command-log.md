@@ -1916,3 +1916,28 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-fft-static-au
 ```
   结果：退出码 0；启动日志含 `FFT non-finite input policy: filter` 与 `FFT post-generation static audit enabled`；`statistics.csv` 为 `round=1, time=37.2, max_pop=8, budget=240, test_count=16, invalid_test_count=0`；32 个生成测试文件、0 error/traceback、0 次审计跳过（无 `fft_static_audit.jsonl`）。
 - 校验与文档：`py_compile` 通过、`git diff --check` 退出码 0；同步更新 `README.md`、`report/report.md`、`SUMMARY.md`、`notes/fft-experiment-summary.md`、`notes/fuzzer-mechanics.md`、`notes/handoff.md`、`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md` 与本日志。边界：仅静态直接非有限输入，不识别运行时派生值；加入审计后的 b600 未重跑；新确认 bug 仍为 0；无 LLM/GPU 调用。当前改动尚未提交、尚未推送，不计入既有 37 次统计。
+
+## 2026-12-27 带生成后静态审计的 filter b600 对照实验（脱网、CPU、0 LLM 调用）
+
+- 目的：按用户要求，用带生成后静态审计的 `ARRAYDIFF_FFT_NONFINITE_MODE=filter` 重跑一轮 b600 对照；配置与 8.4 节及 L3+ 统一比较器 b600 ×5 一致（`ARRAYDIFF_COMPARE_FIX=1`、`-b 600 -i 6 -m 16`、`--network none`）。运行前工作区干净（`89c77f0`），输出目录 `results/fft_static_audit_filter_b600/` 新创建，D 盘空闲 237G。
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+mkdir -p results/fft_static_audit_filter_b600
+MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-fft-static-audit-filter-b600 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  -e ARRAYDIFF_COMPARE_FIX=1 -e ARRAYDIFF_FFT_NONFINITE_MODE=filter \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/fft_static_audit_filter_b600,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 600 -i 6 -m 16 -r /target \
+  > results/fft_static_audit_filter_b600_run.log 2>&1
+```
+- 运行结果：退出码 0（`results/fft_static_audit_filter_b600.exit`=0）；日志含 `FFT non-finite input policy: filter`、`FFT post-generation static audit enabled`、`API subset active: ['Fft']`，末尾 `doing report works...`，无 error/traceback 文件；`results/fft_static_audit_filter_b600/ga_3vq7W5hZ/reports/statistics.csv`：`round=13, time=628.43, max_pop=16, budget=600, test_count=237, invalid_test_count=0`；日志 birth 14:06:55.889 至 mtime 14:17:25.667，墙钟约 629.8s；结果目录约 46MB（gitignored）。
+- 审计跳过：日志 2 条 skipped 信息，对应 2 个 `<round>/fft_static_audit.jsonl` 事件（各 1 个违规）：第 10 轮 `ga_3vq7W5hZ/10/ch_dHD9otAP`（`test_dHD9otAP.py:25 np.fft.ifft2(a130, norm='backward', s=(4, 7))`，`a130` 第 11 行 `np.array([[... np.inf ...]])`）；第 11 轮 `ga_3vq7W5hZ/11/ch_gjRgP9fn`（`test_gjRgP9fn.py:41 np.fft.irfft2(a156, s=(6, 2))`，`a156` 第 36 行 `np.full((5, 6, 1), np.inf, dtype="float64", order="F")`）。两个测试的 a/b 生成文件均保留且无 `result.txt`（跳过不执行）。
+- 测试与覆盖（宿主 `/d/Python312/python.exe -I` 扫描）：a/b 各 237 个测试文件（共 474）；跳过 2 个测试后实际执行 235 个，470 个 `result.txt` 全为 `1`，0 invalid、无 `reports/bugs/`、0 候选；执行测试中 222/235 含 FFT（94.5%），覆盖 16/16 API，共 5580 次 FFT 调用（含跳过测试为 224/237、5713 次）。独立重审命令：
+```bash
+/d/Python312/python.exe -I scripts/arraydiff_subset_hook/fft_static_audit.py \
+  results/fft_static_audit_filter_b600 > results/fft_static_audit_filter_b600_reaudit.json
+```
+  退出码 1（存在预期违规），`files_with_violations=4`、`violations=4`，仅命中上述 2 个测试的 a/b 两侧（每文件 1 处），未发现其他静态直接非有限 FFT 输入。
+- 与基线比较：未审计 filter b600 为 12 轮、220 tests、0 候选（1 个漏网测试）；L3+ 统一比较器 b600 ×5 为轮次 9.80±0.84、测试 182.60±14.22、候选 5/5；本次单次无种子，方向一致但不能作显著性/因果结论。
+- 文档同步：`README.md`、`report/report.md` 8.5、`SUMMARY.md`、`notes/fft-experiment-summary.md` 8.2、`notes/fuzzer-mechanics.md` 6.16、`notes/handoff.md`、`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md` 与本日志；文档更新尚未提交/推送。边界：仅静态直接非有限输入，不识别运行时派生值；被跳过测试仍计入 `test_count` 但不计 invalid/候选；新确认 bug 仍为 0；无 LLM/GPU 调用。
