@@ -1684,3 +1684,8 @@ done
 - 字段级一致数（可解析分母 79）：`name` 79/79、`html_filename` 79/79、`parameters` 79/79、`corresponding_numpy_api` 79/79；`optional_parameters` presence 76/79、集合 57/79、顺序 55/79；顶层键集合 72/79；`optional_parameter_requirements` presence 73/79、列表完全一致 39/79、名称集合 66/79、名称顺序 62/79。需求名称按配对累计：参考 84、模型 82、匹配 73、缺失 11、多出 9，micro P/R/F1 = 0.890244/0.869048/0.879518；匹配需求上 `type` 一致 71/73（97.26%，仅 `diff:k` 在 deepseek/zhipu 为 `static_range` vs 参考 `dynamic_range`）；`description` 精确一致 30/73（41.1%），空白规范化后仍 30/73，词面相似度均值 0.81013（仅措辞统计，非语义判定）。
 - 主要字段差异：`mean` 5 个模型均缺可选参数/需求 `all`，dashscope/ark 另缺 `vecdim`（合计缺失需求 7）；`zeros`/`ones` 模型在 `like`/`class`/`var` 可选参数集合或顺序上不一致（ark 仅顺序颠倒，dashscope 完整）；`diag` 参考无需求，模型加 `m`/`n` 等可选参数，deepseek/dashscope/moonshot 另加需求；`reshape` 仅 zhipu/ark 原始完全一致，其余增加可选参数或需求；`eye`/`max` 部分模型增加可选参数；`diff` 参考有 `k`/`dim` 两个需求，deepseek/zhipu 类型不一致，dashscope/ark 缺 `k`，moonshot 缺整段需求；`sort` 需求名称/类型均一致但有 3 个模型需求顺序为 `dim,mode`（参考 `mode,dim`）；`sum`/`sort`/`conv` 的 `name`、`parameters` 和需求名称/类型一致，原始差异主要来自描述措辞或顺序。
 - 校验：独立只读断言脚本通过（raw_exact=34、raw mapping=80、parse_ok=79、parsed_exact=34、per-model 合计一致、缺失/多出需求 11/9、CSV 分别 5/16 行）。`git status` 仅显示新增脚本，结果目录被 `.gitignore` 忽略；未发起 LLM API 调用，未发布 `#33824` 回复。
+
+## 2026-12-27 报告与 README 增补字段级分析结果
+
+- 更新 `report/report.md`：在 0.1 概览、5.8.6 字段级分析、资源与产物表增补字段级指标、表 13k/13l、模型差异及“词面相似度仅作措辞统计、不作语义判定”的边界说明；文档头部状态与日期标注 2026-12-27 增补。更新 `README.md`：边界说明、一页总览、已完成内容、脚本表及“字段级离线分析”小节同步。
+- 校验：独立只读断言脚本通过——关键数值覆盖；报告表 13k（11 行）、表 13l（5 行 ×12 列）及 README 逐模型表（5 行 ×9 列）与 `field_level_summary.json` 一致；`git diff --check` 通过（仅 LF/CRLF 提示）；`git status --short` 仅显示 `M README.md` 与 `M report/report.md`。未发起 LLM API 调用，未发布 `#33824` 回复，未提交或推送文档改动。

@@ -1,10 +1,10 @@
 # ArrayDiff L3 复现与扩展报告
 
-> 状态：定稿（2026-12-26）
+> 状态：定稿（2026-12-26；2026-12-27 增补 5.8.6 字段级分析）
 >
 > 论文：*LLM-Assisted Input-Requirement-Aware Differential Testing of Array Programming Frameworks*，FSE 2026（PACMSE Vol. 3, pp. 3510–3533），DOI：<https://doi.org/10.1145/3808162>
 >
-> 作者：WangVitaminC；日期：2026-12-26
+> 作者：WangVitaminC；日期：2026-12-26（2026-12-27 增补 5.8.6 字段级分析）
 
 ## 0. 复现边界与复现矩阵
 
@@ -20,7 +20,7 @@
 | 差分测试主统计 | 已复现并扩展 | 37 次有效运行、9483 tests、69 候选（68 有效/1 无效）、新确认 bug 0 | 63 条 `np.inf` 环境差异 + 5 条默认池已知问题/API 变更 + 1 条比较器误报；记录共 65 条 `np.inf`（含干净环境 2 条） |
 | FFT 扩展与契约探测 | 已扩展 | 16 个 FFT handler；178 个 `out=` 用例 × 3 版本；`#33824` 已提交 | `#33824` 仍 open、上游未确认；不宣称新 bug |
 | LLM 最小试点 | 可行性试点 | 5 个国产模型 ×16 Octave API =80 对；424,752 tokens；schema 72/80；合法输出映射 72/72；8 条截断在 8192 下补跑 8/8 合法（51,028 tokens，新采样） | 单提示词单次采样，非官方多阶段 `api_matcher.py` 或论文原 5 模型；补跑不替换 4096 主口径 |
-| LLM 官方 `api_matcher.py` 标定 | 单 API + 单模型 + 5/5 模型批量 | `deepseek-flash` ×`sin` 3 次/4,719 tokens；×16 API 86 次/182,706 tokens；5 模型 ×16 API 批量 5 个模型完整（4 个完整模型 330 次/1,080,121 tokens、64/64 YAML、映射 64/64 一致、27/64 完全一致；`kimi-k3` 两阶段合并 80 次成功响应/206,432 tokens、16/16 YAML、映射 16/16 一致、7/16 完全一致），合计 410 次成功响应、80/80 YAML、映射 80/80 一致、34/80 完全一致、1,286,553 tokens；全部批次累计 1,521,751 tokens（连同单 API/单模型 1,709,176 tokens） | 国产模型非论文原 5 模型；Octave 7.3.0 非 10.1.0；`temperature=1.0` 单次采样；首轮 502 根因待确认；`zeros.yaml` 不可解析待确认；Moonshot 补跑前后余额均 9.8709 元（可能账单延迟） |
+| LLM 官方 `api_matcher.py` 标定 | 单 API + 单模型 + 5/5 模型批量 | `deepseek-flash` ×`sin` 3 次/4,719 tokens；×16 API 86 次/182,706 tokens；5 模型 ×16 API 批量 5 个模型完整（4 个完整模型 330 次/1,080,121 tokens、64/64 YAML、映射 64/64 一致、27/64 完全一致；`kimi-k3` 两阶段合并 80 次成功响应/206,432 tokens、16/16 YAML、映射 16/16 一致、7/16 完全一致），合计 410 次成功响应、80/80 YAML、映射 80/80 一致、34/80 完全一致、1,286,553 tokens；2026-12-27 离线字段级分析（可解析 79/80）：基础字段 79/79、optional_parameters 集合 57/79、需求名称 F1 0.879518、type 一致 97.26%、描述精确一致 41.1%；全部批次累计 1,521,751 tokens（连同单 API/单模型 1,709,176 tokens） | 国产模型非论文原 5 模型；Octave 7.3.0 非 10.1.0；`temperature=1.0` 单次采样；首轮 502 根因待确认；`zeros.yaml` 不可解析待确认；Moonshot 补跑前后余额均 9.8709 元（可能账单延迟）；字段级描述仅统计字面精确一致率，不作语义判定 |
 | 需求语义固定轮次实验 | 机制/合规性 | 30 次 ×56 tests=1680 tests；0 候选；12 个两侧同错 invalid | 零事件下限效应明显（运行率 95% 单侧上界约 9.50%），不能推断检出效果 |
 | 上游状态 | 待确认 | `#33824` open、2 条评论；第三方 PR #33826/#33827 均关闭未合并 | 维护者质疑文本与影响分析；既未确认也未否认 bug |
 
@@ -820,6 +820,43 @@ L3+ 的 7 条新候选（r2–r5 各 1 条 + b1800 3 条）在 `results/l3plus_t
 - **安全与脱敏**：代理日志仅记录请求元数据、usage、响应摘要与错误预览，不含 key/Authorization；Moonshot 429/错误响应中的账户标识与 token 样字符串已对 JSONL 脱敏，期间 `matcher.log` 曾原样落入上游错误体，已就地脱敏并扫描确认无残留。`scripts/openai_usage_proxy.py` 已增加 `--min-interval` 节流（实际用于 Moonshot 21 秒）与对 HTTP `>=400` 响应体在记录/转发前统一 `redact_secrets()`，并通过本地伪造 429 的离线自测。新增补齐目录扫描 36 个文件无敏感模式命中，5 个环境变量值出现 0 次，20 行请求 JSONL 全部可解析为 JSON；运行前后余额均查询为 9.8709 元（可能账单延迟，实际扣费以平台为准）。
 - **边界**：首轮 502 根因待确认；`zeros.yaml` 不可解析待确认，不宣称 bug。Moonshot 两阶段补齐后 5 个模型均完成 16/16 API，但结果仍为国产模型、Debian Octave 7.3.0（非官方 10.1.0）、`temperature=1.0` 每 API 单次采样，不能与论文 RQ1 指标直接比较；所有结果目录 gitignored。
 
+#### 5.8.6 官方 `api_matcher.py` 输出字段级分析（2026-12-27，离线只读）
+
+为区分“原始文本完全一致”与“结构字段一致”，新增 `scripts/analyze_official_matcher_fields.py`，仅离线读取上述 5 模型 ×16 API 的 80 个已有 YAML 与官方参考目录 `artifact/extracted/array_diff_artifact/rq1/deepseek-chat/exp_1`，使用 `yaml.safe_load` 对比；无网络/LLM API 调用，不修改模型输出或 artifact。产物写入 gitignored 的 `results/official_matcher_calib_20261226/field_level_analysis_20261227/`（`field_level_report.md`、`field_level_summary.json`、`field_level_records.json`、`field_level_per_model.csv`、`field_level_per_api.csv`）。
+
+分析口径：`raw_exact` 为原始文本精确比较；`parsed_exact` 为 YAML 解析后字典完全相等；字段级分母为可解析的 79 个文件。`optional_parameters_set` 忽略列表顺序，`optional_parameters_order` 保留顺序；需求名称分别按集合与顺序统计；`type` 与 `description` 仅在按名称匹配的需求上比较；`description` 词面相似度使用标准库 `difflib.SequenceMatcher`，仅描述措辞差异，不作语义正确性判定。
+
+表 13k：官方 `api_matcher.py` 输出字段级一致率（2026-12-27 离线重算）
+
+| 指标 | 结果 | 说明 |
+|---|---:|---|
+| 原始文本完全一致 | 34/80（42.5%） | 全部 80 个 YAML |
+| 原始文本 `corresponding_numpy_api` 一致 | 80/80（100%） | 含不可解析的 `moonshot:zeros`（按原始文本行） |
+| PyYAML 可解析 | 79/80（98.75%） | 仅 `moonshot:zeros` 报 `ScannerError: mapping values are not allowed here` |
+| 解析后字典完全一致 | 34/79（43.04%） | 全部文件口径 34/80（42.5%） |
+| `name` / `html_filename` / `parameters` / `corresponding_numpy_api` | 均 79/79（100%） | 字段级分母为可解析文件 |
+| `optional_parameters` presence / 集合 / 顺序 | 76 / 57 / 55（分母 79） | 集合一致比顺序一致多 2 条（doubao `zeros`/`ones` 仅顺序不同） |
+| 顶层键集合 | 72/79（91.14%） | 3 个 `reshape` 加 `optional_parameters`、3 个 `diag` 加需求、1 个 `diff` 缺需求键 |
+| `optional_parameter_requirements` presence / 列表完全一致 / 名称集合 / 名称顺序 | 73 / 39 / 66 / 62（分母 79） | 名称集合忽略顺序；名称顺序保留列表顺序 |
+| 需求名称配对累计 | 参考 84 / 模型 82 / 匹配 73 / 缺失 11 / 多出 9；P/R/F1 = 0.890244/0.869048/0.879518 | 按需求名称 micro 统计 |
+| 匹配需求 `type` 一致 | 71/73（97.26%） | 仅 `diff:k` 在 deepseek-flash/glm-5.3-flash 为 `static_range`，参考为 `dynamic_range` |
+| 匹配需求 `description` 精确一致 / 空白规范化后一致 / 词面相似度均值 | 30/73（41.1%）/ 30/73 / 0.81013 | 词面相似度仅作措辞参考，非语义判定 |
+
+表 13l：字段级指标逐模型结果（分母为各自可解析文件数）
+
+| 模型 | 原始一致 | 可解析 | 解析后一致/可解析 | optional 集合 | 需求名称集合 | 需求顺序 | 需求列表 | 需求 P/R/F1 | type 一致/匹配 | 描述精确一致/匹配 | 词面相似度均值 |
+|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|
+| `deepseek-flash` | 6/16 | 16/16 | 6/16 | 9/16 | 14/16 | 13/16 | 8/16 | 0.842105/0.941176/0.888889 | 15/16 | 7/16 | 0.827218 |
+| `qwen3.8-flash` | 7/16 | 16/16 | 7/16 | 13/16 | 12/16 | 12/16 | 7/16 | 0.777778/0.823529/0.8 | 14/14 | 7/14 | 0.836154 |
+| `glm-5.3-flash` | 6/16 | 16/16 | 6/16 | 10/16 | 15/16 | 13/16 | 8/16 | 1.0/0.941176/0.969697 | 15/16 | 5/16 | 0.764581 |
+| `doubao-seed-2-2-turbo-261215` | 8/16 | 16/16 | 8/16 | 14/16 | 14/16 | 13/16 | 9/16 | 1.0/0.823529/0.903226 | 14/14 | 5/14 | 0.797081 |
+| `kimi-k3` | 7/16 | 15/16 | 7/15 | 11/15 | 11/15 | 11/15 | 7/15 | 0.866667/0.8125/0.83871 | 13/13 | 6/13 | 0.831184 |
+
+- **结构字段稳定**：可解析文件中 `name`、`html_filename`、`parameters`、`corresponding_numpy_api` 均 79/79（100%）；原始文本映射 80/80（含不可解析的 `moonshot:zeros`）。
+- **原始完全一致率会低估结构一致性**：`sum` 与 `sort` 原始均 0/5 完全一致，但需求名称/类型均 10/10 一致；`sum` 差异仅为描述措辞（描述精确 5/10），`sort` 差异为 deepseek-flash/glm-5.3-flash/doubao 三个模型需求顺序 `dim,mode`（参考 `mode,dim`）及描述措辞（描述精确 5/10）。
+- **主要缺项/多项**：`mean` 5 个模型均缺需求/可选参数 `all`，qwen3.8-flash/doubao 另缺 `vecdim`（缺失合计 7）；`zeros`/`ones` 主要在 `like`/`class`/`var` 的可选参数集合或顺序不一致（doubao 仅顺序颠倒，qwen3.8-flash 集合与参考一致）；`diag`/`reshape` 部分模型额外加入 `m`/`n`/`…` 或需求；`eye`/`max` 部分模型多出可选参数；`diff` 除 `k` 类型不一致（deepseek-flash/glm-5.3-flash）外，qwen3.8-flash/doubao 缺 `k`、kimi-k3 缺整段需求；`conv` 仅 glm-5.3-flash 描述不同。
+- **描述与解析边界**：匹配需求上 `description` 精确一致 30/73（41.1%），词面相似度均值 0.81013；不能据此宣称语义等价。`moonshot:zeros` 因 `description` 未加引号冒号导致 `ScannerError`，原始映射文本仍匹配官方 `zeros`，原因待确认，不宣称 bug。以上仍为国产模型、Debian Octave 7.3.0（非官方 10.1.0）、`temperature=1.0` 单样本结果。
+
 ## 6. 差异 Triage
 
 ### 6.1 Triage 总览
@@ -1474,6 +1511,7 @@ Pilot 结果：`round=3, time=87.8, test_count=32, invalid_test_count=0`（`-b 3
 | `results/llm_pilot_rerun_8_8192_20261226/protocol.json`、`raw/`、`summary.json`、`summary.csv`、`runs.jsonl` | 2026-12-26 8 条截断补跑（`max_tokens=8192`，新采样，不替换主口径；5.8.4 节） |
 | `results/llm_pilot_rerun_8_8192_20261226/run*.log`、`summarize.log` | 8 条补跑逐对日志与汇总日志（不含 API key） |
 | `scripts/octave_calib.Dockerfile`、`scripts/octave_matcher_stub.py`、`scripts/openai_usage_proxy.py`、`scripts/run_official_matcher_5models.sh` | Octave 7.3.0 本地校准镜像定义、官方 `api_matcher.py` 离线 stub、仅回环用量转发代理（请求上限/`--min-interval` 节流/错误体脱敏，不记录 key/Authorization）与 5 模型 ×16 API 批量脚本 |
+| `scripts/analyze_official_matcher_fields.py` | 5 模型 ×16 API 官方 matcher 输出字段级离线分析（对比官方参考 YAML，生成 JSON/CSV/Markdown，无网络调用） |
 | `results/official_matcher_calib_20261226/` | 2026-12-26 官方 `api_matcher.py` 单 API 离线 stub dry-run 产物（`sin`，3 次本地请求、0 外部 LLM 调用；gitignored） |
 | `results/official_matcher_calib_20261226/real_sin/` | 2026-12-26 `deepseek-flash` × `sin` 真实单 API 标定产物（3 次外部请求、4,719 tokens、输出与官方参考一致；gitignored，不含 API key） |
 | `results/official_matcher_calib_20261226/real_16api/` | 2026-12-26 `deepseek-flash` ×16 API 单模型批量标定产物（86 次外部请求、182,706 tokens、0 重试；16/16 映射一致、6/16 YAML 完全一致；gitignored，不含 API key） |
@@ -1481,6 +1519,7 @@ Pilot 结果：`round=3, time=87.8, test_count=32, invalid_test_count=0`（`-b 3
 | `results/official_matcher_calib_20261226/real_5models_retry_20261226/` | 2026-12-26 重试 4 家：DashScope/Zhipu/Ark 完整（16/16 YAML），Moonshot RPM 429 失败；含 `preflight.json`（4 家预检共 579 tokens）；gitignored |
 | `results/official_matcher_calib_20261226/real_5models_rerun_moonshot_20261226/` | 2026-12-26 Moonshot 21 秒节流重跑：11/16 YAML、61 次 200/163,750 tokens，作为合并第一阶段保留；含脱敏日志（gitignored） |
 | `results/official_matcher_calib_20261226/real_5models_moonshot_fill_20261226/` | 2026-12-26 Moonshot 充值后补齐 `eye/inv/max/sin/trace` 5 个 API：19 次 HTTP 200 + 1 次 502 重试、42,682 tokens、5/5 YAML、映射 5/5 一致、4/5 YAML 完全一致；含 `combined_output/`（两阶段合并 16/16 YAML）与 `combined_manifest.json`（gitignored，不含 API key） |
+| `results/official_matcher_calib_20261226/field_level_analysis_20261227/` | 2026-12-27 字段级离线分析产物：`field_level_summary.json`、`field_level_records.json`、`field_level_per_model.csv`、`field_level_per_api.csv`、`field_level_report.md`（gitignored） |
 | `results/llm_pilot_to_fuzzer/specs/` | 参考 spec、LLM 共识 spec 与构建审计（5.8.1 节） |
 | `results/llm_pilot_to_fuzzer/run_reference/`、`run_llm_consensus/` | 两次 120 秒脱网 fuzzer 输出（各 `ga_259Ricc5`、32 个测试） |
 | `results/llm_pilot_to_fuzzer/run_reference.log`、`run_llm_consensus.log` | 两次接回运行日志（含 seed/spec/compare fix 提示） |
