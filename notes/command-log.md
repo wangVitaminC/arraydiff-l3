@@ -1689,3 +1689,9 @@ done
 
 - 更新 `report/report.md`：在 0.1 概览、5.8.6 字段级分析、资源与产物表增补字段级指标、表 13k/13l、模型差异及“词面相似度仅作措辞统计、不作语义判定”的边界说明；文档头部状态与日期标注 2026-12-27 增补。更新 `README.md`：边界说明、一页总览、已完成内容、脚本表及“字段级离线分析”小节同步。
 - 校验：独立只读断言脚本通过——关键数值覆盖；报告表 13k（11 行）、表 13l（5 行 ×12 列）及 README 逐模型表（5 行 ×9 列）与 `field_level_summary.json` 一致；`git diff --check` 通过（仅 LF/CRLF 提示）；`git status --short` 仅显示 `M README.md` 与 `M report/report.md`。未发起 LLM API 调用，未发布 `#33824` 回复，未提交或推送文档改动。
+
+## 2026-12-27 文档更新推送（SSH 443）
+
+- 提交：文档与命令日志改动已提交为 `6300d37`（`Document field-level analysis results`，3 files changed）。
+- 推送：HTTPS 推送三次失败（`github.com:443` 连接超时/重置）后，按用户指示改用 `git push ssh://git@ssh.github.com:443/wangVitaminC/arraydiff-l3.git main` 推送成功（`a9bbc18..6300d37 main -> main`）；未修改远端或全局 Git 配置。
+- 范围：未发起 LLM API 调用，未发布 `#33824` 回复。
