@@ -1948,3 +1948,8 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-fft-static-au
 - `89c77f0` `Add post-generation static audit for FFT filter`：`git push origin main` 成功（`cc123a1..89c77f0`）。
 - `2d82023` `Document audited FFT filter b600 run`：`git push origin main` 成功（`89c77f0..2d82023`）。
 - 推送后工作区干净；随后修正文档中过期的提交状态表述（`notes/handoff.md`、`notes/llm-pilot-fuzzer-validation.md` 与本文件），提交 `b24881c` `Correct stale commit status notes`，`git push origin main` 成功（`2d82023..b24881c`）。
+
+
+## 2026-12-27 文档收尾修正推送记录
+
+- `6a4a77c` `Correct skipped result count wording`：修正 `report/report.md` 8.5 节 audited b600 跳过测试的 `result.txt` 缺少数表述（a/b 各缺 2 个）；首次推送因网络连接超时失败，重试 `git push origin main` 成功（`6454706..6a4a77c`）。
