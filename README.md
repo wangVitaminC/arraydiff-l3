@@ -69,6 +69,7 @@ flowchart TB
 - 完成 **LLM 试点 handler 子集接回验证**（2026-12-25，脱网、无 LLM API 调用）：由冻结 raw 记录生成参考 spec 与 LLM 共识 spec，扩展 `sitecustomize.py` 支持 `ARRAYDIFF_LLM_SPEC_PATH` 精确匹配 handler 类（保留 13 个创建 handler，目标 13 个操作 handler，精确匹配不误伤 `Sinh`/`Sind` 等），两 spec 各运行 1 次 120 秒 MOSA（固定种子 `20261225`、`PYTHONHASHSEED=0`、`ARRAYDIFF_COMPARE_FIX=1`、`-b 120 -i 5 -m 8`）。两次均退出码 0、32 tests、0 invalid、0 候选、14/16 目标 API 覆盖（`np.convolve`/`np.linalg.inv` 未调用）、111 次目标 API 调用、0 次意外 NumPy 调用；可观测参数审计 present/absent 为参考 58/22、共识 64/16，语法违规 0。两 spec 映射 16/16 相同、handler 池相同，同种子 31/32 测试文件字节一致，唯一不同仅交换两个独立赋值语句顺序；官方 fuzzer 不读取 requirement，因此只验证接线/合规性，不能证明需求语义提升检出，也不计入 37 次统计。
 - 完成 **需求语义进入生成器小实验**（2026-12-25，脱网、无 LLM API 调用）：新增 `ARRAYDIFF_REQUIREMENT_SEMANTICS=1` 运行时内存 patch，在不修改官方 artifact/Docker 的前提下按冻结 spec 将已映射 `dynamic_range`/`static_range` 需求约束 `Sum/Mean/All/Max` 的 `axis`、`Sort` 的 `axis`、`Convolve` 的 `mode`、`Diff` 的 `n`/`axis`、共识 `Diag` 的 `k`（创建 handler 的 `dtype` 已始终显式，仅登记）；3 种模式各 200 个固定样本的确定性探针确认已映射参数显式率 100% 且排除 `None`/负轴。3 arm ×2 seed 共 6 次 120 秒 MOSA（`baseline`、`reference_aware`、`consensus_aware`，种子 `20261225`/`20261226`）均退出码 0、0 invalid、0 候选、0 意外 NumPy 调用，合计 232 tests；已观测 mapped requirement 的 AST 合规率 100%、违规 0，但 aware arm 覆盖 10–14/16 与 baseline 15–16/16 的差异受随机路径、墙钟截断和未调用 `np.convolve` 影响，非严格配对且仅 2 个种子，不能推断需求语义改善检出，不计入 37 次统计。
 - 完成 **需求语义固定轮次 ×10 种子对照**（2026-12-25/26，脱网、无 LLM API 调用）：新增可选 `ARRAYDIFF_MAX_ROUNDS` 固定轮次 hook（`-b` 保留为安全时间上限，提前触发时 warning），pilot 验证 3 轮/32 tests/0 invalid 后，完成 3 arm ×10 seed ×6 轮共 30 次 MOSA（首批种子 `20261225`–`20261229`，2026-12-26 追加 `20261230`–`20270103`，`-b 600 -i 5 -m 8`）；全部无 early-stop，每次 56 tests，合计 1680 tests、12 invalid（均为两侧同错 `Singular matrix`）、0 候选、0 意外 NumPy 调用（官方 `Empty` 的 `np.empty` 已补入审计 allowlist 并重审）。`statistics.csv` time 均值：baseline `168.48 ± 48.60` 秒、reference_aware `148.44 ± 25.68` 秒、consensus_aware `159.38 ± 48.16` 秒；覆盖 15.70 ± 0.48 / 15.20 ± 1.32 / 15.40 ± 0.97（满分 16），目标调用 321.30 ± 59.69 / 256.00 ± 42.00 / 278.10 ± 39.28；固定轮次消除墙钟轮次漂移，但同种子仍非严格 CRN，10 种子仍不足以推断检出效果，不产生 bug 结论，不计入 37 次统计。
+- 完成 **已知差异正对照基准**（2026-12-27，脱网、无 LLM API 调用）：以 3 个已确认的 NumPy 2.2.2 vs 1.26.4 差异为已知目标（`np.delete`/`np.diagflat` 标量输入 #28824、#16477/#27783；`np.trunc` 整数输入+整数 `out` 属 2.1 有意 API 变更 #26766），在相同 API 子集与 12 轮固定轮次下对照官方 `baseline` 与内存 patch 构建的 `trigger_aware`（不虚构第三 arm，不宣称新 bug）。确定性探针（每 handler 200 样本）中 baseline 的 DiagFlat/Delete/Trunc 触发率分别为 16/200、16/200、1/200，`trigger_aware` 均 200/200。完整 2 arm ×5 seed（`20261225`–`20261229`）共 10 次离线运行均完成 12 轮/104 tests/0 invalid：baseline 候选事件 2.40 ± 1.52（合计 12，目标类命中 4/5 次，仅 `delete`/`diagflat`），`trigger_aware` 12.20 ± 3.42（合计 61，命中 5/5 次，覆盖 `delete`/`diagflat`/`trunc` 三类；其中 `trunc` 5/5 vs baseline 0/5、`diagflat` 5/5 vs 4/5，但 `delete` 3/5 低于 baseline 4/5）；全部候选结构上匹配已知触发，未分类 0，详见报告 5.9 节与 [notes/known-diff-positive-control.md](notes/known-diff-positive-control.md)。
 - 用 178 个固定用例在 NumPy 2.2.2、2.5.5、2.6.0rc1 上探测 `out=` 契约。
 - 形成 9 条 triage 记录，并向 NumPy 上游提交 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)（当前 open；截至 2026-12-26 共 2 条评论：维护者 `ngoldbaum` 2026-12-24 评论质疑文本疑似 AI 生成且缺少真实影响分析，2026-12-25 第三方用户附议，未确认 bug；关联 PR #33826、#33827 均被关闭未合并）。
 
@@ -90,7 +91,7 @@ flowchart TB
 | 路径 | 内容 |
 |---|---|
 | [report/report.md](report/report.md) | L3 复现与扩展报告（摘要、基线、FFT 扩展、结果、triage、讨论、附录） |
-| [scripts/arraydiff_subset_hook/](scripts/arraydiff_subset_hook/) | FFT handler（`fft_handlers.py`）、可选比较器修复、固定种子/固定轮次支持（`sitecustomize.py`）、需求语义内存 patch（`requirement_semantics.py`） |
+| [scripts/arraydiff_subset_hook/](scripts/arraydiff_subset_hook/) | FFT handler（`fft_handlers.py`）、可选比较器修复、固定种子/固定轮次支持（`sitecustomize.py`）、需求语义内存 patch（`requirement_semantics.py`）、已知差异 trigger-aware patch（`known_diff_semantics.py`）与候选事件追踪 |
 | [scripts/run_l3plus_experiments.sh](scripts/run_l3plus_experiments.sh) | L3+ 增强实验批次脚本（4×b600 FFT、b1800 FFT、LinAlg b600 对照） |
 | [scripts/run_ablation_experiments.sh](scripts/run_ablation_experiments.sh) | 600 秒离线机制消融脚本（`RANDOM`、`no_semantic`、`no_custom_fitness`，均 `--network none`；支持可选 `ARRAYDIFF_SEED`） |
 | [scripts/fft_out_contract_probe.py](scripts/fft_out_contract_probe.py) | 178 个固定用例的 FFT `out=` 契约探测 |
@@ -100,7 +101,11 @@ flowchart TB
 | [scripts/requirement_semantics_probe.py](scripts/requirement_semantics_probe.py) | 需求语义确定性 handler 采样探针（200 固定样本） |
 | [scripts/run_requirement_semantics_fixed_rounds.sh](scripts/run_requirement_semantics_fixed_rounds.sh) | 固定轮次 ×3 arm 脱网批次脚本（可选环境变量覆盖、可复用已有种子并追加新种子、逐运行审计与聚合） |
 | [scripts/analyze_requirement_semantics.py](scripts/analyze_requirement_semantics.py) | 聚合需求语义审计 JSON（含 arm 均值/样本标准差汇总） |
+| [scripts/known_diff_probe.py](scripts/known_diff_probe.py) | 已知差异 handler 确定性采样探针（每 handler 200 样本） |
+| [scripts/run_known_diff_positive_control.sh](scripts/run_known_diff_positive_control.sh) | 已知差异正对照离线批次（`baseline` vs `trigger_aware`，5 种子 ×12 轮、探针与自动汇总） |
+| [scripts/analyze_known_diff_positive_control.py](scripts/analyze_known_diff_positive_control.py) | 按结构字段分类已知触发并汇总两臂指标（无网络调用） |
 | [notes/requirement-semantics-experiment.md](notes/requirement-semantics-experiment.md) | 需求语义进入生成器小实验：规则、探针、运行、审计与边界 |
+| [notes/known-diff-positive-control.md](notes/known-diff-positive-control.md) | 已知差异正对照基准：两臂定义、探针、pilot、5 种子结果与限制 |
 | [notes/llm-pilot-protocol.md](notes/llm-pilot-protocol.md) | LLM 最小试点冻结协议、参考标签与费用估算 |
 | [notes/llm-pilot-fuzzer-validation.md](notes/llm-pilot-fuzzer-validation.md) | LLM 试点 handler 子集接回验证：实现、命令、结果、可观测参数审计与边界 |
 | [notes/llm-followup-feasibility-and-cost.md](notes/llm-followup-feasibility-and-cost.md) | LLM 后续动作可行性、成本估算与 8 条截断补跑结果（含官方 `api_matcher.py` 单 API 离线前置标定、真实单 API、单模型 16 API 与 5 模型 ×16 API 批量 5 个模型完整结果、Moonshot 两阶段合并与调用量/费用估算） |
@@ -284,6 +289,23 @@ flowchart TB
 - 固定轮次消除了本轮墙钟轮次漂移，但同种子各 arm 的 RNG 消耗路径不同，仍非严格 CRN；aware arm 覆盖（15.20/15.40）与目标调用（256.00/278.10）仍低于 baseline（15.70/321.30），10 种子仍不足以推断检出效果，**不产生 bug 结论**；30 次/1680 tests 的 0 候选存在零事件下限效应（floor effect：候选运行率 95% 单侧精确二项上界约 9.50%，总测试量约为前序 9483 tests 的 17.7%），不能据此宣称需求语义消除差异；不计入 37 次主统计，0 次 LLM API 调用/0 token 成本，**新确认 bug 数仍为 0**。
 - 追加批次首次启动时 Docker Desktop 未运行，15 次在 0–1 秒内失败且未产生结果；启动 Docker Desktop 后重跑成功。原 5 种子汇总备份在 `summary_5seeds.json` / `summary_5seeds.md`。
 
+### 已知差异正对照基准（2026-12-27，脱网）
+
+为给本项目的生成/筛选流程提供“已知可检出差异”的阳性对照，新增 `ARRAYDIFF_KNOWN_DIFF_SEMANTICS=1` 内存 patch（`known_diff_semantics.py`）与 `ARRAYDIFF_BENCH_TRACE_PATH` 候选事件追踪（`sitecustomize.py`），只比较官方 `baseline` 与构建的 `trigger_aware` 两个 arm，不沿用、也不虚构已有冻结 spec 的第三 arm。已知目标为 3 个已确认差异：`np.delete` 标量输入（#28824）、`np.diagflat` 标量输入（#16477/#27783）、`np.trunc` 整数输入配整数 `out`（NumPy 2.1 有意 API 变更 #26766）。两臂共用 API 子集 `Delete,DiagFlat,Trunc,Max,Sum,Mean,PTP,Take,Absolute`（另保留创建 handler，前缀匹配在两臂一致），不产生新 bug 结论。详见报告 5.9 节与 [notes/known-diff-positive-control.md](notes/known-diff-positive-control.md)。
+
+确定性探针（每 handler 200 固定样本、seed `20261225`）：baseline 的 DiagFlat/Delete/Trunc 触发率为 16/200（0.08）、16/200（0.08）、1/200（0.01）；`trigger_aware` 三项均 200/200（1.00）。6 轮 pilot 中 `trigger_aware` 未命中 `diagflat`，故将两臂统一提高到 12 轮（104 tests）；12 轮 pilot 同种子 baseline 0 候选、`trigger_aware` 13 候选并覆盖全部 3 类。
+
+完整矩阵为 2 arm ×5 seed（`20261225`–`20261229`）×12 轮，统一 `--network none`、`PYTHONHASHSEED=0`、`ARRAYDIFF_COMPARE_FIX=1`、`-b 600 -i 5 -m 8`，10 次均退出码 0、无 early-stop/error/traceback：
+
+| Arm（5 seeds） | 候选事件均值 ± 标准差 [范围] | 目标类命中运行数 | 唯一目标类数 | 首次目标事件耗时(s) / test_count | `statistics.csv` time(s) |
+|---|---|---:|---:|---|---:|
+| `baseline` | 2.40 ± 1.52 [0–4]（合计 12） | 4/5（0.80） | 2（`delete`,`diagflat`） | 126.53 ± 69.43 / 64.00 ± 32.66 | 200.55 ± 23.18 |
+| `trigger_aware` | 12.20 ± 3.42 [8–17]（合计 61） | 5/5（1.00） | 3（`delete`,`diagflat`,`trunc`） | 50.90 ± 17.18 / 28.80 ± 10.73 | 176.93 ± 3.25 |
+
+- 按类看：`trunc` 为 `trigger_aware` 5/5（38 次事件）vs baseline 0/5（0 次）；`diagflat` 5/5（9 次）vs 4/5（6 次）；`delete` 3/5（14 次）vs baseline 4/5（6 次），`trigger_aware` 的 `delete` 命中率反而较低。
+- baseline 的 12 条候选均来自 `Mean`/`Take`/`Max`/`PTP`/`Sum` 归约产生的标量自然进入标量触发路径；两臂全部候选在结构字段上匹配对应已知触发，未分类目标 API 事件与非目标事件均为 0。
+- 边界：仅 5 个种子、单一 API 子集、CPU 离线，`trigger_aware` 是人为构建的阳性对照而非论文方法；该对照只说明追踪/分类管线能识别已知差异，不代表真实检出能力或新 bug，不计入 37 次主统计，0 次 LLM API 调用/0 token 成本，**新确认 bug 数仍为 0**。
+
 ## Triage 与上游状态
 
 Triage 记录共 9 条，状态规则见 [triage/README.md](triage/README.md)：
@@ -415,6 +437,7 @@ ARRAYDIFF_FIXED_SEEDS="20261230 20261231 20270101 20270102 20270103" \
 - LLM 最小试点协议：[notes/llm-pilot-protocol.md](notes/llm-pilot-protocol.md)
 - LLM 试点 handler 子集接回验证：[notes/llm-pilot-fuzzer-validation.md](notes/llm-pilot-fuzzer-validation.md)
 - 需求语义进入生成器小实验（含固定轮次 ×10 种子对照）：[notes/requirement-semantics-experiment.md](notes/requirement-semantics-experiment.md)
+- 已知差异正对照基准（2026-12-27）：[notes/known-diff-positive-control.md](notes/known-diff-positive-control.md)
 - 运行机制笔记：[notes/fuzzer-mechanics.md](notes/fuzzer-mechanics.md)
 - Issue 草稿与状态：[notes/issue-draft-fft-out-wrong-shape-broadcast.md](notes/issue-draft-fft-out-wrong-shape-broadcast.md)
 - 上游 issue：<https://github.com/numpy/numpy/issues/33824>

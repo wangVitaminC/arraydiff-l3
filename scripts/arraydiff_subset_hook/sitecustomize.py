@@ -81,12 +81,122 @@ def _llm_spec_classes():
         return set(), raw
 
 
+def _bench_trace_path():
+    return os.environ.get("ARRAYDIFF_BENCH_TRACE_PATH", "").strip()
+
+
+def _install_bench_trace(trace_path):
+    import json
+    import time
+
+    import ga.base as ga_base
+    from chromosome.basic import CreateArrayBase
+
+    original = ga_base.GA.write_one_bug_to_report
+    if getattr(original, "_arraydiff_bench_trace", False):
+        return
+
+    def write_one_bug_to_report(self, ch, rr, error_info):
+        try:
+            event = {
+                "round": getattr(self, "round", None),
+                "test_count": getattr(self, "test_count", None),
+                "population_size": len(getattr(self, "population", []) or []),
+                "elapsed_s": (
+                    round(time.time() - self.begin, 3)
+                    if getattr(self, "begin", None) is not None
+                    else None
+                ),
+                "file_name": getattr(rr, "file_name", None),
+                "error": str(getattr(rr, "error", None)),
+                "locate": getattr(rr, "locate", None),
+                "error_info": str(error_info)[:2000],
+                "handler_classes": [],
+                "bug_expression_class": None,
+                "bug_expression_code": None,
+                "trigger": {},
+            }
+            try:
+                event["code"] = ch.get_code("np")
+            except Exception:
+                event["code"] = None
+            try:
+                for stmt in getattr(getattr(ch, "statements", None), "statements", []) or []:
+                    rhs = getattr(stmt, "rhs", None)
+                    if rhs is not None:
+                        event["handler_classes"].append(type(rhs).__name__)
+            except Exception:
+                pass
+            try:
+                be = rr.get_bug_expression(ch)
+            except Exception:
+                be = None
+            if be is not None:
+                event["bug_expression_class"] = type(be).__name__
+                try:
+                    if hasattr(be, "get_create_array_code"):
+                        event["bug_expression_code"] = be.get_create_array_code("np")
+                    elif hasattr(be, "get_code"):
+                        event["bug_expression_code"] = be.get_code("np")
+                except Exception:
+                    pass
+                trig = event["trigger"]
+                var = getattr(be, "chosen_variable", None)
+                if var is not None:
+                    trig["chosen_variable"] = getattr(var, "name", None)
+                    dtype = getattr(var, "dtype", None)
+                    trig["chosen_dtype"] = getattr(dtype, "name", str(dtype))
+                    trig["chosen_shapes"] = list(getattr(var, "shapes", ()) or ())
+                    creator = getattr(getattr(var, "creation", None), "o", None)
+                    trig["chosen_creation"] = type(creator).__name__ if creator is not None else None
+                    trig["chosen_creation_is_create_array"] = isinstance(
+                        creator, CreateArrayBase
+                    )
+                if hasattr(be, "params"):
+                    trig["params"] = list(getattr(be, "params", []) or [])
+                if hasattr(be, "opts"):
+                    trig["axis"] = (getattr(be, "opts", {}) or {}).get("axis")
+                if hasattr(be, "k"):
+                    trig["k"] = getattr(be, "k", None)
+                if hasattr(be, "out"):
+                    out = getattr(be, "out", None)
+                    trig["out_present"] = out is not None
+                    out_dtype = getattr(be, "out_dtype", None)
+                    if out_dtype is None and out is not None:
+                        out_dtype = getattr(out, "dtype", None)
+                    trig["out_dtype"] = (
+                        getattr(out_dtype, "name", str(out_dtype))
+                        if out_dtype is not None
+                        else None
+                    )
+                    trig["out_shapes"] = list(getattr(be, "out_shapes", []) or [])
+            with open(trace_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(event, ensure_ascii=False, default=str) + "\n")
+        except Exception as exc:
+            print(
+                f"[arraydiff-hook] WARN bench trace failed: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
+        return original(self, ch, rr, error_info)
+
+    write_one_bug_to_report._arraydiff_bench_trace = True
+    ga_base.GA.write_one_bug_to_report = write_one_bug_to_report
+    print(
+        f"[arraydiff-hook] bench candidate trace enabled: {trace_path}",
+        file=sys.stderr,
+        flush=True,
+    )
+
+
 def _install_hooks():
     tokens = _subset_tokens()
     spec_classes, spec_path = _llm_spec_classes()
     enable_fft = os.environ.get("ARRAYDIFF_ENABLE_FFT", "").strip() == "1"
     fix_compare = os.environ.get("ARRAYDIFF_COMPARE_FIX", "").strip() == "1"
     req_semantics = os.environ.get("ARRAYDIFF_REQUIREMENT_SEMANTICS", "").strip() == "1"
+    known_diff = os.environ.get("ARRAYDIFF_KNOWN_DIFF_SEMANTICS", "").strip() == "1"
+    trace_path = _bench_trace_path()
     max_rounds = _fixed_round_limit()
     if (
         tokens is None
@@ -94,6 +204,8 @@ def _install_hooks():
         and not fix_compare
         and not spec_path
         and not req_semantics
+        and not known_diff
+        and not trace_path
         and max_rounds is None
     ):
         return
@@ -119,6 +231,27 @@ def _install_hooks():
                 flush=True,
             )
             raise
+
+    if known_diff:
+        try:
+            import known_diff_semantics
+
+            known_diff_semantics.install()
+        except Exception as exc:
+            print(
+                f"[arraydiff-hook] ERROR installing known-diff semantics: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
+            raise
+        print(
+            "[arraydiff-hook] known-diff trigger-aware sampling enabled",
+            file=sys.stderr,
+            flush=True,
+        )
+
+    if trace_path:
+        _install_bench_trace(trace_path)
 
     if max_rounds is not None:
         import ga.base as ga_base
