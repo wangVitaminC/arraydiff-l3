@@ -1977,3 +1977,14 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-fft-static-au
 ## 2026-12-27 #33824 回复发布文档提交与推送
 
 - `e670a5c` `Document #33824 reply publication`：`git push origin main` 成功（`97f815f..e670a5c`）。工作区随后干净。
+
+
+## 2026-12-27 交付自检（只读核对与一处内部路径修正）
+
+- 依据：用户要求“做交付自检”；未运行新实验、未调用 LLM API/GPU、未发布外部评论或修改实验数据；冻结版结论不变（新确认 bug 数仍为 0）。
+- 仓库状态：`git status --short` 为空；`git rev-list --left-right --count origin/main...HEAD` 为 `0 0`；`git diff --check` 退出码 0；`HEAD=ae691a8`。`git ls-files` 共 59 个文件，最大 304,049 字节，无大文件；GitHub token/API key/Authorization 模式扫描 0 命中，API key 仅在代码/文档中作为环境变量名引用。
+- 文档一致性：核对 `README.md`、`SUMMARY.md`、`report/report.md`、`notes/handoff.md`、`triage/` 等关键数字与状态；无残留“回复未发布”当前状态（仅历史记录/明确标注“当时”）；`#33824` 已发布回复草稿 sha256 与 `results/issue_33824_comment_post_result.json` 一致（1497 字符，`body_matches_draft=true`）；发布后状态快照为 open、labels=[]、comments=3、updated_at=2026-12-27T06:51:24Z。尝试一次只读 GitHub API 复查时 `curl` 20 秒超时，未获得新状态（沿用保存的发布后快照，不宣称有新回应）。
+- 结果数字核对：由本地 `results/**/reports/statistics.csv` 与 `bugs.csv` 逐批重算 37 次有效运行，得 `runs=37、time=23792.05s、tests=9483、bugs.csv 候选行=69`，与表 12 各行及合计一致；默认 216 API 池 3 次候选 2/3/0 共 5、无种子消融 RANDOM/no_semantic/no_custom_fitness 候选 15/2/4、固定种子 15 次候选 20/3/11 均复现一致；FFT `out=` 契约 JSON 均 `case_count=178`，24 用例影响 JSON 计数字段与文档一致；静态审计 b600 结果 `round=13,time=628.43,test_count=237,invalid=0`、470 个 `result.txt`、2 个跳过测试各 1 条审计记录；62 项确定性探针 `passed=true`、`failures=[]`；5 模型官方 matcher 成功响应逐家计数 87/81/83/79/(61+19)=410、tokens 219,367/305,118/416,110/139,526/(163,750+42,682)=1,286,553；字段级摘要 `parse_ok=79/80、raw_exact=34/80、raw_corresponding_numpy_api=80/80、name_f1=0.879518`；n=4 摘要逐次复现全部 3/4/3、严格同集合 2/3/3、H2 标签，与文档一致。
+- 可复现引用：23 个 Python 脚本 `ast.parse` 全部通过、4 个 shell 脚本 `bash -n` 全部通过；交付文档相对链接 161 条全部存在（`notes/artifact-readme-notes.md` 中指向 artifact 内部 README 的相对链接为引用文本，不算交付链接）；报告 10.2 节引用的 68 个本地脚本/结果路径均存在。
+- 发现并修正：`report/report.md` 5.9 节把 `known_diff_semantics.py` 写成了 `scripts/known_diff_semantics.py`，实际为 `scripts/arraydiff_subset_hook/known_diff_semantics.py`，已改为实际路径；其余核对未发现统计口径或当前状态冲突（README 中 `results/.../targeted_4api_n4_analysis_20261227` 为省略写法，非断链）。
+- 校验：`git diff --check` 退出码 0；本次仅修改 `report/report.md` 该路径与本日志，尚未提交/推送；无 LLM/GPU 调用，未改实验数据或官方 artifact。
