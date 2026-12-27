@@ -1960,3 +1960,4 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-fft-static-au
 - 只读复查：GitHub API 请求超时；改用 `curl -4 -sS -L --max-time 25 https://github.com/numpy/numpy/issues/33824 -o ...` 获取 issue HTML（HTTP 200）并解析页面内嵌 JSON：`state=OPEN`、`labels=[]`、`comments=2`、`updated_at=2026-12-25T11:29:01Z`；评论为维护者 `ngoldbaum`（2026-12-24）质疑 AI 文本/缺影响分析，第三方用户 `yassinox-uz`（2026-12-25）“Indeed, well spotted.”；PR #33826/#33827 均 `CLOSED`；时间线第 3 条为本仓库 commit 引用（非上游新活动）。未发布任何 GitHub 评论。
 - 表述修正：将 `README.md`、`SUMMARY.md`、`report/report.md`、`notes/handoff.md`、`notes/fft-experiment-summary.md`、`notes/issue-draft-fft-out-wrong-shape-broadcast.md`、`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md` 与本文件中“第三方用户附议”之类含糊表述改为第三方用户同意维护者关于 AI 文本/缺影响分析的批评（非维护者确认，也不是对 issue 技术主张的支持）。
 - 边界：仅文档表述修正，无 LLM/GPU 调用、无实验数据改动、未改官方 artifact；未修改上游 issue。
+- 提交与推送：`c0eeba7` `Clarify #33824 third-party comment wording`，`git push origin main` 成功（`f2b8397..c0eeba7`）。
