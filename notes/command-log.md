@@ -1695,3 +1695,9 @@ done
 - 提交：文档与命令日志改动已提交为 `6300d37`（`Document field-level analysis results`，3 files changed）。
 - 推送：HTTPS 推送三次失败（`github.com:443` 连接超时/重置）后，按用户指示改用 `git push ssh://git@ssh.github.com:443/wangVitaminC/arraydiff-l3.git main` 推送成功（`a9bbc18..6300d37 main -> main`）；未修改远端或全局 Git 配置。
 - 范围：未发起 LLM API 调用，未发布 `#33824` 回复。
+
+## 2026-12-27 官方 matcher 字段级差异定向实验设计（离线）
+
+- 依据字段级分析结果新增 `notes/matcher-targeted-experiment-design.md`：设计同流程定向重采样（不修改官方 `api_matcher.py`/prompt/Octave 环境），聚焦 `mean`/`diff`/`diag`/`reshape` × `deepseek-flash`/`qwen3.8-flash` 共 8 个模型×API 组合，明确 H1 系统性 / H2 采样方差、运行与字段级成功标准、每 provider 60 次请求与 25 万 tokens 批次门槛，以及约 16–25 万 tokens（按 10/30/50 元每百万假定价约 1.6–2.5/4.9–7.5/8.1–12.5 元）的估算；待用户批准后才执行。
+- 同步文档：`README.md` 资源表、`report/report.md` 5.8.6 与产物表、`notes/handoff.md` 下一步引用该设计；本轮仅离线设计与文档更新，未发起 LLM API 调用、未创建新的 results 目录、未改动官方 artifact 或基线结果。
+- 校验：只读断言确认设计文档的 4 API 用量/成本算术、目标模型字段差异事实（对照 `field_level_records.json`）与 Markdown 表格结构；README/report/handoff 引用已同步；`git diff --check` 通过（仅 LF/CRLF 提示）。

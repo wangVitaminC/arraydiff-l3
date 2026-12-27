@@ -856,6 +856,7 @@ L3+ 的 7 条新候选（r2–r5 各 1 条 + b1800 3 条）在 `results/l3plus_t
 - **原始完全一致率会低估结构一致性**：`sum` 与 `sort` 原始均 0/5 完全一致，但需求名称/类型均 10/10 一致；`sum` 差异仅为描述措辞（描述精确 5/10），`sort` 差异为 deepseek-flash/glm-5.3-flash/doubao 三个模型需求顺序 `dim,mode`（参考 `mode,dim`）及描述措辞（描述精确 5/10）。
 - **主要缺项/多项**：`mean` 5 个模型均缺需求/可选参数 `all`，qwen3.8-flash/doubao 另缺 `vecdim`（缺失合计 7）；`zeros`/`ones` 主要在 `like`/`class`/`var` 的可选参数集合或顺序不一致（doubao 仅顺序颠倒，qwen3.8-flash 集合与参考一致）；`diag`/`reshape` 部分模型额外加入 `m`/`n`/`…` 或需求；`eye`/`max` 部分模型多出可选参数；`diff` 除 `k` 类型不一致（deepseek-flash/glm-5.3-flash）外，qwen3.8-flash/doubao 缺 `k`、kimi-k3 缺整段需求；`conv` 仅 glm-5.3-flash 描述不同。
 - **描述与解析边界**：匹配需求上 `description` 精确一致 30/73（41.1%），词面相似度均值 0.81013；不能据此宣称语义等价。`moonshot:zeros` 因 `description` 未加引号冒号导致 `ScannerError`，原始映射文本仍匹配官方 `zeros`，原因待确认，不宣称 bug。以上仍为国产模型、Debian Octave 7.3.0（非官方 10.1.0）、`temperature=1.0` 单样本结果。
+- **定向重采样设计（2026-12-27，待批准，未执行）**：基于上述字段级差异，已形成 `notes/matcher-targeted-experiment-design.md`：不改官方 prompt/脚本，仅对 `deepseek-flash`/`qwen3.8-flash` × `mean/diff/diag/reshape` 共 8 个模型×API 组合做一次同流程重采样，区分系统性差异与采样方差；估算约 16–25 万 tokens（约 1.6–2.5/4.9–7.5/8.1–12.5 元，按 10/30/50 元每百万假定价），硬上限每 provider 60 次请求与 25 万 tokens 批次门槛；本轮未调用 API。
 
 ## 6. 差异 Triage
 
@@ -1512,6 +1513,7 @@ Pilot 结果：`round=3, time=87.8, test_count=32, invalid_test_count=0`（`-b 3
 | `results/llm_pilot_rerun_8_8192_20261226/run*.log`、`summarize.log` | 8 条补跑逐对日志与汇总日志（不含 API key） |
 | `scripts/octave_calib.Dockerfile`、`scripts/octave_matcher_stub.py`、`scripts/openai_usage_proxy.py`、`scripts/run_official_matcher_5models.sh` | Octave 7.3.0 本地校准镜像定义、官方 `api_matcher.py` 离线 stub、仅回环用量转发代理（请求上限/`--min-interval` 节流/错误体脱敏，不记录 key/Authorization）与 5 模型 ×16 API 批量脚本 |
 | `scripts/analyze_official_matcher_fields.py` | 5 模型 ×16 API 官方 matcher 输出字段级离线分析（对比官方参考 YAML，生成 JSON/CSV/Markdown，无网络调用） |
+| `notes/matcher-targeted-experiment-design.md` | 官方 matcher 字段级差异定向重采样实验设计与预算估算（待批准，未执行；无 API 调用） |
 | `results/official_matcher_calib_20261226/` | 2026-12-26 官方 `api_matcher.py` 单 API 离线 stub dry-run 产物（`sin`，3 次本地请求、0 外部 LLM 调用；gitignored） |
 | `results/official_matcher_calib_20261226/real_sin/` | 2026-12-26 `deepseek-flash` × `sin` 真实单 API 标定产物（3 次外部请求、4,719 tokens、输出与官方参考一致；gitignored，不含 API key） |
 | `results/official_matcher_calib_20261226/real_16api/` | 2026-12-26 `deepseek-flash` ×16 API 单模型批量标定产物（86 次外部请求、182,706 tokens、0 重试；16/16 映射一致、6/16 YAML 完全一致；gitignored，不含 API key） |

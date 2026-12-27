@@ -109,6 +109,7 @@ flowchart TB
 | [scripts/openai_usage_proxy.py](scripts/openai_usage_proxy.py) | 仅回环 OpenAI 兼容转发代理，带请求上限、`--min-interval` 节流、错误响应体脱敏与 usage 记录，不记录 key/Authorization（单 API、单模型与 5 模型批量标定） |
 | [scripts/run_official_matcher_5models.sh](scripts/run_official_matcher_5models.sh) | 官方 `api_matcher.py` 5 模型 ×16 API 批量脚本（校准镜像、代理上限/token 预算门槛、逐 provider 结果校验 `verified_exit_code`） |
 | [scripts/analyze_official_matcher_fields.py](scripts/analyze_official_matcher_fields.py) | 5 模型 ×16 API 官方 matcher 输出字段级离线分析（对比官方参考 YAML，生成 JSON/CSV/Markdown，无网络调用） |
+| [notes/matcher-targeted-experiment-design.md](notes/matcher-targeted-experiment-design.md) | 官方 matcher 字段级差异定向重采样实验设计：2 模型 ×4 API、成功标准与预算估算（待批准，未执行） |
 | [scripts/arraydiff_compare_probe.py](scripts/arraydiff_compare_probe.py) | 比较器修复验证脚本 |
 | [triage/](triage/) | 9 条差异 triage 记录、状态规则与模板 |
 | [notes/](notes/) | 交接笔记、命令日志、实验汇总、fuzzer 机制与 issue 草稿 |
