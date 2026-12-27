@@ -1669,3 +1669,9 @@ done
 - 背景：前一批改动已于 2026-12-26 提交并推送为 `0e78fd9`；`notes/handoff.md` 中“下一步”仍保留旧提交 `8463c9d` 与“工作区尚未提交”的过期描述，本次仅更新该状态为“截至 2026-12-27 最新已推送提交为 `0e78fd9`，工作区干净”。
 - 校验：`git diff --check` 通过（仅 LF/CRLF 提示）；`bash -n scripts/run_official_matcher_5models.sh`、`/d/Python312/python.exe -m py_compile scripts/openai_usage_proxy.py` 通过；扫描 269 个已跟踪文本文件与官方标定结果文本文件，`sk-/Bearer/敏感字段赋值` 模式 0 命中，6 个 API key 环境变量值字面量出现 0 次；README、报告、handoff、成本笔记中的 80/80、34/80、1,286,553、1,521,751、1,709,176 口径一致，handoff 过期状态词已清除。首次扫描对 `scripts/llm_pilot_migrate.py:559` 的 `os.environ.get(cfg["key_env"], "")` 产生误报，人工确认是从环境变量读取、非密钥值后调整规则，复扫 0 命中。
 - 安全与范围：未发起任何 LLM API 调用，未发布 `#33824` 回复，未生成 PPT；`notes/command-log.md` 仅追加本次记录，未改写历史条目。
+
+## 2026-12-27 收尾提交推送与 handoff 措辞修正
+
+- 提交与推送：收尾检查改动已提交为 `5030864`。默认 `git push origin main` 多次因连接 GitHub 失败（`Failed to connect to github.com:443` / `Connection was reset`）；诊断确认 `curl` 可访问、Git 默认 `schannel` 后端连接异常，改用一次性参数 `git -c http.sslBackend=openssl push origin main` 后推送成功，未修改全局 Git 配置。
+- 措辞修正：推送后 handoff 中“最新已推送提交为 `0e78fd9`”会再次过期，因此改为不绑定具体哈希的“截至 2026-12-27，5 模型批量相关改动已提交并推送，工作区干净（最新提交以 `git log` 为准）”；本修正随下一次提交推送，避免哈希自引用。
+- 验证：推送后 `git status --short` 为空、`HEAD` 与 `origin/main` 一致；未发起任何 LLM API 调用，未发布 `#33824` 回复，未生成 PPT。
