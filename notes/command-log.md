@@ -1770,3 +1770,37 @@ cd "/d/paper reproduction/arraydiff-l3" && /d/Python312/python.exe -I scripts/an
 - 暂存并核对 7 个文件（6 个文档修改 + 新增 `scripts/aggregate_targeted_matcher_n4.py`），`git diff --cached --check` 通过。
 - 提交：`4d96b66`（`Document n=4 targeted matcher resampling results`，7 files changed，1210 insertions(+)，38 deletions(-)）。
 - 推送：`git push` 成功（远端实际 `ssh://ssh.github.com:443/wangVitaminC/arraydiff-l3.git`，`b443761..4d96b66 main -> main`）；未发起 LLM API 调用，未修改官方 artifact 或结果基线，`#33824` 回复保持未发布，复试 PPT 仍暂缓。
+
+## 2026-12-27 `#25536` 源码级归因、`#33824` 本地影响分析与两页 `SUMMARY.md`
+
+- 性质与约束：本轮无 LLM API 调用、无 GPU、无新增外部项目数据；未修改官方 artifact 或 Docker 镜像；未发布 `#33824` 回复或任何 GitHub 评论；未提交、未推送。
+- `#25536` 归因：通过 WebSearch 检索 NumPy PR `#25536` 与 NumPy 2.0.0 release notes（本环境 WebFetch/直接 curl 访问 GitHub/NumPy 受网络限制，未重新抓取 GitHub 最新 issue 状态），并结合本机 NumPy 1.26.4/2.x 安装包与 wrapper 只读对比：1.26.4 使用 `numpy/fft/_pocketfft.c`/`_pocketfft_internal`（`pfi.execute`），2.x 使用 `_pocketfft_umath`（`pfu.fft` 等支持 `out`）；PR `#25536`（2024-01-19 合并，merge commit `539dafa3…`，内部提交 `a62b581d…`）将旧 C `pocketfft.h` 替换为 C++ `pocketfft_hdronly.h` 并改用 gufunc；2.0–2.5.5 共享 submodule commit `33ae5dc9…`。在同一最小复现 `np.fft.fft([0,0,0,0,0,0,np.inf,0])` 上实跑 2.2.2/2.2.6/2.5.1/2.5.5/2.6.0rc1 均为 2.x 模式、1.26.4 不同；未找到针对性 NumPy 上游 issue，文档未保证 NaN/Inf 传播；未做逐调用 NaN 传播追踪。结论：37 次统计内 63 条及干净环境 2 条共 65 条 `np.inf` 候选更新为“已确认（已知上游实现变更/环境差异，非 bug）”，不提交 issue、不按 bug 计数；默认生成建议过滤或标记非有限输入。
+- `#33824` 本地影响分析：新增确定性脚本 `scripts/fft_out_wrong_shape_impact_probe.py`（24 用例，含 14 个 API 的错误形状可广播主用例 + 10 个 dtype/多轴/非连续/只读/内存别名/控制用例），执行命令：
+```bash
+cd "/d/paper reproduction/arraydiff-l3"
+MSYS_NO_PATHCONV=1 docker run --rm --entrypoint bash \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts,target=/scripts,type=bind,readonly' \
+  arraydiff-numpy-222-1264:latest -c \
+  '/opt/conda/envs/py_310_numpy_222/bin/python /scripts/fft_out_wrong_shape_impact_probe.py' \
+  > results/fft_out_contract/wrong_shape_impact_222.json
+/d/Python312/python.exe -I scripts/fft_out_wrong_shape_impact_probe.py \
+  > results/fft_out_contract/wrong_shape_impact_251.json
+ARRAYDIFF_PROBE_NUMPY_PATH="C:/Users/Len/AppData/Local/Temp/arraydiff-numpy255" \
+  /d/Python312/python.exe -I scripts/fft_out_wrong_shape_impact_probe.py \
+  > results/fft_out_contract/wrong_shape_impact_255.json
+ARRAYDIFF_PROBE_NUMPY_PATH="C:/Users/Len/AppData/Local/Temp/arraydiff-numpy260rc1" \
+  /d/Python312/python.exe -I scripts/fft_out_wrong_shape_impact_probe.py \
+  > results/fft_out_contract/wrong_shape_impact_260rc1.json
+```
+- 影响探测结果（结果文件 gitignored）：2.2.2 主 14 用例接受 11、忽略 `out` 3（#30909），11/11 接受用例与广播基线精确一致；2.5.1/2.5.5/2.6.0rc1 接受 14/14 且 14/14 精确一致（`max_abs_diff=0.0`）；四环境数值不一致 0、主用例输入被修改 0、哨兵残留 0（2.2.2 仅 3 个忽略 `out` 用例残留）。dtype 变体、多轴广播、非连续视图均一致且视图外未改；只读 `out`、错误变换轴、不可广播轴按预期抛错；共享内存别名用例结果正确但输入被覆盖（调用方显式别名，主 14 用例无此情况）。独立对照 `nontrivial_s_size1_axis_out_control` 在 2.2.2/2.5.1/2.5.5 `max_abs_diff=18.0`、2.6.0rc1 为 `0.0`（PR #32973，单独路径）。结论：主错误形状广播路径分类为 API 契约/形状校验问题（待上游确认），未观察到数值错误、越界写或内存破坏，不再表述为“疑似真实 bug”；`#33824` 保持已提交、open、待上游确认（截至 2026-12-26 记录，本轮未重新拉取 GitHub API），第三方 PR #33826/#33827 不计入贡献。
+- 两页总结：新增 `SUMMARY.md`，分开列正结果（artifact/baseline、FFT 扩展、官方 matcher 标定与 n=4 重采样、正对照去重类别与首次命中时机）和负结果/限制（新确认 bug 0、37 次漏斗、`#25536` 归因、`#33824` 影响边界、LLM/机制实验非因果、未复现范围），并说明正对照仅验证管线、不作为方法优越性或扩种子主声明。
+- 文档同步：更新 `README.md`（边界、一页速览、mermaid、已完成内容、校准/成本、triage 统计、脚本表与 `SUMMARY.md` 入口）、`report/report.md`（头部/摘要、0/0.1、4.4、5.2–5.3、5.8、5.9 对比、6.1/6.3/6.4、7.1/7.2、8.1–8.3、9、10.1/10.2.4/10.2.5、附录与术语）、`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`（状态/分类/历史注记/源码级归因章节/WebSearch 口径）、`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`（状态/分类/历史注记/本地影响分析章节）、`notes/issue-draft-fft-out-wrong-shape-broadcast.md`、`notes/fft-experiment-summary.md`、`notes/fuzzer-mechanics.md`、`notes/handoff.md` 与本文件。
+- 校验命令与结果：
+```bash
+cd "/d/paper reproduction/arraydiff-l3"
+git status --short
+/d/Python312/python.exe -m py_compile scripts/fft_out_wrong_shape_impact_probe.py
+git diff --check
+```
+  `py_compile` 通过（`PY_COMPILE_OK`）；`git diff --check` 退出码 0（仅 LF/CRLF 提示）；`git status --short` 显示 8 个已修改文档 + 新增 `SUMMARY.md`、`scripts/fft_out_wrong_shape_impact_probe.py`；对 14 个改动/结果文件（含 4 个影响 JSON）扫描敏感 key/Bearer/Authorization 模式与相关环境变量值，`secret_hits=0`；将本日志纳入复扫后仅命中历史本地 stub 占位串 `OPENAI_API_KEY=offline-stub-key`（非真实凭据）；只读断言核对 4 个影响 JSON 的 `summary` 计数（24 用例、主 14 用例及各版本接受/忽略/精确匹配/数值不一致/输入修改/哨兵计数）通过（`IMPACT_ASSERTIONS_OK`）；全库 Markdown 搜索旧口径关键词后，仅余历史 command-log、标注“当时/不再表述为”及上述已更新说明，无当前状态冲突。
+- 工作区状态与下一步：改动均未提交、未推送；下一步建议为等待 `#33824` 上游回应（未经批准不发布回复）、后续 fuzzer 过滤/标记非有限输入；若继续 LLM 需另行批准预算，不做 PPT/demo。

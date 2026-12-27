@@ -4,19 +4,19 @@
 
 完整实验设计、结果、案例研究和复现命令见 [report/report.md](report/report.md)。
 
-**复现边界**：本项目是 L3 部分复现 + L3+ FFT 扩展，不是论文全量复现。官方 artifact/baseline、差分测试与 triage 已复现；RQ1 LLM 需求迁移未完整复现（2026-12-25 仅完成 5 个国产模型 × 16 个 Octave API 的 80 对单提示词最小试点，不是官方多阶段 `api_matcher.py` 或论文原 5 模型），5 个框架对/模型与 10 小时预算未复现（详见报告第 0 节复现矩阵与 4.8/5.8 节）；2026-12-26 另完成官方 `api_matcher.py` 的 `deepseek-flash` 单 API（`sin`）、单模型 16 API 标定及 5 模型 ×16 API 批量（5 个模型完整：4 个完整模型 `deepseek-flash`、`qwen3.8-flash`、`glm-5.3-flash`、`doubao-seed-2-2-turbo-261215` 共 330 次请求、1,080,121 tokens、64/64 YAML、映射 64/64 与官方 `deepseek-chat` 参考一致、YAML 完全一致 27/64；第 5 个 `kimi-k3` 经 21 秒节流重跑与充值后补齐 `eye/inv/max/sin/trace` 5 个 API，两阶段合并 80 次成功响应、206,432 tokens、16/16 YAML、映射 16/16 一致、YAML 完全一致 7/16；5 模型合计 80/80 YAML、映射 80/80 一致、YAML 完全一致 34/80、成功响应 1,286,553 tokens；2026-12-27 离线字段级分析：79/80 可解析，基础字段 79/79、需求名称 F1 0.879518、type 97.26%、描述精确 41.1%；`zeros.yaml` 仍不可解析待确认）；2026-12-27 另经批准完成 2 模型 ×4 API 定向重采样 n=4（`deepseek-flash`/`qwen3.8-flash` × `mean/diff/diag/reshape`；既有基线 + 3 次同流程重采样）：三次重采样分别 50/49/50 次请求、159,878/145,393/157,071 tokens，合计 149 次请求、462,342 tokens、24/24 YAML、映射 24/24 一致、0 拦截；离线字段级逐次仅 3/8、4/8、3/8 复现基线全部主要结构类别，严格同集合 2/8、3/8、3/8，n=4 中仅 `deepseek:mean` 三次重采样均严格同集合，按预注册规则倾向 H2（采样方差，n=4 探索性）；5 模型批次及全部定向重采样累计 1,984,093 tokens（其中定向重采样 462,342），连同单 API/单模型官方 `api_matcher.py` 累计 2,171,518 tokens；仍不是论文原 5 模型/Octave 10.1.0/多次采样复现。2026-12-25 另做 2 次 120 秒脱网 handler 子集接回验证，但官方 fuzzer 运行时不读取 requirement，仅验证 spec→精确 handler 筛选→离线生成→审计接线与 API/参数语法合规性；随后另做 3 arm × 2 seed 共 6 次 120 秒脱网“需求语义进入生成器”小实验，以预设有界规则在内存中 patch handler 采样，只验证规则生效与局部合规性，样本不足以推断检出效果；再以新增 `ARRAYDIFF_MAX_ROUNDS` 固定轮次完成 3 arm ×10 seed ×6 轮共 30 次脱网对照（1680 tests、0 候选；首批 5 种子 2026-12-25，追加 5 种子 2026-12-26），消除墙钟轮次漂移，但同种子各 arm 仍非严格配对，仍不足以推断检出效果。上述三项均不构成 LLM 需求提升检出效果的因果证据。结果口径按“测试数 → 候选差异 → 去重行为类别 → 有效/无效输入差异 → 确认 bug”逐级 triage：本项目**新确认 bug 数为 0**，`numpy/numpy#33824` 仍待上游确认；“有效差异”包含待确认的环境差异：37 次主统计内 63 条 `np.inf` 候选，连同干净环境检查 2 条后 triage 记录共 65 条，统一记为未完全归因的环境差异（疑似 NumPy 2.0 pocketfft gufunc 重构 #25536），不等于 bug。
+**复现边界**：本项目是 L3 部分复现 + L3+ FFT 扩展，不是论文全量复现。官方 artifact/baseline、差分测试与 triage 已复现；RQ1 LLM 需求迁移未完整复现（2026-12-25 仅完成 5 个国产模型 × 16 个 Octave API 的 80 对单提示词最小试点，不是官方多阶段 `api_matcher.py` 或论文原 5 模型），5 个框架对/模型与 10 小时预算未复现（详见报告第 0 节复现矩阵与 4.8/5.8 节）；2026-12-26 另完成官方 `api_matcher.py` 的 `deepseek-flash` 单 API（`sin`）、单模型 16 API 标定及 5 模型 ×16 API 批量（5 个模型完整：4 个完整模型 `deepseek-flash`、`qwen3.8-flash`、`glm-5.3-flash`、`doubao-seed-2-2-turbo-261215` 共 330 次请求、1,080,121 tokens、64/64 YAML、映射 64/64 与官方 `deepseek-chat` 参考一致、YAML 完全一致 27/64；第 5 个 `kimi-k3` 经 21 秒节流重跑与充值后补齐 `eye/inv/max/sin/trace` 5 个 API，两阶段合并 80 次成功响应、206,432 tokens、16/16 YAML、映射 16/16 一致、YAML 完全一致 7/16；5 模型合计 80/80 YAML、映射 80/80 一致、YAML 完全一致 34/80、成功响应 1,286,553 tokens；2026-12-27 离线字段级分析：79/80 可解析，基础字段 79/79、需求名称 F1 0.879518、type 97.26%、描述精确 41.1%；`zeros.yaml` 仍不可解析待确认）；2026-12-27 另经批准完成 2 模型 ×4 API 定向重采样 n=4（`deepseek-flash`/`qwen3.8-flash` × `mean/diff/diag/reshape`；既有基线 + 3 次同流程重采样）：三次重采样分别 50/49/50 次请求、159,878/145,393/157,071 tokens，合计 149 次请求、462,342 tokens、24/24 YAML、映射 24/24 一致、0 拦截；离线字段级逐次仅 3/8、4/8、3/8 复现基线全部主要结构类别，严格同集合 2/8、3/8、3/8，n=4 中仅 `deepseek:mean` 三次重采样均严格同集合，按预注册规则倾向 H2（采样方差，n=4 探索性）；5 模型批次及全部定向重采样累计 1,984,093 tokens（其中定向重采样 462,342），连同单 API/单模型官方 `api_matcher.py` 累计 2,171,518 tokens；仍不是论文原 5 模型/Octave 10.1.0/多次采样复现。2026-12-25 另做 2 次 120 秒脱网 handler 子集接回验证，但官方 fuzzer 运行时不读取 requirement，仅验证 spec→精确 handler 筛选→离线生成→审计接线与 API/参数语法合规性；随后另做 3 arm × 2 seed 共 6 次 120 秒脱网“需求语义进入生成器”小实验，以预设有界规则在内存中 patch handler 采样，只验证规则生效与局部合规性，样本不足以推断检出效果；再以新增 `ARRAYDIFF_MAX_ROUNDS` 固定轮次完成 3 arm ×10 seed ×6 轮共 30 次脱网对照（1680 tests、0 候选；首批 5 种子 2026-12-25，追加 5 种子 2026-12-26），消除墙钟轮次漂移，但同种子各 arm 仍非严格配对，仍不足以推断检出效果。上述三项均不构成 LLM 需求提升检出效果的因果证据。结果口径按“测试数 → 候选差异 → 去重行为类别 → 有效/无效输入差异 → 确认 bug”逐级 triage：本项目**新确认 bug 数为 0**，`numpy/numpy#33824` 仍待上游确认（本地影响探测未观察到数值错误、越界写或内存破坏）；“有效差异”包含已知上游实现变更/环境差异：37 次主统计内 63 条 `np.inf` 候选，连同干净环境检查 2 条后 triage 记录共 65 条，经源码级核对归因为 NumPy 2.0 PR #25536 的 C→C++ pocketfft/gufunc 重构（1.26.4 旧 C 实现 vs 2.0.0+ C++ 实现；文档未保证 NaN/Inf 传播，无针对性上游 issue），标记为已知上游实现变更/环境差异（非 bug），不等于 bug。
 
 ## 一页速览
 
 | 模块 | 状态 | 关键数字 | 解释边界 |
 |---|---|---|---|
 | 官方 artifact / baseline | 已复现 | 2,771,009 个文件校验；3 组官方示例；NumPy-27902 核验 | 基线可加载/可运行，不等于全量复现 |
-| 差分测试主统计 | 已复现并扩展 | 37 次有效运行、9483 tests、69 候选（68 有效/1 无效）、新确认 bug 0 | 63 条 `np.inf` 环境差异 + 5 条默认池已知问题/API 变更 + 1 条比较器误报；triage 记录共 65 条 `np.inf`（含干净环境 2 条） |
-| FFT 扩展与契约探测 | 已扩展 | 16 个 FFT handler；178 个 `out=` 用例 × 3 版本；`#33824` 已提交 | `#33824` 仍 open、上游未确认；不宣称新 bug |
+| 差分测试主统计 | 已复现并扩展 | 37 次有效运行、9483 tests、69 候选（68 有效/1 无效）、新确认 bug 0 | 63 条 `np.inf` 已知上游实现变更/环境差异（PR #25536 C→C++ pocketfft）+ 5 条默认池已知问题/API 变更 + 1 条比较器误报；triage 记录共 65 条 `np.inf`（含干净环境 2 条） |
+| FFT 扩展与契约探测 | 已扩展 | 16 个 FFT handler；178 个 `out=` 用例 × 3 版本；`#33824` 已提交 | `#33824` 为 API 契约/形状校验问题（待上游确认）；本地 24 用例影响探测未见数值错误/越界写；不宣称新 bug |
 | LLM 最小试点 | 可行性试点 | 5 个国产模型 ×16 Octave API =80 对；424,752 tokens；schema 72/80；合法输出映射 72/72；8 条截断在 8192 下补跑 8/8 合法（51,028 tokens，新采样） | 单提示词单次采样，非官方多阶段 `api_matcher.py` 或论文原 5 模型；补跑不替换 4096 主口径 |
 | LLM 官方 `api_matcher.py` 标定 | 单 API + 单模型 + 5/5 模型批量 + 定向重采样 n=4 | `deepseek-flash` ×`sin` 3 次/4,719 tokens；×16 API 86 次/182,706 tokens；5 模型 ×16 API 批量 5 个模型完整（4 个完整模型 330 次/1,080,121 tokens、64/64 YAML、映射 64/64 一致、27/64 完全一致；`kimi-k3` 两阶段合并 80 次成功响应/206,432 tokens、16/16 YAML、映射 16/16 一致、7/16 完全一致），合计 410 次成功响应、80/80 YAML、映射 80/80 一致、34/80 完全一致、1,286,553 tokens；2026-12-27 离线字段级分析（可解析 79/80）：基础字段 79/79、optional_parameters 集合 57/79、需求名称 F1 0.879518、type 一致 97.26%、描述精确 41.1%；定向重采样 n=4（基线 + 3 次，合计 149 次请求/462,342 tokens、24/24 YAML、映射 24/24 一致、0 拦截）：逐次 3/8、4/8、3/8 复现基线全部主要结构类别（严格同集合 2/8、3/8、3/8），三次均严格同集合仅 `deepseek:mean`（倾向 H2）；5 模型批次及全部定向重采样累计 1,984,093 tokens（连同单 API/单模型 2,171,518 tokens） | 国产模型非论文原 5 模型；Octave 7.3.0 非 10.1.0；`temperature=1.0` 单次采样；首轮 502 根因待确认；`zeros.yaml` 不可解析待确认；Moonshot 补跑前后余额均 9.8709 元（可能账单延迟）；字段级描述仅统计字面精确一致率，不作语义判定；定向重采样仅 2 模型 ×4 API、n=4 探索性，不改变主口径 |
 | 需求语义固定轮次实验 | 机制/合规性 | 30 次 ×56 tests=1680 tests；0 候选；12 个两侧同错 invalid | 零事件下限效应明显（运行率 95% 单侧上界约 9.50%），不能推断检出效果 |
-| 上游状态 | 待确认 | `#33824` open、2 条评论；第三方 PR #33826/#33827 均关闭未合并 | 维护者质疑文本与影响分析；既未确认也未否认 bug |
+| 上游状态 | 已提交、待上游确认 | `#33824` open、2 条评论；第三方 PR #33826/#33827 均关闭未合并 | 分类为 API 契约/形状校验问题（待上游确认）；本地影响探测未见数值错误/越界；未确认也未否认 bug |
 
 ```mermaid
 flowchart LR
@@ -32,8 +32,8 @@ flowchart LR
         D -->|不一致| F[候选差异]
         F --> G[已知上游问题 / 有意 API 变更]
         F --> H[比较器误报]
-        F --> I[未完全归因的 np.inf 环境差异<br/>疑似 pocketfft gufunc #25536]
-        P[178 个 out= 契约用例<br/>14 个 API] --> Q[#33824 已提交、待上游确认]
+        F --> I[已知上游实现变更/环境差异<br/>PR #25536 C→C++ pocketfft]
+        P[178 个 out= 契约用例<br/>14 个 API] --> Q[#33824 已提交<br/>API 契约/形状校验问题、待上游确认]
     end
 ```
 
@@ -43,7 +43,7 @@ flowchart TB
     B --> C["69 条候选差异"]
     C --> D["1 条无效：比较器误报"]
     C --> E["68 条有效"]
-    E --> F["63 条 np.inf 环境差异<br/>（37 次统计内）"]
+    E --> F["63 条 np.inf 已知上游实现变更/环境差异<br/>（37 次统计内，PR #25536）"]
     E --> G["5 条默认 216 API 池候选<br/>4 条已知上游 + 1 条有意 API 变更"]
     F -. "加干净环境检查 2 条（不计入 37 次）" .-> H["triage 记录合计 65 条同类 np.inf"]
     D --> X["最终新确认 bug：0"]
@@ -51,13 +51,13 @@ flowchart TB
     H --> X
 ```
 
-- 漏斗：69 条候选不能直接读作 69 个 bug；本统计内 63 条为同一类 `np.inf` 环境差异，5 条为默认池已知问题/API 变更，1 条为比较器误报；`#33824` 来自固定契约探测，不在这 69 条内，且仍待维护者确认。
+- 漏斗：69 条候选不能直接读作 69 个 bug；本统计内 63 条为同一类 `np.inf` 已知上游实现变更/环境差异（PR #25536 C→C++ pocketfft/gufunc，1.26.4 旧 C 实现 vs 2.0.0+ C++ 实现，非 bug），5 条为默认池已知问题/API 变更，1 条为比较器误报；`#33824` 来自固定契约探测，不在这 69 条内，分类为 API 契约/形状校验问题（待上游确认），本地影响探测未见数值错误/越界写。
 
 ## 已完成内容
 
 - 校验官方 Zenodo v2 artifact：2,771,009 个文件与清单匹配，54 个代码文件中 53 个与 Docker 镜像一致。
 - 加载并运行官方预构建镜像 `arraydiff-numpy-222-1264:latest`，完成 3 组官方示例和典型差异 NumPy-27902 核验。
-- 在全新容器、全新输出目录完成干净环境复现检查：2026-12-24 官方示例和 FFT b10 冒烟均通过，FFT 检查发现 2 条与既有记录同类的待确认 `fft2(np.inf)` 候选差异；2026-12-26 以 `--network none` 复检官方示例、FFT b10 与固定轮次 3 轮 pilot 均通过（0 invalid、0 候选、无 error/traceback）。
+- 在全新容器、全新输出目录完成干净环境复现检查：2026-12-24 官方示例和 FFT b10 冒烟均通过，FFT 检查发现 2 条与既有记录同类的 `fft2(np.inf)` 候选差异（后经源码级核对为已知上游实现变更/环境差异，非 bug）；2026-12-26 以 `--network none` 复检官方示例、FFT b10 与固定轮次 3 轮 pilot 均通过（0 invalid、0 候选、无 error/traceback）。
 - 新增 16 个 FFT handler（1D/2D/N-D 正逆变换、实数变换、shift、freq）及可选的非有限值比较器修复。
 - 完成 1 次 b100、3 次独立 b600 主实验；三次 b600 均覆盖 16/16 个 FFT API。
 - 完成 L3+ 增强实验：统一比较器 b600 ×5（含 repeat3）、b1800 FFT 和 LinAlg b600 对照；L3+ 新增 7 条候选全部复核为同类 `np.inf` 非有限值模式差异。
@@ -72,7 +72,7 @@ flowchart TB
 - 完成 **需求语义固定轮次 ×10 种子对照**（2026-12-25/26，脱网、无 LLM API 调用）：新增可选 `ARRAYDIFF_MAX_ROUNDS` 固定轮次 hook（`-b` 保留为安全时间上限，提前触发时 warning），pilot 验证 3 轮/32 tests/0 invalid 后，完成 3 arm ×10 seed ×6 轮共 30 次 MOSA（首批种子 `20261225`–`20261229`，2026-12-26 追加 `20261230`–`20270103`，`-b 600 -i 5 -m 8`）；全部无 early-stop，每次 56 tests，合计 1680 tests、12 invalid（均为两侧同错 `Singular matrix`）、0 候选、0 意外 NumPy 调用（官方 `Empty` 的 `np.empty` 已补入审计 allowlist 并重审）。`statistics.csv` time 均值：baseline `168.48 ± 48.60` 秒、reference_aware `148.44 ± 25.68` 秒、consensus_aware `159.38 ± 48.16` 秒；覆盖 15.70 ± 0.48 / 15.20 ± 1.32 / 15.40 ± 0.97（满分 16），目标调用 321.30 ± 59.69 / 256.00 ± 42.00 / 278.10 ± 39.28；固定轮次消除墙钟轮次漂移，但同种子仍非严格 CRN，10 种子仍不足以推断检出效果，不产生 bug 结论，不计入 37 次统计。
 - 完成 **已知差异正对照基准**（2026-12-27，脱网、无 LLM API 调用）：以 3 个已确认的 NumPy 2.2.2 vs 1.26.4 差异为已知目标（`np.delete`/`np.diagflat` 标量输入 #28824、#16477/#27783；`np.trunc` 整数输入+整数 `out` 属 2.1 有意 API 变更 #26766），在相同 API 子集与 12 轮固定轮次下对照官方 `baseline` 与内存 patch 构建的 `trigger_aware`（不虚构第三 arm，不宣称新 bug）。确定性探针（每 handler 200 样本）中 baseline 的 DiagFlat/Delete/Trunc 触发率分别为 16/200、16/200、1/200，`trigger_aware` 均 200/200。完整 2 arm ×5 seed（`20261225`–`20261229`）共 10 次离线运行均完成 12 轮/104 tests/0 invalid：baseline 候选事件 2.40 ± 1.52（合计 12，目标类命中 4/5 次，仅 `delete`/`diagflat`），`trigger_aware` 12.20 ± 3.42（合计 61，命中 5/5 次，覆盖 `delete`/`diagflat`/`trunc` 三类；其中 `trunc` 5/5 vs baseline 0/5、`diagflat` 5/5 vs 4/5，但 `delete` 3/5 低于 baseline 4/5）；全部候选结构上匹配已知触发，未分类 0，详见报告 5.9 节与 [notes/known-diff-positive-control.md](notes/known-diff-positive-control.md)。
 - 用 178 个固定用例在 NumPy 2.2.2、2.5.5、2.6.0rc1 上探测 `out=` 契约。
-- 形成 9 条 triage 记录，并向 NumPy 上游提交 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)（当前 open；截至 2026-12-26 共 2 条评论：维护者 `ngoldbaum` 2026-12-24 评论质疑文本疑似 AI 生成且缺少真实影响分析，2026-12-25 第三方用户附议，未确认 bug；关联 PR #33826、#33827 均被关闭未合并）。
+- 形成 9 条 triage 记录，并向 NumPy 上游提交 [numpy/numpy#33824](https://github.com/numpy/numpy/issues/33824)（当前 open；截至 2026-12-26 共 2 条评论：维护者 `ngoldbaum` 2026-12-24 评论质疑文本疑似 AI 生成且缺少真实影响分析，2026-12-25 第三方用户附议，未确认 bug；关联 PR #33826、#33827 均被关闭未合并）。2026-12-27 本地 24 用例影响探测（`scripts/fft_out_wrong_shape_impact_probe.py`，结果 `results/fft_out_contract/wrong_shape_impact_{222,251,255,260rc1}.json`）未观察到数值错误、越界写或内存破坏，分类更新为 API 契约/形状校验问题（待上游确认），不再表述为“疑似真实 bug”；回复仍未发布。
 
 ## 环境与版本
 
@@ -91,11 +91,13 @@ flowchart TB
 
 | 路径 | 内容 |
 |---|---|
+| [SUMMARY.md](SUMMARY.md) | 两页总结（正结果与负结果分开；含 37 次统计漏斗、`#25536` 归因、`#33824` 影响分析、正对照去重类别与首次命中时机） |
 | [report/report.md](report/report.md) | L3 复现与扩展报告（摘要、基线、FFT 扩展、结果、triage、讨论、附录） |
 | [scripts/arraydiff_subset_hook/](scripts/arraydiff_subset_hook/) | FFT handler（`fft_handlers.py`）、可选比较器修复、固定种子/固定轮次支持（`sitecustomize.py`）、需求语义内存 patch（`requirement_semantics.py`）、已知差异 trigger-aware patch（`known_diff_semantics.py`）与候选事件追踪 |
 | [scripts/run_l3plus_experiments.sh](scripts/run_l3plus_experiments.sh) | L3+ 增强实验批次脚本（4×b600 FFT、b1800 FFT、LinAlg b600 对照） |
 | [scripts/run_ablation_experiments.sh](scripts/run_ablation_experiments.sh) | 600 秒离线机制消融脚本（`RANDOM`、`no_semantic`、`no_custom_fitness`，均 `--network none`；支持可选 `ARRAYDIFF_SEED`） |
 | [scripts/fft_out_contract_probe.py](scripts/fft_out_contract_probe.py) | 178 个固定用例的 FFT `out=` 契约探测 |
+| [scripts/fft_out_wrong_shape_impact_probe.py](scripts/fft_out_wrong_shape_impact_probe.py) | 24 用例 FFT 错误形状 `out` 数值影响探测（2026-12-27） |
 | [scripts/fft_param_diff_probe.py](scripts/fft_param_diff_probe.py) | FFT 参数差异探测 |
 | [scripts/llm_pilot_migrate.py](scripts/llm_pilot_migrate.py) | LLM 需求迁移最小试点（单提示词、结构化 JSON、支持 `--pairs` 精确重跑、dry-run/汇总；key 仅从环境变量读取） |
 | [scripts/llm_pilot_to_fuzzer.py](scripts/llm_pilot_to_fuzzer.py) | 冻结试点输出 → handler 选择 spec（参考/共识）、离线 AST 审计（allowlist 含官方 `Empty` 的 `np.empty`）与对比汇总 |
@@ -133,7 +135,7 @@ flowchart TB
 | b600 repeat2 (`ga_C2a61p9L`) | 600 | 169 | 152 | 16/16 | 1 | 0 | 1 |
 | b600 repeat3 (`ga_u7dVPgSK`) | 600 | 203 | 183 | 16/16 | 1 | 1\* | 0 |
 
-\* repeat3 的有效差异为 `np.inf` 输入下待确认的跨版本 NaN 模式差异，不等于已确认 bug。
+\* repeat3 的有效差异为 `np.inf` 输入下跨版本 NaN 模式差异（已知上游实现变更/环境差异，PR #25536，非 bug），不等于已确认 bug。
 
 - 三次 b600 的测试数均值 ± 样本标准差为 174.67 ± 25.97，轮次为 9.33 ± 1.53，API 覆盖均为 16/16。
 - repeat2 的候选差异是官方 `np.allclose` 对复数 `inf + finite*j` 的比较器误报（无效差异），不是 FFT 功能缺陷。
@@ -150,8 +152,8 @@ flowchart TB
 | b1800 FFT | `ga_11rVp35e` | 1800 | 1812.26 | 26 | 458 | 444 (96.9%) | 16/16 | 3 / 3\* / 0 |
 | LinAlg b600 对照 | `ga_iW406Z7s` | 600 | 656.10 | 10 | 186 | — | 8 个 `np.linalg` API | 0 / 0 / 0 |
 
-- 统一比较器 b600 ×5（含上述 r2–r5 与 repeat3）：均覆盖 16/16 API，测试数 182.60 ± 14.22、轮次 9.80 ± 0.84、墙钟耗时 624.61 ± 22.63 秒；候选/有效/无效为 5/5/0，5 条均为待确认的跨版本 `np.inf` 非有限值模式差异，不是比较器误报。
-- b1800 的 3 条候选（`ch_5dt2pNrB`、`ch_UEMcYY26`、`ch_VcZkoE8x`）与 b600 的 4 条新候选均经 Docker 内 2.2.2/1.26.4 重跑及隔离 NumPy 2.5.5 复核：输出 shape/dtype 相同、有限值一致，差异集中在 NaN/Inf 掩码；2.5.5 均与 2.2.2 一致。7 条均补入 [triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md](triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md)，状态仍为“待确认 / 环境差异”。
+- 统一比较器 b600 ×5（含上述 r2–r5 与 repeat3）：均覆盖 16/16 API，测试数 182.60 ± 14.22、轮次 9.80 ± 0.84、墙钟耗时 624.61 ± 22.63 秒；候选/有效/无效为 5/5/0，5 条均为已知上游实现变更/环境差异（`np.inf` 输入下跨版本 NaN/Inf 模式差异，PR #25536，非 bug），不是比较器误报。
+- b1800 的 3 条候选（`ch_5dt2pNrB`、`ch_UEMcYY26`、`ch_VcZkoE8x`）与 b600 的 4 条新候选均经 Docker 内 2.2.2/1.26.4 重跑及隔离 NumPy 2.5.5 复核：输出 shape/dtype 相同、有限值一致，差异集中在 NaN/Inf 掩码；2.5.5 均与 2.2.2 一致。7 条均补入 [triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md](triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md)，2026-12-27 源码级核对后归类为“已确认（已知上游实现变更/环境差异，非 bug）”。
 - LinAlg b600 对照的 4 个 invalid tests 两版本均报 `Singular matrix`，不是跨版本差异；该运行无候选差异。
 
 ### 默认 216 API 池 b600 重复对照（2026-12-25）
@@ -178,7 +180,7 @@ flowchart TB
 | `no_semantic`（`-e`） | `ga_Sv3Wyy03` / `ga_5iQ7LJYE` / `ga_5xOVSA8q` | 16.67 ± 2.31 | 615.40 ± 9.76 | 299.33 ± 39.26 | 43.33 ± 4.73 | 2 / 2 / 0 | 16/16 |
 | `no_custom_fitness`（`-n`） | `ga_0S5z1h8s` / `ga_cR56BZ44` / `ga_3b9RR8AA` | 12.67 ± 4.93 | 629.81 ± 8.59 | 231.33 ± 83.86 | 0 | 4 / 4 / 0 | 16/16 |
 
-- 三组 9 次运行产生的 21 条候选全部属于 `np.inf` 未完全归因的环境差异（疑似 NumPy 2.0 pocketfft gufunc 重构 #25536；`RANDOM` 15、`no_semantic` 2、`no_custom_fitness` 4，均为有效候选），全部在隔离 NumPy 2.5.5 下与 2.2.2 一致、与 1.26.4 不一致，已补入 [triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md](triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md)（加上固定种子 5 种子 34 条后该记录共 65 条同类候选）。后续默认生成策略建议过滤或单独标记含 `np.inf`/`np.nan` 的输入。
+- 三组 9 次运行产生的 21 条候选全部属于 `np.inf` 输入下的已知上游实现变更/环境差异（NumPy 2.0 PR #25536 C→C++ pocketfft/gufunc，非 bug；`RANDOM` 15、`no_semantic` 2、`no_custom_fitness` 4，均为有效候选），全部在隔离 NumPy 2.5.5 下与 2.2.2 一致、与 1.26.4 不一致，已补入 [triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md](triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md)（加上固定种子 5 种子 34 条后该记录共 65 条同类候选）。后续默认生成策略建议过滤或单独标记含 `np.inf`/`np.nan` 的输入。
 - `no_semantic` 3 次 invalid 为 38/45/47（合计 130 个），全部为 a/b 两侧相同错误（66 个轴索引越界、27 个维度越界、28 个 FFT 数据点数为 0、3 个空 axes take、4 个 tuple index、2 个 list index）；首次运行因关闭语义后选到 0 维变量触发 hook `IndexError`，已为 FFT handler 增加低维/0 维防护后重跑，失败目录保留在 `results/ablation_no_semantic_b600_failed_ga_VaRmKNkl`。
 - `no_custom_fitness` 3 次测试数范围 135–288，与基线重叠且方差大，不能据此判断 custom fitness 降低生成规模。
 - 固定种子 5 种子消融（2026-12-25，seed `20261225`–`20261229` ×3 组共 15 次，未并入上表无种子 9 次均值；seed25 试点 3 次已包含在内，不重复计入）：`sitecustomize.py` 支持 `ARRAYDIFF_SEED` 并在导入前调用标准库 `random.seed`；脚本设置 `PYTHONHASHSEED=0` 并在目录名加 `_seed<seed>` 后缀。15 次均 600 秒、脱网、退出码 0、覆盖 16/16 API，合计 9316.38 秒、4218 个测试、204 个 invalid tests（均来自 `no_semantic`，两侧同错）、34 条同类 `np.inf` 候选。
@@ -189,7 +191,7 @@ flowchart TB
 | `no_semantic` | 15.20 ± 2.05 | 621.46 ± 17.08 | 274.40 ± 34.84 | 40.80 ± 7.09（合计 204） | 0.60 ± 0.89（3） | 16/16 |
 | `no_custom_fitness` | 15.00 ± 3.00 | 622.12 ± 17.84 | 271.00 ± 51.00 | 0 | 2.20 ± 1.64（11） | 16/16 |
 
-- 34 条固定种子候选（seed25 5 条 + seed26–29 29 条）全部属于 `np.inf` 环境差异；seed26–29 新增 29 条复核产物位于 `results/ablation_seed_triage_20261226_20261229/`（`review_summary.json`：29/29 在隔离 NumPy 2.5.5 下与 2.2.2 侧 shape/dtype、NaN/Inf 掩码及有限元素完全一致，与 1.26.4 不一致），seed25 5 条位于 `results/ablation_seed_triage_20261225/`。
+- 34 条固定种子候选（seed25 5 条 + seed26–29 29 条）全部属于 `np.inf` 已知上游实现变更/环境差异；seed26–29 新增 29 条复核产物位于 `results/ablation_seed_triage_20261226_20261229/`（`review_summary.json`：29/29 在隔离 NumPy 2.5.5 下与 2.2.2 侧 shape/dtype、NaN/Inf 掩码及有限元素完全一致，与 1.26.4 不一致），seed25 5 条位于 `results/ablation_seed_triage_20261225/`。
 - 配对性边界：同一种子三组第 0 轮测试 ID 两两交集为 0，但按内容 SHA-256 检查，每个种子下 `RANDOM` 与 `no_custom_fitness` 共享 16/33 个相同内容测试（ID 不同），`no_semantic` 与二者交集按 seed 为 0/0、2/2、0/0、2/2、1/1；墙钟截断还导致同种子内三组轮次差 1–3。固定种子只保证已完成轮次为严格前缀，不是严格 common random numbers 配对，仅作方向性证据。
 - 成本口径：37 次有效运行（不含失败运行）共 23792.05 秒、9483 个测试、69 条候选（68 有效 / 1 无效）；前序 fuzzer 实验 LLM API 调用 0 次、token 0。另见 2026-12-25 LLM 最小试点：80 对、80/80 HTTP 成功、424,752 tokens；2026-12-26 8 条截断补跑 8 次、51,028 tokens（累计 475,780 tokens；按 10/30/50 元每百万约 4.76/14.27/23.79 元，以平台账单为准）。官方 `api_matcher.py` 标定另用单 API 3 次（4,719 tokens）、单模型 16 API 86 次（182,706 tokens）、5 模型 ×16 API 批量 5 个模型完整（410 次成功响应，其中 4 个完整模型 330 次、Moonshot 两阶段合并 80 次；成功响应 1,286,553 tokens），以及 2026-12-27 三轮定向重采样 149 次（462,342 tokens：run1 159,878、rep2 145,393、rep3 157,071；按 10/30/50 元每百万约 4.62/13.87/23.12 元，以平台账单为准）；含失败/重试与预检累计 1,521,751 tokens（按 10/30/50 元每百万约 15.22/45.65/76.09 元），连同单 API/单模型共 1,709,176 tokens；5 模型批次及全部定向重采样累计 1,984,093 tokens（约 19.84/59.52/99.20 元），官方 matcher 累计 2,171,518 tokens（约 21.72/65.15/108.58 元），不计入上述试点累计。
 
@@ -314,10 +316,10 @@ flowchart TB
 
 Triage 记录共 9 条，状态规则见 [triage/README.md](triage/README.md)：
 
-- **已确认（3 条）**：`ifft2`/`irfft2` 忽略 `out` 参数，对应上游已有 issue [#30909](https://github.com/numpy/numpy/issues/30909)，已在 NumPy 2.5.0 中修复，未重复提交；默认池 `np.delete`/`np.diagflat` 标量输入差异对应 [#28824](https://github.com/numpy/numpy/issues/28824)、[#16477](https://github.com/numpy/numpy/issues/16477)/[#27783](https://github.com/numpy/numpy/issues/27783)，均为 1.26.4 已知上游问题且 2.x 已修复，未重复提交；默认池 `np.trunc` 整数输入配整数 `out` 的差异是 NumPy 2.1 有意的 API 变更（PR [#26766](https://github.com/numpy/numpy/pull/26766)），不是 bug，未重复提交。
-- **已提交（1 条）**：`numpy/numpy#33824` 报告 FFT 函数在长度为 1 的未变换轴上接受错误形状的 `out` 并静默广播；截至 2026-12-26 状态为 `open`、无 labels、2 条评论：维护者 `ngoldbaum` 于 2026-12-24 评论“issue text appears to be AI-generated and there is no analysis about real-world impact”（未确认也未否认 bug）；2026-12-25 第三方用户 `yassinox-uz` 评论“Indeed, well spotted.”附议（非维护者确认）。时间线中两个第三方 PR 均被关闭未合并：[#33826](https://github.com/numpy/numpy/pull/33826) 创建约 3 分 35 秒后因 NumPy AI policy 被关闭，[#33827](https://github.com/numpy/numpy/pull/33827) 于 2026-12-24T12:03:26Z 创建、14:20:23Z 被 `ngoldbaum` 以“issue 尚未有维护者评论”为由要求不要提交并关闭；两者均无技术 review 结论。分类保持“待确认（疑似真实 bug）”，对外注明上游反馈，不宣称已确认新 bug。证据链：最小复现 `fft([[1,2,3]], out=(4,3))`；1.26.4 无 `out` 参数，2.2.2/2.5.1/2.5.5/2.6.0rc1 均复现，178 个固定用例中 2.5.5/2.6.0rc1 为 14/14 API、2.2.2 为 11/14；源码在 `_raw_fft` 仅校验被变换轴。SciPy 1.18.0 无 `out` 关键字，不能作为直接对照。
+- **已确认（4 条）**：`ifft2`/`irfft2` 忽略 `out` 参数，对应上游已有 issue [#30909](https://github.com/numpy/numpy/issues/30909)，已在 NumPy 2.5.0 中修复，未重复提交；默认池 `np.delete`/`np.diagflat` 标量输入差异对应 [#28824](https://github.com/numpy/numpy/issues/28824)、[#16477](https://github.com/numpy/numpy/issues/16477)/[#27783](https://github.com/numpy/numpy/issues/27783)，均为 1.26.4 已知上游问题且 2.x 已修复，未重复提交；默认池 `np.trunc` 整数输入配整数 `out` 的差异是 NumPy 2.1 有意的 API 变更（PR [#26766](https://github.com/numpy/numpy/pull/26766)），不是 bug，未重复提交；`np.inf` 输入下跨版本 NaN/Inf 模式差异（triage 记录共 65 条同类候选）为已知上游实现变更/环境差异：NumPy 2.0 PR [#25536](https://github.com/numpy/numpy/pull/25536)（2024-01-19 合并）将 C `pocketfft.h` 替换为 C++ `pocketfft_hdronly.h` 并改用 gufunc，1.26.4 使用旧 `_pocketfft.c`/`_pocketfft_internal`、2.0.0+ 使用 C++ 实现；已实跑 2.2.2/2.2.6/2.5.1/2.5.5/2.6.0rc1 与 1.26.4 对比，未找到专门报告该非有限值模式的 NumPy issue，文档未保证 NaN/Inf 传播，无逐调用 NaN 传播追踪，非 bug。
+- **已提交（1 条）**：`numpy/numpy#33824` 报告 FFT 函数在长度为 1 的未变换轴上接受错误形状的 `out` 并静默广播；截至 2026-12-26 状态为 `open`、无 labels、2 条评论：维护者 `ngoldbaum` 于 2026-12-24 评论“issue text appears to be AI-generated and there is no analysis about real-world impact”（未确认也未否认 bug）；2026-12-25 第三方用户 `yassinox-uz` 评论“Indeed, well spotted.”附议（非维护者确认）。时间线中两个第三方 PR 均被关闭未合并：[#33826](https://github.com/numpy/numpy/pull/33826) 创建约 3 分 35 秒后因 NumPy AI policy 被关闭，[#33827](https://github.com/numpy/numpy/pull/33827) 于 2026-12-24T12:03:26Z 创建、14:20:23Z 被 `ngoldbaum` 以“issue 尚未有维护者评论”为由要求不要提交并关闭；两者均无技术 review 结论。2026-12-27 本地 24 用例影响探测（`scripts/fft_out_wrong_shape_impact_probe.py`）未观察到数值错误、输入被修改、哨兵残留或内存破坏，分类更新为“API 契约/形状校验问题（待上游确认）”，不再表述为“疑似真实 bug”，不宣称已确认新 bug。证据链：最小复现 `fft([[1,2,3]], out=(4,3))`；1.26.4 无 `out` 参数，2.2.2/2.5.1/2.5.5/2.6.0rc1 均复现，178 个固定用例中 2.5.5/2.6.0rc1 为 14/14 API、2.2.2 为 11/14；源码在 `_raw_fft` 仅校验被变换轴。SciPy 1.18.0 无 `out` 关键字，不能作为直接对照。
 - **非缺陷（1 条）**：复数 `inf + finite*j` 场景下的比较器误报，分类为“无效输入或测试问题”。
-- **待确认（4 条）**：2 条设计差异（`out` 参数、`freq`/`device` 参数）、1 条未完全归因的环境差异（`np.inf` 输入下跨版本 NaN/Inf 模式，疑似 NumPy 2.0 pocketfft gufunc 重构 PR #25536、未做源码级逐调用验证；记录包含原始 repeat3、干净环境、L3+、无种子离线消融 9 次与固定种子 5 种子 15 次共 65 条同类候选；后续默认生成建议过滤或单独标记非有限输入）、1 条已知空 `axes` 上游问题族（#28890、#32973、#33654）。
+- **待确认（3 条）**：2 条设计差异（`out` 参数、`freq`/`device` 参数）、1 条已知空 `axes` 上游问题族（#28890、#32973、#33654）。原 `np.inf` 输入下跨版本 NaN/Inf 模式差异（原始 repeat3、干净环境、L3+、无种子离线消融 9 次与固定种子 5 种子 15 次共 65 条同类候选）已于 2026-12-27 归因为已知上游实现变更/环境差异（PR #25536，非 bug），见“已确认”条目；后续默认生成建议仍过滤或单独标记非有限输入。
 
 ## 快速复现
 
@@ -429,7 +431,7 @@ ARRAYDIFF_FIXED_SEEDS="20261230 20261231 20270101 20270102 20270103" \
 | 官方示例 | `-b 10 -i 5 -m 10` | `ga_5S5fa6zl` | 61.63 | 21 | 0 | 0 |
 | FFT 子集冒烟 | `-b 10 -i 5 -m 10` | `ga_5AdkG5CK` | 52.42 | 21 | 0 | 2 |
 
-两次运行退出码均为 0，21 个测试的两版本 `result.txt` 共 42 个全部为 `1`，无 error/traceback；FFT 运行生成 11 个 FFT API（b10 不代表 16 个全覆盖）。2 条候选差异均为 `np.fft.fft2(a47, norm='forward')`（`a47` 含 `np.inf`），与 [triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md](triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md) 中记录属于同类跨版本非有限值模式差异，仍为“待确认 / 环境差异”，不视为新 bug。完整命令与输出见报告 4.4、10.2.6 节和 [notes/command-log.md](notes/command-log.md)。
+两次运行退出码均为 0，21 个测试的两版本 `result.txt` 共 42 个全部为 `1`，无 error/traceback；FFT 运行生成 11 个 FFT API（b10 不代表 16 个全覆盖）。2 条候选差异均为 `np.fft.fft2(a47, norm='forward')`（`a47` 含 `np.inf`），与 [triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md](triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md) 中记录属于同类跨版本非有限值模式差异，2026-12-27 归因为已知上游实现变更/环境差异（PR #25536，非 bug），不视为新 bug。完整命令与输出见报告 4.4、10.2.6 节和 [notes/command-log.md](notes/command-log.md)。
 
 2026-12-26 交付前脱网复检：在全新容器、全新输出目录 `results/clean_env_check_20261226/`、`--network none` 下复跑官方示例、FFT 子集 b10 与固定轮次 3 轮 pilot（`baseline`、seed `20261225`、`-b 300`），三次退出码均为 0，测试数 21/21/32、invalid 均 0，两版本 `result.txt` 全部为 `1`，无 error/traceback；三项均未生成候选差异（固定轮次 pilot 审计 `unexpected_np_calls` 为空、`candidate_bug_rows=0`），不改变既有 65 条环境差异统计。命令、日志与结果见 [notes/command-log.md](notes/command-log.md) 和报告 10.2.6 节。
 

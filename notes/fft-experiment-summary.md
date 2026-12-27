@@ -83,16 +83,16 @@
 - 2.2.2 侧 `a377`：6 个 NaN、22 个 Inf；1.26.4 侧 `a377`：10 个 NaN、22 个 Inf；`real_close=False`、`imag_close=True`；第 0 行索引 1/3/5/7 在 2.x 为有限/零实部 + ±inf 虚部，在 1.26.4 为 `nan` 实部 + ±inf 虚部。
 - 最小复现：`np.fft.fft([0,0,0,0,0,0,np.inf,0])`；2.2.2/2.2.6/2.5.1/2.5.5 输出有限实部 + ±inf 虚部，1.26.4 输出 `nan` 实部 + ±inf 虚部；对 `norm=None/forward/backward/ortho` 均存在同类差异。
 - **NumPy 2.5.5 实际复核**：在隔离目录 `C:/Users/Len/AppData/Local/Temp/arraydiff-numpy255` 安装并运行 PyPI 最新稳定版 NumPy 2.5.5（`numpy.__version__ == '2.5.5'`，`numpy.__file__` 指向隔离目录）。最小复现输出与 2.2.x 一致；用保存的 `a157` 重新计算 `np.fft.fft(a157, norm="forward")`，结果与保存的 2.2.2 侧 `a377` 在 `np.array_equal(..., equal_nan=True)` 下逐元素完全一致，与 1.26.4 侧 `a377` 仍为 `real_close=False`、`imag_close=True`，NaN 数 6 vs 10、Inf 数 22 vs 22。
-- 结论：该差异不是旧版本已修复问题，最新稳定版 2.5.5 仍复现；2.0–2.5.5 共享 pocketfft submodule、1.26.4 使用旧 `_pocketfft.c`，疑似源于 2.0 的 pocketfft gufunc 重构（PR `numpy/numpy#25536`），但未做源码级逐调用验证，未找到 NumPy 上游直接对应的 issue。
-- 提交判断：**不建议直接作为 bug issue 提交**。输入含 `np.inf` 时 FFT 结果在数学上未定义，文档未承诺 NaN/Inf 传播模式，维护者很可能将其视为实现细节；若需要上游反馈，只适合考虑低优先级的文档/兼容性询问。当前不提交。
-- 记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`（状态：待确认；分类：未完全归因的环境差异（疑似 #25536））。后续默认生成策略建议过滤或单独标记含 `np.inf`/`np.nan` 的输入；该策略尚未改动官方 handler。
+- 结论：该差异不是旧版本已修复问题，最新稳定版 2.5.5 与预发布 2.6.0rc1 仍复现；2026-12-27 已核对 PR `numpy/numpy#25536`（2024-01-19 合并）：它把旧 C pocketfft 替换为 C++ `pocketfft_hdronly.h` 并改用 gufunc，版本边界为 1.26.4 旧 C `_pocketfft.c` vs 2.0.0+ C++ 实现（2.0–2.5.5 共享 pocketfft submodule commit `33ae5dc...`）；已实跑 2.2.2/2.2.6/2.5.1/2.5.5/2.6.0rc1 均为 2.x 模式。未找到 NumPy 上游专门报告该非有限值模式的 issue，文档未保证 NaN/Inf 传播；未做逐调用 NaN 传播追踪，但按已知上游实现变更/环境差异归类，不按 bug 计数。
+- 提交判断：**不建议直接作为 bug issue 提交**。输入含 `np.inf` 时 FFT 结果在数学上未定义，文档未承诺 NaN/Inf 传播模式；归类为已知上游实现变更/环境差异，当前不提交。
+- 记录：`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`（状态：已确认（已知上游实现变更/环境差异，非 bug）；分类：NumPy 2.0 PR #25536 C→C++ pocketfft/gufunc 变更）。后续默认生成策略建议过滤或单独标记含 `np.inf`/`np.nan` 的输入；该策略尚未改动官方 handler。
 
 ### 5.3 系统化 `out=` 契约探测（2026-12-24）
 
 - 新增固定 probe `scripts/fft_out_contract_probe.py`，覆盖 14 个 FFT 函数（`fft/ifft/rfft/irfft/hfft/ihfft/fft2/ifft2/rfft2/irfft2/fftn/ifftn/rfftn/irfftn`），每版本 178 个用例；结果分别为 `results/fft_out_contract/numpy_222.json`（Python 3.10.16）与 `results/fft_out_contract/numpy_255.json`（Python 3.12.9，隔离安装 NumPy 2.5.5）。
 - 2.5.5 基础有效 `out` 用例：14/14 个函数全部返回 `out`、共享内存、写入正确结果且与不传 `out` 数值一致；2.2.2 中 `hfft`/`ifft2`/`irfft2` 忽略 `out`（已确认 #30909，2.5.0 起修复）。
-- **待确认候选契约缺陷**：错误形状的 `out` 在未变换轴输入长度为 1 时被 ufunc 广播接受并写入错误形状（如 `x` 形状 `(1,3)`、`out` 形状 `(4,3)`、`np.fft.fft(x, axis=-1, out=out)` 返回 `out` 且 4 行均为结果广播副本，无 `ValueError`）。2.5.5 上 14/14 个 API 可复现，2.2.2 上 11/14 个（#30909 三个函数走忽略 `out` 路径）；源因为 `_raw_fft` 仅检查 `len(shape) != a.ndim or shape[axis] != n_out`，其余轴交给 ufunc 广播；2026-12-24 进一步隔离安装 NumPy 2.6.0rc1（178 用例结果 `results/fft_out_contract/numpy_260rc1.json`）实跑确认 14/14 仍复现，并检查 `main` commit `65f89ed8`（2026-12-23）源码仍未变化；未检索到直接对应上游 issue/PR（#33654 只处理空 axes，不触及此形状检查）；记录 `triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`（状态：已提交；分类：待确认/疑似真实 bug；已提交 numpy/numpy#33824，当前 open；截至 2026-12-26 共 2 条评论：2026-12-24 维护者 `ngoldbaum` 质疑 issue 文本疑似 AI 生成且缺少真实影响分析，2026-12-25 第三方用户 `yassinox-uz` 附议，未确认也未否认 bug；时间线中第三方 PR #33826、#33827 均已关闭未合并），issue 草稿见 `notes/issue-draft-fft-out-wrong-shape-broadcast.md`。
-- **同源次要数值错误**：多轴 `s` 且输入某个未变换轴长度为 1 时，`out` 形状匹配期望但数值与不传 `out` 不同（`x` 形状 `(1,3)`、`s=(4,5), axes=(0,1)`、`fftn`，`max_abs_diff=18.0`）；2.5.5 的 `fft2/ifft2/rfft2/fftn/ifftn/rfftn` 与 2.2.2 的 5 个（`ifft2` 忽略 out）复现，`irfft2/irfftn` 正确；上游 PR `#32973` 已合并 `main`（2026-11-16，晚于 2.5.5 发布），2.6.0rc1 实跑已不再复现（`max_abs_diff == 0.0`），确认为旧稳定版路径。
+- **已提交候选契约/形状校验问题**：错误形状的 `out` 在未变换轴输入长度为 1 时被 ufunc 广播接受并写入错误形状（如 `x` 形状 `(1,3)`、`out` 形状 `(4,3)`、`np.fft.fft(x, axis=-1, out=out)` 返回 `out` 且 4 行均为结果广播副本，无 `ValueError`）。2.5.5 上 14/14 个 API 可复现，2.2.2 上 11/14 个（#30909 三个函数走忽略 `out` 路径）；源因为 `_raw_fft` 仅检查 `len(shape) != a.ndim or shape[axis] != n_out`，其余轴交给 ufunc 广播；2026-12-24 进一步隔离安装 NumPy 2.6.0rc1（178 用例结果 `results/fft_out_contract/numpy_260rc1.json`）实跑确认 14/14 仍复现，并检查 `main` commit `65f89ed8`（2026-12-23）源码仍未变化；未检索到直接对应上游 issue/PR（#33654 只处理空 axes，不触及此形状检查）；记录 `triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`（状态：已提交、待上游确认；分类：API 契约/形状校验问题；已提交 numpy/numpy#33824，当前 open；截至 2026-12-26 共 2 条评论，维护者质疑 AI 文本/影响分析、第三方用户附议；第三方 PR #33826、#33827 均关闭未合并），issue 草稿见 `notes/issue-draft-fft-out-wrong-shape-broadcast.md`。2026-12-27 本地影响探测（`scripts/fft_out_wrong_shape_impact_probe.py`，24 用例，结果 `results/fft_out_contract/wrong_shape_impact_{222,251,255,260rc1}.json`）：2.2.2 接受 11 条、忽略 `out` 3 条，2.5.1/2.5.5/2.6.0rc1 均接受 14 条，全部与广播基线精确一致（`max_abs_diff=0.0`）、数值不一致 0、输入被修改 0、哨兵残留 0（2.2.2 的 3 个 #30909 用例外）；dtype 变体、多轴广播 `(1,1,3)→(2,4,3)`、非连续视图 `out` 视图外未改动；只读 `out`/错误被变换轴/不可广播未变换轴均抛错；共享内存别名用例结果正确但输入被覆盖。未观察到数值错误、越界写或内存破坏，故不再表述为“疑似真实 bug”，待上游判断是否属于设计行为。
+- **同源次要数值错误**：多轴 `s` 且输入某个未变换轴长度为 1 时，`out` 形状匹配期望但数值与不传 `out` 不同（`x` 形状 `(1,3)`、`s=(4,5), axes=(0,1)`、`fftn`，`max_abs_diff=18.0`）；2.5.5 的 `fft2/ifft2/rfft2/fftn/ifftn/rfftn` 与 2.2.2 的 5 个（`ifft2` 忽略 out）复现，`irfft2/irfftn` 正确；上游 PR `#32973` 已合并 `main`（2026-11-16，晚于 2.5.5 发布），2.6.0rc1 实跑已不再复现（`max_abs_diff == 0.0`），确认为旧稳定版路径；2026-12-27 影响探测在 2.2.2/2.5.1/2.5.5 复现 `max_abs_diff=18.0`、2.6.0rc1 为 `0.0`，与主错误形状广播路径分开记录。
 - **空 `axes=()`**：2.2.2 与 2.5.5 行为一致：`fft2/ifft2/fftn/ifftn` 返回输入本身（`r is x=True`，dtype 不变）并忽略 `out`；`rfft2/rfftn` 抛 `IndexError: list index out of range`；`irfft2/irfftn` 抛 `IndexError`；属已知上游问题（`#28890` 由 `#32973` 解决一半、`#33654` open），记录 `triage/20261224-numpy-222-255-fft-empty-axes-out.md`（状态：待确认/已知上游问题；未重复提交）。
 - 其他观察：非连续 `out`、只读 `out`、别名 `out=x`、dtype 提升/窄化均按预期或属于 safe cast/精度损失观察，详见 probe JSON 与 triage 备注。
 
@@ -140,7 +140,7 @@ PY
 | 含 FFT 测试数 | 183, 175, 161, 175, 152 | 169.20 ± 12.46 | 152–183 |
 | 覆盖 API 数 | 16, 16, 16, 16, 16 | 16.00 ± 0.00 | 16–16 |
 
-- 五次 b600 合计 913 个测试，均覆盖全部 16 个 FFT API；候选差异 5 条（每次 1 条），全部复核为 `np.inf` 输入下跨版本非有限值输出模式差异（有效但待确认，不是比较器误报），无效差异 0 条。
+- 五次 b600 合计 913 个测试，均覆盖全部 16 个 FFT API；候选差异 5 条（每次 1 条），全部复核为 `np.inf` 输入下跨版本非有限值输出模式差异（有效差异；2026-12-27 归因为已知上游实现变更/环境差异，PR #25536，非 bug），无效差异 0 条。
 - 与原始三次 b600 对比：统一比较器消除了 repeat2 的 `inf + finite*j` 比较器误报；在 5 次统一口径运行中不再出现无效差异，但 `np.inf` 输入的非有限值模式差异在较小预算下即可反复被检出（每次 1 条）。
 - 对新增 4 条 b600 候选（`ch_IICzp2aZ`、`ch_PPkjg02S`、`ch_59Vk6DYS`、`ch_LYHXmBKu`）及 b1800 的 3 条候选，均在 Docker 内重新用 NumPy 2.2.2 与 1.26.4 运行最小测试并比较 `result_arrays.npz`；用宿主隔离 NumPy 2.5.5 运行同一脚本，输出在 `np.allclose(rtol=1e-7, equal_nan=True)` 下均与 2.2.2 一致、与 1.26.4 不一致。复核产物位于 `results/l3plus_triage_20261224/`。
 
@@ -154,7 +154,7 @@ PY
 - b1800 的 3 条候选为 `ch_5dt2pNrB`（`fftn(a547, norm='forward')`）、`ch_UEMcYY26`（`fftn(a5219, norm='ortho', axes=(0,1,2,3), s=(4,3,8,8))`）、`ch_VcZkoE8x`（`fft(a6056, norm='forward')`）；输入均含 `np.inf`，复核结果见 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md` 补充章节。
 - LinAlg b10 预检（`l3plus_linalg_b10_pilot`，`ga_1lCCpaXK`）生成 21 个测试、1 个 `norm` API、无候选；正式 b600 对照生成 8 个 `np.linalg` API：`det`、`inv`、`matrix_power`、`matrix_rank`、`norm`、`pinv`、`solve`、`tensorinv`；4 个 invalid tests（`ch_0ASSy532`、`ch_u73laHkh`、`ch_BnWD0sBf`、`ch_IGmu9C5U`）在 a/b 两侧均触发 `Singular matrix`，不是跨版本差异，且未生成 `reports/bugs/`。该运行说明现有官方 LinAlg handler 子集可在相同 hook 与比较器下运行并得到 0 候选。
 - 新增磁盘占用约 264 MB（r2 30M、r3 29M、r4 33M、r5 28M、b1800 110M、LinAlg b600 31M、LinAlg b10 3.1M 及日志）。
-- 记录：7 条新增 L3+ 候选已补入 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`，状态仍为“待确认 / 环境差异”，未提交上游 issue。
+- 记录：7 条新增 L3+ 候选已补入 `triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md`，2026-12-27 归因为已知上游实现变更/环境差异（PR #25536，非 bug），未提交上游 issue。
 
 ### 7.3 默认 216 API 池 b600 重复对照（2026-12-25）
 
