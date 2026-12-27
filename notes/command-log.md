@@ -1868,3 +1868,51 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-fft-nonfinite
 - 与 L3+ 统一比较器 b600 ×5 基线（同配置、无 filter）相比：基线轮次 9.80±0.84、测试 182.60±14.22、候选 5/5（每次 1 条，全部为 `np.inf` 已知上游实现变更/环境差异）；本次单次 12 轮、220 tests、0 候选，方向一致但仅 n=1 无种子，不能作显著性/因果结论。
 - 静态审计与 filter 边界：169/220 个测试含 `np.inf` 字面量（多数在非 FFT 输入数组中），0 个含 `np.nan`；AST 映射多变量 `np.atleast_*` 创建结果后，2/4732 个 FFT 调用仍使用静态直接非有限输入，均在同一测试 `results/fft_nonfinite_filter_b600/ga_kCzmZQ0c/5/ch_f2dcRDiY/a/test_f2dcRDiY.py`：`a41 = np.full((9, 1), np.inf, dtype="float64")`，随后 `a97 = np.fft.fftn(a41, axes=(0,), norm='backward')`、`a98 = np.fft.rfft(a41, axis=0, norm='forward')`。原因是 filter 只在 FFT handler 选择输入变量时调用 `semantic_filter`，后续变异仍可把已选数组的创建语句改写为含 `np.inf` 的 `Full`（与 `ChangeOperator.mutate_array_create_once` 可替换创建 handler 的路径一致，具体变异轨迹未逐日志记录）；该测试 a/b 结果一致且未产生候选。因此 filter 不是全量保证，若要严格排除需在生成后审计或约束创建语句变异。
 - 统计口径：该次为策略验证性单次对照，不计入既有 37 次主统计/消融，不改变 65 条归因记录；新确认 bug 仍为 0。结果已同步到 `notes/fuzzer-mechanics.md` 6.16、`report/report.md` 8.4、`SUMMARY.md`、`README.md`、`notes/handoff.md`；当前仅文档更新，未提交、未推送。
+
+## 2026-12-27 FFT filter 生成后静态审计实现与验证（脱网、CPU、0 LLM 调用）
+
+- 目的：为 `ARRAYDIFF_FFT_NONFINITE_MODE=filter` 增加生成后静态审计，堵住“选变量时过滤后，后续变异又将创建语句改回 `np.full(..., np.inf)`”的漏网测试。新增 `scripts/arraydiff_subset_hook/fft_static_audit.py`（AST 审计 14 个 FFT transform/shift API 输入）与 `scripts/fft_static_audit_probe.py`（runner 集成探针），修改 `scripts/arraydiff_subset_hook/sitecustomize.py`（仅 `ARRAYDIFF_ENABLE_FFT=1` 且 `filter` 时内存包装 `DifferentPythonRunner.run`/`run_batch`）和 `scripts/fft_nonfinite_input_probe.py`（新增 11 项审计检查）；官方 artifact 未改动。
+- 语义：执行前审计生成代码，违规测试保留生成文件、不执行、不计 invalid（仍计入 GA 的 `test_count`）、不产生候选，向 `<run_dir>/fft_static_audit.jsonl` 写入违规详情并在 stderr 打印跳过信息；`dry_run=True` 不触发跳过。仅检测静态直接含 `np.inf`/`np.nan` 的创建/字面量输入，不识别运行时派生非有限值。
+- 确定性探测（容器 `/opt/conda/bin/python`，`PYTHONPATH=/hook`、`ARRAYDIFF_ENABLE_FFT=1`、`ARRAYDIFF_FFT_NONFINITE_MODE=filter`）：
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+MSYS_NO_PATHCONV=1 docker run --rm --network none \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts,target=/scripts,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_FFT_NONFINITE_MODE=filter \
+  --entrypoint bash arraydiff-numpy-222-1264:latest -c \
+  'cd /run && /opt/conda/bin/python /scripts/fft_nonfinite_input_probe.py' \
+  > results/fft_nonfinite_probe_post_audit.json
+```
+  结果：`checks=62`、`passed=true`、`failures=[]`（原 51 项 + 11 项审计检查）。
+- 既有 b600 结果只读重审（宿主 `-I`；只扫描生成测试，不改结果文件）：
+```bash
+/d/Python312/python.exe -I scripts/arraydiff_subset_hook/fft_static_audit.py \
+  results/fft_nonfinite_filter_b600 > results/fft_static_audit_b600_recheck.json
+```
+  结果：退出码 1（存在违规）；`files_with_violations=2`、`violations=4`，仅命中 `ga_kCzmZQ0c/5/ch_f2dcRDiY/{a,b}/test_f2dcRDiY.py`，每侧 2 处（`fft.fftn`、`fft.rfft`，输入 `a41`，定义行 7 `a41 = np.full((9, 1), np.inf, dtype="float64")`，调用行 10/11）。
+- runner 集成探针（容器内构造真实 `Chromosome`，在 filter 模式下模拟选变量后创建语句被改写，分别调用 `run_batch` 与 `run`）：
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm --network none \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts,target=/scripts,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_FFT_NONFINITE_MODE=filter \
+  --entrypoint bash arraydiff-numpy-222-1264:latest -c \
+  'cd /run && /opt/conda/bin/python /scripts/fft_static_audit_probe.py' \
+  > results/fft_static_audit_probe.json 2> results/fft_static_audit_probe.err
+```
+  结果：`INTEGRATION_PROBE_RC=0`、`passed=true`、`failures=[]`；生成 `a/test_AUDIT1.py`、`a/test_AUDIT2.py` 但无 `result.txt`，JSONL 2 条事件、1 个 `fft.fft`/`a_bad` 违规，stderr 两条 skipped 日志。
+- 1 轮离线 filter pilot（固定种子 `20261227`、`ARRAYDIFF_MAX_ROUNDS=1`、`--network none`，输出 `results/fft_static_audit_filter_pilot/`，日志 `results/fft_static_audit_filter_pilot_run.log`）：
+```bash
+mkdir -p results/fft_static_audit_filter_pilot
+MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-fft-static-audit-pilot \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_FFT=1 -e ARRAYDIFF_API_SUBSET=Fft \
+  -e ARRAYDIFF_COMPARE_FIX=1 -e ARRAYDIFF_FFT_NONFINITE_MODE=filter \
+  -e ARRAYDIFF_MAX_ROUNDS=1 -e ARRAYDIFF_SEED=20261227 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/fft_static_audit_filter_pilot,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 240 -i 4 -m 8 -r /target \
+  > results/fft_static_audit_filter_pilot_run.log 2>&1
+```
+  结果：退出码 0；启动日志含 `FFT non-finite input policy: filter` 与 `FFT post-generation static audit enabled`；`statistics.csv` 为 `round=1, time=37.2, max_pop=8, budget=240, test_count=16, invalid_test_count=0`；32 个生成测试文件、0 error/traceback、0 次审计跳过（无 `fft_static_audit.jsonl`）。
+- 校验与文档：`py_compile` 通过、`git diff --check` 退出码 0；同步更新 `README.md`、`report/report.md`、`SUMMARY.md`、`notes/fft-experiment-summary.md`、`notes/fuzzer-mechanics.md`、`notes/handoff.md`、`triage/20261224-numpy-222-1264-fft-inf-nan-pattern.md` 与本日志。边界：仅静态直接非有限输入，不识别运行时派生值；加入审计后的 b600 未重跑；新确认 bug 仍为 0；无 LLM/GPU 调用。当前改动尚未提交、尚未推送，不计入既有 37 次统计。

@@ -6,6 +6,7 @@ import os
 import random
 
 import fft_handlers
+import fft_static_audit
 from chromosome.basic import ArrayVariable, ArrayVariableManager, Creation, DType
 from chromosome.create_array import AtLeast2D, CreateArray, Full
 from chromosome.scalar import INF, NAN
@@ -205,6 +206,126 @@ def main():
         code_default = handler_default.get_code("np") if handler_default.is_satisfied() else ""
         check(MARK in code_default, "default mode should mark non-finite input", failures)
         samples["default_mark"] = code_default
+
+        audit_cases = [
+            (
+                "audit_direct_inf",
+                'a_bad = np.full((2, 2), np.inf, dtype="float64")\n'
+                "a_out = np.fft.fft2(a_bad)\n",
+                1,
+                "fft.fft2",
+                "a_bad",
+            ),
+            (
+                "audit_direct_nan",
+                'a_bad = np.array([np.nan], dtype="float64")\n'
+                "a_out = np.fft.fft(a_bad)\n",
+                1,
+                "fft.fft",
+                "a_bad",
+            ),
+            (
+                "audit_finite",
+                'a_ok = np.zeros((4,), dtype="float64")\n'
+                "a_out = np.fft.rfft(a_ok)\n",
+                0,
+                None,
+                None,
+            ),
+            (
+                "audit_unrelated_inf",
+                'a_bad = np.full((2,), np.inf, dtype="float64")\n'
+                'a_ok = np.zeros((4,), dtype="float64")\n'
+                "a_out = np.fft.fft(a_ok)\n",
+                0,
+                None,
+                None,
+            ),
+            (
+                "audit_fixed_multiple_finite_sibling",
+                "a_fin, a_bad = np.atleast_1d([1.0], [np.inf])\n"
+                "a_out = np.fft.fft(a_fin)\n",
+                0,
+                None,
+                None,
+            ),
+            (
+                "audit_fixed_multiple_bad_sibling",
+                "a_fin, a_bad = np.atleast_1d([1.0], [np.inf])\n"
+                "a_out = np.fft.fft(a_bad)\n",
+                1,
+                "fft.fft",
+                "a_bad",
+            ),
+            (
+                "audit_reassigned_finite",
+                'a_bad = np.full((2,), np.inf, dtype="float64")\n'
+                'a_bad = np.zeros((2,), dtype="float64")\n'
+                "a_out = np.fft.fft(a_bad)\n",
+                0,
+                None,
+                None,
+            ),
+            (
+                "audit_inside_run_np",
+                "def run_np():\n"
+                '    a_bad = np.full((2,), np.inf, dtype="float64")\n'
+                "    return np.fft.fft(a_bad)\n"
+                "def test_np():\n"
+                "    run_np()\n",
+                1,
+                "fft.fft",
+                "a_bad",
+            ),
+            (
+                "audit_fftfreq_source",
+                "a_freq = np.fft.fftfreq(8, d=1.0)\n"
+                "a_out = np.fft.fft(a_freq)\n",
+                0,
+                None,
+                None,
+            ),
+            (
+                "audit_direct_literal_arg",
+                "a_out = np.fft.fft(np.array([np.inf]))\n",
+                1,
+                "fft.fft",
+                "np.array([np.inf])",
+            ),
+            (
+                "audit_keyword_arg",
+                'a_bad = np.full((2,), np.inf, dtype="float64")\n'
+                "a_out = np.fft.fft(a=a_bad)\n",
+                1,
+                "fft.fft",
+                "a_bad",
+            ),
+        ]
+        for case_name, audit_code, expected_count, expected_api, expected_input in audit_cases:
+            checks += 1
+            violations = fft_static_audit.audit_generated_code(audit_code)
+            if len(violations) != expected_count:
+                failures.append(
+                    f"{case_name} expected {expected_count} violations, got {len(violations)}"
+                )
+                continue
+            if expected_count:
+                if violations[0].get("api") != expected_api:
+                    failures.append(
+                        f"{case_name} expected api {expected_api}, got {violations[0].get('api')}"
+                    )
+                if violations[0].get("input") != expected_input:
+                    failures.append(
+                        f"{case_name} expected input {expected_input}, got {violations[0].get('input')}"
+                    )
+        samples["audit_direct_inf"] = fft_static_audit.audit_generated_code(
+            'a_bad = np.full((2, 2), np.inf, dtype="float64")\n'
+            "a_out = np.fft.fft2(a_bad)\n"
+        )
+        samples["audit_fixed_multiple_bad_sibling"] = fft_static_audit.audit_generated_code(
+            "a_fin, a_bad = np.atleast_1d([1.0], [np.inf])\n"
+            "a_out = np.fft.fft(a_bad)\n"
+        )
     finally:
         set_mode(previous_mode)
 

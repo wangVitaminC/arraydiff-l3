@@ -58,7 +58,7 @@ flowchart TB
 - 校验官方 Zenodo v2 artifact：2,771,009 个文件与清单匹配，54 个代码文件中 53 个与 Docker 镜像一致。
 - 加载并运行官方预构建镜像 `arraydiff-numpy-222-1264:latest`，完成 3 组官方示例和典型差异 NumPy-27902 核验。
 - 在全新容器、全新输出目录完成干净环境复现检查：2026-12-24 官方示例和 FFT b10 冒烟均通过，FFT 检查发现 2 条与既有记录同类的 `fft2(np.inf)` 候选差异（后经源码级核对为已知上游实现变更/环境差异，非 bug）；2026-12-26 以 `--network none` 复检官方示例、FFT b10 与固定轮次 3 轮 pilot 均通过（0 invalid、0 候选、无 error/traceback）。
-- 新增 16 个 FFT handler（1D/2D/N-D 正逆变换、实数变换、shift、freq）及可选的非有限值比较器修复；2026-12-27 起 hook 支持 `ARRAYDIFF_FFT_NONFINITE_MODE=off|mark|filter`（默认 `mark`，标记静态含 `np.inf`/`np.nan` 的 FFT 输入；`filter` 可排除），并完成 1 次 filter b600 离线对照（12 轮、220 tests、0 invalid、0 候选、16/16 API；静态审计发现 1 个测试仍有 2 个非有限输入 FFT 调用，filter 仅在选变量时生效），历史批次统计口径不变。
+- 新增 16 个 FFT handler（1D/2D/N-D 正逆变换、实数变换、shift、freq）及可选的非有限值比较器修复；2026-12-27 起 hook 支持 `ARRAYDIFF_FFT_NONFINITE_MODE=off|mark|filter`（默认 `mark`，标记静态含 `np.inf`/`np.nan` 的 FFT 输入；`filter` 可排除），并完成 1 次 filter b600 离线对照（12 轮、220 tests、0 invalid、0 候选、16/16 API；事后静态审计发现 1 个测试仍有 2 个非有限输入 FFT 调用，filter 仅在选变量时生效）。随后为 `filter` 加入生成后 AST 静态审计：执行前发现生成测试仍含静态非有限 FFT 输入则跳过执行并写入 `<run_dir>/fft_static_audit.jsonl`（保留生成文件，不计 invalid 仍计入 `test_count`）；新增 62 项确定性探测、runner 集成探针和 1 轮离线 pilot（16 tests、0 invalid、0 跳过），历史批次统计口径不变。
 - 完成 1 次 b100、3 次独立 b600 主实验；三次 b600 均覆盖 16/16 个 FFT API。
 - 完成 L3+ 增强实验：统一比较器 b600 ×5（含 repeat3）、b1800 FFT 和 LinAlg b600 对照；L3+ 新增 7 条候选全部复核为同类 `np.inf` 非有限值模式差异。
 - 完成 3 次默认 216 API 池 b600 重复对照：测试数 288.00 ± 29.44、覆盖官方清单均值 201.0/214 个 API 名（93.9%，并集 203/214），候选差异 2/3/0 共 5 条（去重 3 类：`np.delete` #28824、`np.diagflat` #16477/#27783 为 1.26.4 已知上游问题；`np.trunc` 为 NumPy 2.1 有意 API 变更），无无效差异。
@@ -98,7 +98,8 @@ flowchart TB
 | [scripts/run_ablation_experiments.sh](scripts/run_ablation_experiments.sh) | 600 秒离线机制消融脚本（`RANDOM`、`no_semantic`、`no_custom_fitness`，均 `--network none`；支持可选 `ARRAYDIFF_SEED`） |
 | [scripts/fft_out_contract_probe.py](scripts/fft_out_contract_probe.py) | 178 个固定用例的 FFT `out=` 契约探测 |
 | [scripts/fft_out_wrong_shape_impact_probe.py](scripts/fft_out_wrong_shape_impact_probe.py) | 24 用例 FFT 错误形状 `out` 数值影响探测（2026-12-27） |
-| [scripts/fft_nonfinite_input_probe.py](scripts/fft_nonfinite_input_probe.py) | FFT 非有限输入 `off`/`mark`/`filter` 策略 51 项确定性探测（2026-12-27） |
+| [scripts/fft_nonfinite_input_probe.py](scripts/fft_nonfinite_input_probe.py) | FFT 非有限输入 `off`/`mark`/`filter` 策略及生成后静态审计 62 项确定性探测（2026-12-27） |
+| [scripts/fft_static_audit_probe.py](scripts/fft_static_audit_probe.py) | `filter` 生成后静态审计 runner 集成探针（生成文件保留、跳过执行、JSONL 日志，2026-12-27） |
 | [scripts/fft_param_diff_probe.py](scripts/fft_param_diff_probe.py) | FFT 参数差异探测 |
 | [scripts/llm_pilot_migrate.py](scripts/llm_pilot_migrate.py) | LLM 需求迁移最小试点（单提示词、结构化 JSON、支持 `--pairs` 精确重跑、dry-run/汇总；key 仅从环境变量读取） |
 | [scripts/llm_pilot_to_fuzzer.py](scripts/llm_pilot_to_fuzzer.py) | 冻结试点输出 → handler 选择 spec（参考/共识）、离线 AST 审计（allowlist 含官方 `Empty` 的 `np.empty`）与对比汇总 |
@@ -345,7 +346,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-main-fft-b600 \
   arraydiff-numpy-222-1264 -b 600 -i 6 -m 16 -r /target > results/main_fft_subset_b600_run.log 2>&1
 ```
 
-运行开启比较器修复的重复实验，在命令中加入 `-e ARRAYDIFF_COMPARE_FIX=1`（完整命令见 [report/report.md](report/report.md) 第 10.2.2 节）。2026-12-27 起 hook 默认使用 `ARRAYDIFF_FFT_NONFINITE_MODE=mark`，对静态创建代码中直接含 `np.inf`/`np.nan` 的 FFT 输入在生成语句末尾追加 `# fft_nonfinite_input`；如需在生成时排除这些变量，加入 `-e ARRAYDIFF_FFT_NONFINITE_MODE=filter`，设为 `off` 可关闭。该策略没有回填到既有主实验/消融结果，也不改变 65 条 `np.inf` 归因记录。运行 L3+ 增强批次（约 83 分钟，含 4×b600 FFT、b1800 FFT 和 LinAlg b600 对照）：
+运行开启比较器修复的重复实验，在命令中加入 `-e ARRAYDIFF_COMPARE_FIX=1`（完整命令见 [report/report.md](report/report.md) 第 10.2.2 节）。2026-12-27 起 hook 默认使用 `ARRAYDIFF_FFT_NONFINITE_MODE=mark`，对静态创建代码中直接含 `np.inf`/`np.nan` 的 FFT 输入在生成语句末尾追加 `# fft_nonfinite_input`；如需在生成时排除这些变量，加入 `-e ARRAYDIFF_FFT_NONFINITE_MODE=filter`，设为 `off` 可关闭；`filter` 模式下同时启用生成后静态审计（见 `scripts/arraydiff_subset_hook/fft_static_audit.py`），执行前若生成测试仍含静态直接非有限 FFT 输入（包括选变量后创建语句被后续变异改写的情况），则保留生成文件但跳过执行并在 `<run_dir>/fft_static_audit.jsonl` 记录违规。该策略没有回填到既有主实验/消融结果，也不改变 65 条 `np.inf` 归因记录。运行 L3+ 增强批次（约 83 分钟，含 4×b600 FFT、b1800 FFT 和 LinAlg b600 对照）：
 
 ```bash
 cd "D:/paper reproduction/arraydiff-l3"

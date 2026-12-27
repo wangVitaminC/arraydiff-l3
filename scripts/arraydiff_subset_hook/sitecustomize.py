@@ -189,6 +189,113 @@ def _install_bench_trace(trace_path):
     )
 
 
+def _install_fft_static_audit(fft_static_audit):
+    import json
+
+    import chromosome.runner as runner_mod
+
+    runner_cls = runner_mod.DifferentPythonRunner
+    if getattr(runner_cls.run, "_arraydiff_fft_static_audit", False):
+        return
+
+    original_run = runner_cls.run
+    original_run_batch = runner_cls.run_batch
+
+    def audit_chromosome(chromosome, lib_names):
+        lib = "np" if "np" in lib_names else next(iter(lib_names), "np")
+        code = chromosome.statements.get_code(lib)
+        return lib, fft_static_audit.audit_generated_code(code)
+
+    def record_violations(runner, lib, file_name, rs, sub_dir, violations):
+        event = {
+            "lib": lib,
+            "file_name": file_name,
+            "rs": rs,
+            "sub_dir": os.path.relpath(sub_dir, runner.run_dir),
+            "violations": violations,
+        }
+        log_path = os.path.join(runner.run_dir, "fft_static_audit.jsonl")
+        try:
+            with open(log_path, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps(event, ensure_ascii=False, default=str) + "\n")
+        except Exception as exc:
+            print(
+                f"[arraydiff-hook] WARN FFT static audit log failed: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
+        print(
+            f"[arraydiff-hook] FFT static audit skipped test {rs}: "
+            f"{len(violations)} non-finite FFT input call(s)",
+            file=sys.stderr,
+            flush=True,
+        )
+
+    def skipped_result(runner, sub_dir, file_name, rs):
+        result = runner_mod.RunnerResult(sub_dir, file_name, True, None, -1, {}, rs, None)
+        result.lib_names = dict(runner.lib_names)
+        result.create = None
+        result.nan_arrays = []
+        return result
+
+    def prepare_and_skip(runner, chromosome, rs, lib, violations):
+        base_package, create_line_map, file_name, rs2, sub_dir, sub_dir_a, sub_dir_b, var_name_map = (
+            runner.prepare_file_to_execute(chromosome, rs)
+        )
+        record_violations(runner, lib, file_name, rs2, sub_dir, violations)
+        return skipped_result(runner, sub_dir, file_name, rs2)
+
+    def audited_run(self, chromosome, dry_run=False, rs=None):
+        if dry_run or not hasattr(chromosome, "statements"):
+            return original_run(self, chromosome, dry_run=dry_run, rs=rs)
+        try:
+            lib, violations = audit_chromosome(chromosome, self.lib_names)
+        except Exception as exc:
+            print(
+                f"[arraydiff-hook] WARN FFT static audit failed: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
+            violations = []
+        if not violations:
+            return original_run(self, chromosome, dry_run=dry_run, rs=rs)
+        return prepare_and_skip(self, chromosome, rs, lib, violations)
+
+    def audited_run_batch(self, chromosomes, rss=None):
+        if rss is None:
+            rss = [None for _ in chromosomes]
+        results = [None for _ in chromosomes]
+        to_run = []
+        to_run_indices = []
+        to_run_rss = []
+        for index, (chromosome, rs) in enumerate(zip(chromosomes, rss)):
+            try:
+                lib, violations = audit_chromosome(chromosome, self.lib_names)
+            except Exception as exc:
+                print(
+                    f"[arraydiff-hook] WARN FFT static audit failed: {exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                violations = []
+            if violations:
+                results[index] = prepare_and_skip(self, chromosome, rs, lib, violations)
+            else:
+                to_run.append(chromosome)
+                to_run_indices.append(index)
+                to_run_rss.append(rs)
+        if to_run:
+            clean_results = original_run_batch(self, to_run, to_run_rss)
+            for index, result in zip(to_run_indices, clean_results):
+                results[index] = result
+        return results
+
+    audited_run._arraydiff_fft_static_audit = True
+    audited_run_batch._arraydiff_fft_static_audit = True
+    runner_cls.run = audited_run
+    runner_cls.run_batch = audited_run_batch
+
+
 def _install_hooks():
     tokens = _subset_tokens()
     spec_classes, spec_path = _llm_spec_classes()
@@ -307,6 +414,17 @@ def _install_hooks():
         FftFreq = fft_handlers.FftFreq
         FftRealFreq = fft_handlers.FftRealFreq
         nonfinite_mode = fft_handlers.fft_nonfinite_mode()
+        if nonfinite_mode == "filter":
+            try:
+                import fft_static_audit
+            except ImportError as exc:
+                print(
+                    f"[arraydiff-hook] ERROR loading FFT static audit: {exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                raise
+            _install_fft_static_audit(fft_static_audit)
 
     original = base.AddHandlers
 
@@ -365,6 +483,12 @@ def _install_hooks():
             file=sys.stderr,
             flush=True,
         )
+        if nonfinite_mode == "filter":
+            print(
+                "[arraydiff-hook] FFT post-generation static audit enabled",
+                file=sys.stderr,
+                flush=True,
+            )
     if spec_classes is not None:
         print(
             f"[arraydiff-hook] LLM spec exact handler filter active: {sorted(spec_classes)}",
