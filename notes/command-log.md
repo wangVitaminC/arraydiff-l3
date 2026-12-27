@@ -1360,7 +1360,7 @@ done
 
 - #33824：`state=open`、labels/assignees/milestone 为空、`comments=2`、创建 `2026-12-24T09:02:04Z`、`updated_at=2026-12-25T11:29:01Z`；时间线无关闭、重开或标签事件。评论为：
   - 维护者 `ngoldbaum`（`2026-12-24T14:21:52Z`）：“The issue text appears to be AI-generated and there is no analysis about real-world impact.”
-  - 第三方用户 `yassinox-uz`（`2026-12-25T11:27:50Z`）：“Indeed, well spotted.”（附议，非维护者确认）
+  - 第三方用户 `yassinox-uz`（`2026-12-25T11:27:50Z`）：“Indeed, well spotted.”（同意维护者上述批评，非维护者确认）
 - 关联 PR：时间线出现两个第三方 PR，均已关闭未合并：
   - #33826（`ege-arhan`，`BUG: Validate full output shape in numpy.fft`）：`2026-12-24T11:56:00Z` 创建、`11:59:35Z` 关闭；`jorenham` 评论未人工审核并引用 NumPy AI policy。
   - #33827（`FaazAbidi`，`BUG: fft: check the full shape of the out argument`）：`2026-12-24T12:03:26Z` 创建、`14:20:23Z` 关闭；`ngoldbaum` 评论 “Please don’t open PRs for issues that have not yet had a maintainer comment on them”。
@@ -1483,7 +1483,7 @@ done
     -H 'Accept: application/vnd.github+json' \
     'https://api.github.com/repos/numpy/numpy/issues/33824/comments?per_page=100'
   ```
-- 结果：`state=open`、`comments=2`、`labels=[]`、`updated_at=2026-12-25T11:29:01Z`；评论仍为 `ngoldbaum` 2026-12-24 质疑 AI 文本/缺影响分析，以及第三方 `yassinox-uz` 2026-12-25 附议，无新评论、无维护者确认。
+- 结果：`state=open`、`comments=2`、`labels=[]`、`updated_at=2026-12-25T11:29:01Z`；评论仍为 `ngoldbaum` 2026-12-24 质疑 AI 文本/缺影响分析，以及第三方 `yassinox-uz` 2026-12-25 同意维护者上述批评，无新评论、无维护者确认。
 - 更新 `notes/handoff.md`：记录回复草稿已修订（`551e753`）并推送但未发布，修正“当前改动尚未提交 git”的过期表述；下一步是否发布回复仍待用户明确确认。
 - 本次未发布 GitHub 公开评论、未调用 LLM API、未改代码、未提交/推送文档改动。
 - 2026-12-26 用户决定暂不发布 #33824 回复；同步更新草稿状态、`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md` 与 `notes/handoff.md`，保留本地草稿，仍未发布公开评论。
@@ -1953,3 +1953,10 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-fft-static-au
 ## 2026-12-27 文档收尾修正推送记录
 
 - `6a4a77c` `Correct skipped result count wording`：修正 `report/report.md` 8.5 节 audited b600 跳过测试的 `result.txt` 缺少数表述（a/b 各缺 2 个）；首次推送因网络连接超时失败，重试 `git push origin main` 成功（`6454706..6a4a77c`）。
+
+
+## 2026-12-27 #33824 只读复查与第三方评论表述修正
+
+- 只读复查：GitHub API 请求超时；改用 `curl -4 -sS -L --max-time 25 https://github.com/numpy/numpy/issues/33824 -o ...` 获取 issue HTML（HTTP 200）并解析页面内嵌 JSON：`state=OPEN`、`labels=[]`、`comments=2`、`updated_at=2026-12-25T11:29:01Z`；评论为维护者 `ngoldbaum`（2026-12-24）质疑 AI 文本/缺影响分析，第三方用户 `yassinox-uz`（2026-12-25）“Indeed, well spotted.”；PR #33826/#33827 均 `CLOSED`；时间线第 3 条为本仓库 commit 引用（非上游新活动）。未发布任何 GitHub 评论。
+- 表述修正：将 `README.md`、`SUMMARY.md`、`report/report.md`、`notes/handoff.md`、`notes/fft-experiment-summary.md`、`notes/issue-draft-fft-out-wrong-shape-broadcast.md`、`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md` 与本文件中“第三方用户附议”之类含糊表述改为第三方用户同意维护者关于 AI 文本/缺影响分析的批评（非维护者确认，也不是对 issue 技术主张的支持）。
+- 边界：仅文档表述修正，无 LLM/GPU 调用、无实验数据改动、未改官方 artifact；未修改上游 issue。

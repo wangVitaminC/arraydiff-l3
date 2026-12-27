@@ -172,7 +172,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/envs/py_310_numpy_222
 
 - 复查方式：通过备用 GitHub API 地址 `curl --resolve api.github.com:443:140.82.112.5 ...` 抓取 issue #33824、comments、timeline 以及 PR #33826/#33827 与其 comments；API 快照见 `results/upstream_issue_33824_20261226/`（gitignored）。
 - issue 状态：仍为 `open`，labels、assignees、milestone 为空，创建于 `2026-12-24T09:02:04Z`，`updated_at=2026-12-25T11:29:01Z`，`comments=2`；时间线无关闭、重开或标签事件。
-- 评论：除 2026-12-24 维护者 `ngoldbaum` 的质疑评论外，2026-12-25T11:27:50Z 新增第三方用户 `yassinox-uz` 附议：“Indeed, well spotted.”；该评论不是维护者确认。
+- 评论：除 2026-12-24 维护者 `ngoldbaum` 的质疑评论外，2026-12-25T11:27:50Z 新增第三方用户 `yassinox-uz` 评论“Indeed, well spotted.”，实际是同意维护者上述关于 AI 文本/缺影响分析的批评，不是对 issue 技术主张的支持，也不是维护者确认。
 - 关联 PR：时间线显示两个第三方 PR，均已关闭且未合并：
   - #33826（`ege-arhan`，`BUG: Validate full output shape in numpy.fft`）：`2026-12-24T11:56:00Z` 创建，`11:59:35Z` 关闭；`jorenham` 提示未人工审核并引用 NumPy AI policy。
   - #33827（`FaazAbidi`，`BUG: fft: check the full shape of the out argument`）：`2026-12-24T12:03:26Z` 创建，`14:20:23Z` 关闭；`ngoldbaum` 评论 “Please don’t open PRs for issues that have not yet had a maintainer comment on them”。
@@ -191,4 +191,4 @@ MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/envs/py_310_numpy_222
   - `out` 与输入共享内存（`alias_base[:1]` 作为输入、`alias_base` 作为 `out`）：返回结果仍与广播基线精确一致，但由于输入/输出共享内存，输入数组被写入（`input_changed=True`）；这是调用方显式别名导致的内存覆盖，不是 FFT 数值计算错误，主 14 个无别名用例输入被修改数均为 0。
   - 对照 `nontrivial_s_size1_axis_out_control`（`x` `(1,3)`、`s=(4,5), axes=(0,1)`、`out` `(4,5)`）：2.2.2 / 2.5.1 / 2.5.5 的 `max_abs_diff=18.0`，2.6.0rc1 已为 `0.0`；该数值错误属于 PR #32973 修复的旧稳定版路径，与本条主错误形状广播路径分开记录。
 - **影响结论与状态**：在本场景（`x` 形状 `(1,3)`、`out` 形状 `(4,3)`/`(2,4,3)` 等、含 dtype/非连续视图变体）中，主错误形状广播路径只产生正确 FFT 结果的广播副本，**未观察到数值错误、越界写、哨兵残留或内存破坏**。因此本条归类为 **API 契约/形状校验问题（静默接受并写入不符合“appropriate shape”契约的错误形状 `out`，可能掩盖调用方 shape 假设）**，而非已观察到的数值缺陷；待上游维护者判断是否属于有意 ufunc 广播/设计行为。状态保持“已提交、等待上游确认”，不宣称已确认 bug；第三方 PR #33826/#33827 仍不计入本项目贡献。
-- **上游状态口径**：本轮（2026-12-27）未能重新抓取 GitHub API（网络超时/受限），不更新上游 issue 最新状态；仍以截至 2026-12-26 的记录为准（open、无 labels、comments=2，维护者质疑文本与影响分析，第三方用户附议；关联 PR 均关闭未合并）。本地影响分析结果仅为内部核实，不自动发布回复。
+- **上游状态口径**：2026-12-26 的 API 复查记录为 open、无 labels、comments=2、updated_at=2026-12-25T11:29:01Z；2026-12-27 只读复查 GitHub issue HTML（GitHub API 请求超时）确认状态未变：open、无 labels、comments=2，维护者质疑文本与影响分析，第三方用户评论“Indeed, well spotted.”实为同意维护者上述批评（非维护者确认）；关联 PR #33826/#33827 均关闭未合并。本地影响分析结果仅为内部核实，不自动发布回复。
