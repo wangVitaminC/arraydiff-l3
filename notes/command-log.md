@@ -1961,3 +1961,14 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-fft-static-au
 - 表述修正：将 `README.md`、`SUMMARY.md`、`report/report.md`、`notes/handoff.md`、`notes/fft-experiment-summary.md`、`notes/issue-draft-fft-out-wrong-shape-broadcast.md`、`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md` 与本文件中“第三方用户附议”之类含糊表述改为第三方用户同意维护者关于 AI 文本/缺影响分析的批评（非维护者确认，也不是对 issue 技术主张的支持）。
 - 边界：仅文档表述修正，无 LLM/GPU 调用、无实验数据改动、未改官方 artifact；未修改上游 issue。
 - 提交与推送：`c0eeba7` `Clarify #33824 third-party comment wording`，`git push origin main` 成功（`f2b8397..c0eeba7`）。
+
+
+## 2026-12-27 发布 #33824 回复
+
+- 依据：用户明确指示“发布 #33824 回复草稿”，仅发布该条回复；未执行其他外部写操作。
+- 草稿核对：从 `notes/issue-draft-fft-out-wrong-shape-broadcast.md` 提取 markdown 草稿正文（1497 字符、7 行）。
+- 发布前检查：`gh` CLI 未安装；通过 `git credential fill`（`protocol=https`、`host=github.com`，Git Credential Manager）读取凭据到进程内存，未输出或保存 token；直接 GitHub API GET `https://api.github.com/user` 返回 HTTP 200、login `wangVitaminC`（id 220807089）；GET `https://api.github.com/repos/numpy/numpy/issues/33824` 与 comments 返回 `state=open`、`labels=[]`、`comments=2`、`locked=false`，评论内容与 2026-12-27 只读复查一致。直接 `curl -4 https://api.github.com/rate_limit` 返回 HTTP 200（未使用 IP 固定）。
+- 发布请求：`POST https://api.github.com/repos/numpy/numpy/issues/33824/comments`，请求体 `{"body": <本地草稿正文>}`，`Accept: application/vnd.github+json`、`X-GitHub-Api-Version: 2022-11-28`；返回 HTTP 201，comment id `8114234529`，`html_url=https://github.com/numpy/numpy/issues/33824#issuecomment-8114234529`，`created_at=2026-12-27T06:51:24Z`，user `wangVitaminC`，返回正文与本地草稿逐字一致（`body_matches_draft=True`）。响应摘要（不含凭据）保存到 gitignored 的 `results/issue_33824_comment_post_result.json`。
+- 发布后复核：GET issue/comments 返回 `state=open`、`labels=[]`、`comments=3`、`updated_at=2026-12-27T06:51:24Z`、`locked=false`；第 3 条为本项目回复，尚无维护者后续回应。未宣称已确认新 bug（新确认 bug 数仍为 0）。
+- 文档同步：`notes/issue-draft-fft-out-wrong-shape-broadcast.md`（标题/状态/发布记录）、`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`、`notes/handoff.md`、`notes/fft-experiment-summary.md`、`notes/fuzzer-mechanics.md`、`report/report.md`、`README.md`、`SUMMARY.md` 与本日志；同步修正“回复未发布”的过期状态并保留历史复查快照说明。
+- 校验：`git diff --check` 退出码 0；文档改动在任务结束时尚未提交、尚未推送。无 LLM/GPU 调用，未修改实验数据或官方 artifact。

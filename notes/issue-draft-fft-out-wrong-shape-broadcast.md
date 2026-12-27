@@ -1,6 +1,6 @@
 # Upstream issue draft: FFT `out` wrong shape broadcast
 
-- 状态：已于 2026-12-24 提交为 numpy/numpy#33824（当前 open；截至 2026-12-26 无 labels、comments=2：2026-12-24 维护者 `ngoldbaum` 质疑 issue 文本疑似 AI 生成且缺少真实影响分析，2026-12-25 第三方用户 `yassinox-uz` 评论“Indeed, well spotted.”，同意维护者上述批评（非维护者确认），未确认也未否认 bug；时间线中第三方 PR [numpy/numpy#33826](https://github.com/numpy/numpy/pull/33826) 因 NumPy AI policy 被关闭、[numpy/numpy#33827](https://github.com/numpy/numpy/pull/33827) 因维护者要求先等待维护者评论而被关闭，均未合并）。2026-12-27 本地影响探测未观察到数值错误/越界，triage 分类更新为 API 契约/形状校验问题（待上游确认）；回复草稿仍未发布。
+- 状态：已于 2026-12-24 提交为 numpy/numpy#33824（当前 open、无 labels、comments=3：2026-12-24 维护者 `ngoldbaum` 质疑 issue 文本疑似 AI 生成且缺少真实影响分析，2026-12-25 第三方用户 `yassinox-uz` 评论“Indeed, well spotted.”，同意维护者上述批评（非维护者确认），2026-12-27T06:51:24Z 本项目已按用户确认发布英文回复（comment 8114234529，尚无维护者后续回应），未确认也未否认 bug；时间线中第三方 PR [numpy/numpy#33826](https://github.com/numpy/numpy/pull/33826) 因 NumPy AI policy 被关闭、[numpy/numpy#33827](https://github.com/numpy/numpy/pull/33827) 因维护者要求先等待维护者评论而被关闭，均未合并）。2026-12-27 本地影响探测未观察到数值错误/越界，triage 分类更新为 API 契约/形状校验问题（待上游确认）；回复已发布。
 - Issue 链接：https://github.com/numpy/numpy/issues/33824
 - 目标仓库：`numpy/numpy`
 - 对应 triage：`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`
@@ -113,9 +113,9 @@ The validation does not check the untransformed axes against the expected result
 - On 2.6.0rc1, with default axes for 2-D/N-D transforms and the same `x` `(1, 3)` / `out` `(4, 3)`, `fft2`, `ifft2`, `rfft2`, `fftn`, `ifftn`, and `rfftn` return a new `(1, 3)` array while also writing into `out` (`r is out` is `False`); with `axes=(1,)` they return `out` with shape `(4, 3)`. `irfft2` and `irfftn` return `out` shaped `(4, 4)` in both cases. This appears to be the same validation gap combined with the N-D `out` handling.
 - This is separate from open PR #33654 (empty `axes` handling); its current diff only changes `_cook_nd_args` and does not touch this shape validation.
 
-## 建议回复草稿（修订版，未发布，待用户确认）
+## 已发布回复（修订版，2026-12-27 发布）
 
-> 状态：**未发布**。2026-12-26 用户决定暂不发布，草稿保留；截至 2026-12-26 的 issue 状态为 open、comments=2；本回复仅在本地修订，不自动发布，也不代表维护者已要求补充信息。若未来决定发布，请重新查看最新评论，由提交者从 GitHub 网页手动发布；披露句按实际情况保留或调整。
+> 状态：**已发布**。2026-12-27T06:51:24Z 由 `wangVitaminC` 通过 GitHub API 发布为 [comment 8114234529](https://github.com/numpy/numpy/issues/33824#issuecomment-8114234529)；发布前复核 issue 为 open、无 labels、comments=2，发布后为 open、无 labels、comments=3（尚无维护者后续回应）。以下正文与已发布内容逐字一致；API 响应摘要见 `results/issue_33824_comment_post_result.json`（gitignored）。
 
 ```markdown
 Fair point about the original issue not explaining impact. I rechecked this on NumPy 2.5.5 and 2.6.0rc1 with the 178-case `out=` probe.
@@ -127,7 +127,7 @@ All 14 `np.fft` functions with `out=` show the broadcast acceptance on 2.5.5 and
 If ufunc-style `out` broadcasting is intentional here, the docstring and tests should say so explicitly; otherwise checking `out.shape` against the expected result shape would make this path consistent with the existing wrong-shape errors. I do not have a real-world failure to report, so I understand if this is treated as a low-priority contract/doc issue. I used AI assistance to draft the original issue; the reproducers and probe outputs above were executed and checked locally.
 ```
 
-- 影响边界（内部核对）：主复现中 `out` 内写入的是正确 FFT 结果的广播副本，4 行数值相同；未观测到越界写、内存破坏或该复现中的 FFT 算术结果错误。2026-12-27 新增确定性影响探测 `scripts/fft_out_wrong_shape_impact_probe.py`（24 个用例，结果 `results/fft_out_contract/wrong_shape_impact_222.json`、`..._251.json`、`..._255.json`、`..._260rc1.json`）：2.2.2 上 11 个接受用例 11/11 与广播基线精确一致（另 3 个受 #30909 忽略 `out`），2.5.1/2.5.5/2.6.0rc1 均 14/14 精确一致（`max_abs_diff=0.0`）、数值不一致 0、输入被修改 0、哨兵残留 0；dtype 变体、多轴广播 `(1,1,3)→(2,4,3)`、非连续视图 `out` 视图外未改动；只读 `out`、错误被变换轴、不可广播未变换轴分别抛错；共享内存别名用例结果与广播基线一致但输入被覆盖（显式别名所致）。2.5.5 的 `nontrivial_s_size1_axis_out` 曾出现 `max_abs_diff=18.0`，2.6.0rc1 已由 #32973 修复，因此对外只对最小复现与上述影响探测限定“未观察到数值错误/越界写”，不说成内存安全结论。本条分类已更新为 API 契约/形状校验问题（待上游确认），不再表述为“疑似真实 bug”；回复仍保持未发布。
+- 影响边界（内部核对）：主复现中 `out` 内写入的是正确 FFT 结果的广播副本，4 行数值相同；未观测到越界写、内存破坏或该复现中的 FFT 算术结果错误。2026-12-27 新增确定性影响探测 `scripts/fft_out_wrong_shape_impact_probe.py`（24 个用例，结果 `results/fft_out_contract/wrong_shape_impact_222.json`、`..._251.json`、`..._255.json`、`..._260rc1.json`）：2.2.2 上 11 个接受用例 11/11 与广播基线精确一致（另 3 个受 #30909 忽略 `out`），2.5.1/2.5.5/2.6.0rc1 均 14/14 精确一致（`max_abs_diff=0.0`）、数值不一致 0、输入被修改 0、哨兵残留 0；dtype 变体、多轴广播 `(1,1,3)→(2,4,3)`、非连续视图 `out` 视图外未改动；只读 `out`、错误被变换轴、不可广播未变换轴分别抛错；共享内存别名用例结果与广播基线一致但输入被覆盖（显式别名所致）。2.5.5 的 `nontrivial_s_size1_axis_out` 曾出现 `max_abs_diff=18.0`，2.6.0rc1 已由 #32973 修复，因此对外只对最小复现与上述影响探测限定“未观察到数值错误/越界写”，不说成内存安全结论。本条分类已更新为 API 契约/形状校验问题（待上游确认），不再表述为“疑似真实 bug”；回复已于 2026-12-27T06:51:24Z 发布为 comment 8114234529。
 - 已核对的对照：同版本 `wrong_shape_axis`、`wrong_shape_other_axis` 均抛 `ValueError`；1.26.4 无 `out` 参数（`TypeError`），SciPy 1.18.0 也无 `out` 参数；`np.add` 等 ufunc 支持 `out` 广播，因此回复中主动承认“若维护者认为 ufunc 风格广播是有意设计，可改为澄清文档/测试”，避免坚持唯一修复方向。
 - 两个第三方 PR（#33826/#33827）不是本项目提交或要求提交；回复中不引用它们作为支持证据。
-- 修订要点（2026-12-26 审阅后）：压缩正文至约 200 词；移除小标题、项目符号和破折号；将“没有算错/没有越界写”限定为最小复现中未观察到；改为 ufunc 广播表述而非“pocketfft 自己广播”；补充“没有真实用户故障案例”的诚实边界和 AI 辅助披露句。发布前请由本人按实际经历确认披露句并调整语气。
+- 修订要点（2026-12-26 审阅后）：压缩正文至约 200 词；移除小标题、项目符号和破折号；将“没有算错/没有越界写”限定为最小复现中未观察到；改为 ufunc 广播表述而非“pocketfft 自己广播”；补充“没有真实用户故障案例”的诚实边界和 AI 辅助披露句。2026-12-27 发布时正文与修订版逐字一致（保留 AI 辅助披露句）。

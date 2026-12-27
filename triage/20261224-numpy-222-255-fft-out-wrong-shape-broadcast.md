@@ -4,7 +4,7 @@
 
 - 记录 ID：20261224-numpy-222-255-fft-out-wrong-shape-broadcast
 - 记录日期：2026-12-24
-- 状态：已提交（numpy/numpy#33824，2026-12-24 创建，当前 open、截至 2026-12-26 comments=2；等待上游维护者确认）
+- 状态：已提交（numpy/numpy#33824，2026-12-24 创建，当前 open、截至 2026-12-27 发布回复后 comments=3，含 2026-12-27T06:51:24Z 本项目回复 comment 8114234529；尚无维护者后续回应，等待上游维护者确认）
 - 分类：API 契约/形状校验问题（待上游确认；2026-12-27 本地影响分析未观察到数值错误、越界写或内存破坏，不再表述为“疑似真实 bug”；不是已确认 bug）
 - 框架对：NumPy 2.2.2 / 2.5.5 / 2.6.0rc1 同版本契约对照（API 文档/签名约定 vs 实际运行；非跨版本差分），并只读核验 `main` 源码
 - API：全部 14 个支持 `out=` 的 FFT 函数：`fft`、`ifft`、`rfft`、`irfft`、`hfft`、`ihfft`、`fft2`、`ifft2`、`rfft2`、`irfft2`、`fftn`、`ifftn`、`rfftn`、`irfftn`
@@ -166,18 +166,18 @@ MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/envs/py_310_numpy_222
 - issue 状态：`state=open`、labels 为空、`comments=1`、`updated_at=2026-12-24T14:21:52Z`（创建于 `09:02:04Z`）。
 - 维护者评论：NumPy maintainer `ngoldbaum` 于 `2026-12-24T14:21:52Z` 评论原文：“The issue text appears to be AI-generated and there is no analysis about real-world impact.”
 - 关联 PR：numpy/numpy#33826 于 `2026-12-24T11:56:00Z` 创建，`11:56:14Z` 被 bot 标记 `00 - Bug`；`jorenham` 于 `11:59:35Z` 评论 “They have not yet been reviewed by a human” 并引用 NumPy AI policy，随即关闭 PR（created → closed 约 3 分 35 秒，`merged=false`，无 review comment）。关闭原因是 AI policy / 人工审核流程，不是对补丁技术内容或 bug 是否成立的评审结论。
-- 影响与定位：维护者评论既不是“确认 bug”，也不是“明确否认 bug”；它指出 issue 文本疑似 AI 生成且缺少真实影响分析。当时（2026-12-25）本条状态保持“已提交 / 待确认（疑似真实 bug）”，但对外必须注明上游反馈；不宣称已确认新 bug（2026-12-27 更新：本地影响分析后分类改为 API 契约/形状校验问题、待上游确认，不再表述为“疑似真实 bug”，见文末“本地影响分析”）。若后续长期无回复或被明确否认，应将本条归类为“待确认行为/设计差异”。后续不在 issue 下补充 AI 生成内容，也不重复提交 AI 生成 PR；如维护者要求，再以人工撰写的真实影响说明（如具体下游代码受错误形状影响）作简短回应。
+- 影响与定位：维护者评论既不是“确认 bug”，也不是“明确否认 bug”；它指出 issue 文本疑似 AI 生成且缺少真实影响分析。当时（2026-12-25）本条状态保持“已提交 / 待确认（疑似真实 bug）”，但对外必须注明上游反馈；不宣称已确认新 bug（2026-12-27 更新：本地影响分析后分类改为 API 契约/形状校验问题、待上游确认，不再表述为“疑似真实 bug”，见文末“本地影响分析”）。若后续长期无回复或被明确否认，应将本条归类为“待确认行为/设计差异”。除 2026-12-27 按用户明确指示发布的含 AI 辅助披露句的回复外，之后不再主动在 issue 下补充其他 AI 生成内容，也不重复提交 AI 生成 PR；如维护者要求，再由人工撰写并核对真实影响说明（如具体下游代码受错误形状影响）作简短回应。
 
 ## 上游跟进（2026-12-26 复查）
 
 - 复查方式：通过备用 GitHub API 地址 `curl --resolve api.github.com:443:140.82.112.5 ...` 抓取 issue #33824、comments、timeline 以及 PR #33826/#33827 与其 comments；API 快照见 `results/upstream_issue_33824_20261226/`（gitignored）。
-- issue 状态：仍为 `open`，labels、assignees、milestone 为空，创建于 `2026-12-24T09:02:04Z`，`updated_at=2026-12-25T11:29:01Z`，`comments=2`；时间线无关闭、重开或标签事件。
+- issue 状态（2026-12-26 复查快照；2026-12-27 发布回复后状态见文末）：仍为 `open`，labels、assignees、milestone 为空，创建于 `2026-12-24T09:02:04Z`，`updated_at=2026-12-25T11:29:01Z`，`comments=2`；时间线无关闭、重开或标签事件。
 - 评论：除 2026-12-24 维护者 `ngoldbaum` 的质疑评论外，2026-12-25T11:27:50Z 新增第三方用户 `yassinox-uz` 评论“Indeed, well spotted.”，实际是同意维护者上述关于 AI 文本/缺影响分析的批评，不是对 issue 技术主张的支持，也不是维护者确认。
 - 关联 PR：时间线显示两个第三方 PR，均已关闭且未合并：
   - #33826（`ege-arhan`，`BUG: Validate full output shape in numpy.fft`）：`2026-12-24T11:56:00Z` 创建，`11:59:35Z` 关闭；`jorenham` 提示未人工审核并引用 NumPy AI policy。
   - #33827（`FaazAbidi`，`BUG: fft: check the full shape of the out argument`）：`2026-12-24T12:03:26Z` 创建，`14:20:23Z` 关闭；`ngoldbaum` 评论 “Please don’t open PRs for issues that have not yet had a maintainer comment on them”。
-- 状态结论：上游仍未确认也未明确否认 bug，也没有技术 review 或修复合并；本条保持“已提交 / 待上游确认”（2026-12-27 本地影响分析后将分类更新为 API 契约/形状校验问题，不再表述为“疑似真实 bug”），继续不宣称已确认新 bug、不主动发布 AI 生成回复或 PR。
-- 回复草稿与影响边界：已根据维护者“缺少真实影响分析”的反馈，在 `notes/issue-draft-fft-out-wrong-shape-broadcast.md` 起草英文回复（**未发布；2026-12-26 用户决定暂不发布，草稿保留**）。诚实影响边界是“错误形状 `out` 被静默接受并按 ufunc 广播写入正确 FFT 结果的副本，未观测到算术错误、越界写或内存破坏”；可辩护的实际风险限于静默破坏 `out=` 形状契约、可能掩盖调用方 shape 假设，以及 N-D 默认 axes 下返回新数组但同步写入 `out` 的不一致。草稿同时列出 2.2.2/2.5.5/2.6.0rc1 矩阵、178 用例探测和重复 issue 检索结果，并注明若维护者认为 ufunc 风格广播是有意设计，可改为澄清文档/测试；两个第三方 PR #33826/#33827 不作为支持证据。
+- 状态结论：上游仍未确认也未明确否认 bug，也没有技术 review 或修复合并；本条保持“已提交 / 待上游确认”（2026-12-27 本地影响分析后将分类更新为 API 契约/形状校验问题，不再表述为“疑似真实 bug”），继续不宣称已确认新 bug。2026-12-27 已按用户明确指示发布一次经确认的回复（含 AI 辅助披露句，见下）；此后未经明确批准不发布其他评论或 PR。
+- 回复与影响边界：已根据维护者“缺少真实影响分析”的反馈，在 `notes/issue-draft-fft-out-wrong-shape-broadcast.md` 起草并通过用户确认的英文回复，**已于 2026-12-27T06:51:24Z 发布**（[comment 8114234529](https://github.com/numpy/numpy/issues/33824#issuecomment-8114234529)；正文与草稿逐字一致，发布后复核 open、无 labels、comments=3，尚无维护者后续回应）。诚实影响边界是“错误形状 `out` 被静默接受并按 ufunc 广播写入正确 FFT 结果的副本，未观测到算术错误、越界写或内存破坏”；可辩护的实际风险限于静默破坏 `out=` 形状契约、可能掩盖调用方 shape 假设，以及 N-D 默认 axes 下返回新数组但同步写入 `out` 的不一致。草稿同时列出 2.2.2/2.5.5/2.6.0rc1 矩阵、178 用例探测和重复 issue 检索结果，并注明若维护者认为 ufunc 风格广播是有意设计，可改为澄清文档/测试；两个第三方 PR #33826/#33827 不作为支持证据。
 
 ## 本地影响分析（2026-12-27）
 
@@ -191,4 +191,4 @@ MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/envs/py_310_numpy_222
   - `out` 与输入共享内存（`alias_base[:1]` 作为输入、`alias_base` 作为 `out`）：返回结果仍与广播基线精确一致，但由于输入/输出共享内存，输入数组被写入（`input_changed=True`）；这是调用方显式别名导致的内存覆盖，不是 FFT 数值计算错误，主 14 个无别名用例输入被修改数均为 0。
   - 对照 `nontrivial_s_size1_axis_out_control`（`x` `(1,3)`、`s=(4,5), axes=(0,1)`、`out` `(4,5)`）：2.2.2 / 2.5.1 / 2.5.5 的 `max_abs_diff=18.0`，2.6.0rc1 已为 `0.0`；该数值错误属于 PR #32973 修复的旧稳定版路径，与本条主错误形状广播路径分开记录。
 - **影响结论与状态**：在本场景（`x` 形状 `(1,3)`、`out` 形状 `(4,3)`/`(2,4,3)` 等、含 dtype/非连续视图变体）中，主错误形状广播路径只产生正确 FFT 结果的广播副本，**未观察到数值错误、越界写、哨兵残留或内存破坏**。因此本条归类为 **API 契约/形状校验问题（静默接受并写入不符合“appropriate shape”契约的错误形状 `out`，可能掩盖调用方 shape 假设）**，而非已观察到的数值缺陷；待上游维护者判断是否属于有意 ufunc 广播/设计行为。状态保持“已提交、等待上游确认”，不宣称已确认 bug；第三方 PR #33826/#33827 仍不计入本项目贡献。
-- **上游状态口径**：2026-12-26 的 API 复查记录为 open、无 labels、comments=2、updated_at=2026-12-25T11:29:01Z；2026-12-27 只读复查 GitHub issue HTML（GitHub API 请求超时）确认状态未变：open、无 labels、comments=2，维护者质疑文本与影响分析，第三方用户评论“Indeed, well spotted.”实为同意维护者上述批评（非维护者确认）；关联 PR #33826/#33827 均关闭未合并。本地影响分析结果仅为内部核实，不自动发布回复。
+- **上游状态口径**：2026-12-26 的 API 复查记录为 open、无 labels、comments=2、updated_at=2026-12-25T11:29:01Z；2026-12-27 发布前只读复查 HTML 确认仍为 open、无 labels、comments=2（维护者质疑文本与影响分析；第三方用户评论“Indeed, well spotted.”实为同意维护者上述批评，非维护者确认），关联 PR #33826/#33827 均关闭未合并。2026-12-27T06:51:24Z 本项目通过 GitHub API 发布回复（HTTP 201，id 8114234529，正文与本地草稿逐字一致；响应摘要 `results/issue_33824_comment_post_result.json`）；发布后 API 复核：open、无 labels、comments=3、updated_at=2026-12-27T06:51:24Z、locked=false，尚无维护者后续回应。本地影响分析仅按已执行可复核范围在回复中引用，仍不宣称已确认 bug；后续不自动发布其他回复。
