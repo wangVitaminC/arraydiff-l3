@@ -84,3 +84,4 @@ MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/envs/py_310_numpy_126
 - 是否已提交 issue：否。上游已通过发布说明和 PR 明确这是有意的 API 变更，不是缺陷，不重复提交。
 - 提交日期与编号：不适用。
 - 备注（待确认点、限制、后续动作）：该候选应计入“真实行为差异/API 变更”，但不计为新 bug；与 FFT 的 `np.inf` 环境差异、1.26.4 的 `np.delete`/`np.diagflat` 已知 bug 性质不同。若后续按论文 RQ3 口径分类，本条对应“API 变更”类别。
+- 后续证据（2026-12-28，默认 216 API 池 36000 秒运行）：同一根因（NumPy 2.1 PR `#26766` 整数/布尔输入保持整数 dtype）共出现 14 条候选：`np.trunc` 12 条（9 条直接 `out=int64` casting error，含 1 条 `float16` 输入；3 条下游 `np.left_shift`/`np.packbits`/`np.gcd`）与 `np.ceil` 2 条（`ch_IF5jSiG7` 的 `np.remainder` `array_data` 差异、`ch_foTIlfZ2` 的 `np.ediff1d` 单侧错误）。均不改变本条“已确认（有意 API 变更，非缺陷）”状态，详见 `notes/command-log.md` 的 2026-12-28 运行汇总。
