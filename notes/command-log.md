@@ -2130,3 +2130,11 @@ END default_api_b1800_repeat6 2026-12-28T22:19:41+08:00 exit=0
 - 缩放对比更新：b600 3 次均值 288.00 tests、616.53 s、16.00 rounds、1.67 raw candidates/次、0.4671 tests/s；b1800 6 次均值 622.33 tests、1894.32 s、35.67 rounds、8.50 raw candidates/次、0.33167 ± 0.05797 tests/s；b36000 单次 10,199 tests、36,031.78 s、599 rounds、85 raw candidates、0.28305 tests/s。b36000 相对原始 b1800 耗时 19.915×、测试数 14.304×、轮次 14.61×、速率 -28.2%；相对 b1800 6 次均值耗时 19.021×、测试数 16.388×、轮次 16.794×、速率 -14.7%（按 6 次均值速率线性预测约 11,952 tests，实际 10,199 低 14.7%）；相对 b600 均值 -39.4%。b36000 速率仍位于 b1800 6 次范围 0.22691–0.39409 内（CV 17.5%），不宜解读为确定的长预算减速；raw candidate 率 b1800 6 次合计 1.366%（51/3,734）、b36000 0.833%，均高度重复于已知根因，不能当 bug 产出率或线性外推依据。
 - 文档与 triage 更新：`report/report.md` 修正缩放预测算术（约 11,952 tests / 低 14.7%）并同步 repeat5/6 全部统计；更新 `README.md`、`SUMMARY.md`、`notes/handoff.md`（修正此前 commit 状态措辞并追加本条）与本日志；在 `triage/20261225-numpy-222-1264-default-delete-diagflat.md`、`triage/20261225-numpy-222-1264-default-trunc-int-out.md`、`triage/20261228-numpy-222-1264-default-solve-broadcast.md`、`triage/20261228-numpy-222-1264-default-ldexp-promotion.md` 追加 repeat5/6 证据；triage 状态均不变（11 条：已确认 6、已提交 1、非缺陷 1、待确认 3），新确认 bug 0。
 - 校验（下一步执行）：重读 6 份 b1800 `statistics.csv`/`bugs.csv` 与文档数值；状态日志 START/END/exit；扫描文档过期 4 次/32 条/619.50/18.782/16.463/13.6% 等旧口径；`git diff --check`；`git status --short`。本次文档更新尚未提交/推送，未改代码/官方 artifact/37 次主统计，无 LLM/GPU 调用。
+
+## 2026-12-28 repeat5/6 文档更新提交并推送
+
+- 依据：用户指示“提交并推送这些文档更新、”。
+- 提交前检查：`git status --short` 显示 9 个已修改文件（`README.md`、`SUMMARY.md`、`notes/command-log.md`、`notes/handoff.md`、`report/report.md` 与 4 份 triage）；`git diff --stat` 为 9 files changed, 132 insertions(+), 78 deletions(-)；`git diff --check` 退出码 0。
+- 提交：将上述 9 个文件加入暂存区并提交，提交 `80eba5c`（`Document two more b1800 repeats and six-run scaling stats`）；提交后 `git status --short` 为空。
+- 推送：`git push` 成功（`57c4343..80eba5c  main -> main`）；随后在 `notes/handoff.md` 将 repeat5/6 文档状态更新为已提交并推送 `80eba5c`，并在本日志追加本条记录（将另行提交并推送）。
+- 边界：未改代码、官方 artifact、实验数据或 37 次主统计；无 LLM/GPU 调用。
