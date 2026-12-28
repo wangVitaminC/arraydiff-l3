@@ -89,3 +89,4 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --entrypoint /opt/conda/envs/p
 - 是否已提交 issue：否。
 - 提交日期与编号：不适用。
 - 备注（待确认点、限制、后续动作）：候选在 `bugs.csv` 中记为 `array_data`，定位 `np.sin(a814)`，根因在 `np.ldexp` 输出 dtype；不构成新确认 bug。若后续按论文 RQ3 口径分类，归入“API 变更/设计差异（类型提升）”而非真实 bug。未向上游提交新 issue。
+- 后续证据（2026-12-28，默认 216 API 池 b1800 再追加 repeat5、repeat6）：两次运行均未出现 `np.ldexp` 相关候选；连同原始与 repeat2–4，6 次 b1800 合计仍只有 repeat4 `ch_fqEwHQuB` 1 条 `np.ldexp` 设计差异候选，不改变本条“已确认（设计差异，非缺陷）”状态与总计口径。

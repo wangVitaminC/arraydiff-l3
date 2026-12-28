@@ -2090,3 +2090,43 @@ END repeat4 2026-12-28T20:38:04+08:00 exit=0
 - 缩放对比更新：b600 3 次均值 288.00 tests、616.53 s、16.00 rounds、1.67 raw candidates/次、0.4671 tests/s；b1800 4 次均值 619.50 tests、1918.44 s、35.50 rounds、8.00 raw candidates/次、0.32745 ± 0.07110 tests/s；b36000 单次 10,199 tests、36,031.78 s、599 rounds、85 raw candidates、0.28305 tests/s。b36000 相对原始 b1800 耗时 19.915×、测试数 14.304×、轮次 14.61×、速率 -28.2%；相对 b1800 4 次均值耗时 18.782×、测试数 16.463×、轮次 16.873×、速率 -13.6%；相对 b600 均值 -39.4%。b36000 速率位于 b1800 4 次范围 0.22691–0.39409 内，b1800 自身方差较大，不能把原始单次 -28.2% 直接解读为确定的长预算减速；raw candidate 率 b1800 合计 1.291%、b36000 0.833%，均高度重复于已知根因。
 - 文档与 triage 更新：新增 `triage/20261228-numpy-222-1264-default-ldexp-promotion.md`（11 条 triage 中已确认 6 条、已提交 1 条、非缺陷 1 条、待确认 3 条），更新 `triage/20261225-numpy-222-1264-default-delete-diagflat.md`、`triage/20261225-numpy-222-1264-default-trunc-int-out.md`、`triage/20261228-numpy-222-1264-default-solve-broadcast.md` 追加 b1800 重复证据；同步更新 `report/report.md`、`README.md`、`SUMMARY.md`、`notes/handoff.md` 与本日志（含 b1800 ×4 汇总、方差与缩放口径、32 条 raw candidates 根因、`np.ldexp` 记录）；未改动官方 artifact、代码或 37 次主统计。本次文档更新尚未提交/推送。
 - 校验：四份 b1800 `statistics.csv` 与 `bugs.csv` 逐次重读确认 `round/time/test_count/invalid_test_count` 与候选行 16/5/4/7 一致；状态日志 START/END/exit 与文档一致；新 triage 文件引用的最小测试与原始 `result_arrays.npz` 路径存在；`git diff --check` 退出码 0；`git status --short` 显示 `M README.md`、`M SUMMARY.md`、`M notes/command-log.md`、`M notes/handoff.md`、`M report/report.md`、3 个既有 triage 文件修改与 `?? triage/20261228-numpy-222-1264-default-ldexp-promotion.md`；均尚未提交/推送。无 LLM/GPU 调用，未改代码/官方 artifact/37 次主统计。
+
+## 2026-12-28 默认 216 API 池 b1800 再追加 2 次重复（repeat5、repeat6）
+
+- 依据：用户指示“再跑 2 次 b1800 重复吧”；在原始 + repeat2–4（共 4 次完成并提交 `57c4343`）之后，按相同默认池配置顺序追加 repeat5、repeat6；无 LLM API/GPU 调用、无外部网络写操作，未改官方 artifact、未改代码、未改 37 次有效运行主统计。
+- 运行命令（实际按 repeat5、repeat6 顺序循环执行；`--rm`，状态日志记录 START/END/exit）：
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+for tag in default_api_b1800_repeat5 default_api_b1800_repeat6; do
+  mkdir -p "results/$tag"
+  echo "START $tag $(date --iso-8601=seconds)" >> results/default_api_b1800_repeats_run_status.log
+  MSYS_NO_PATHCONV=1 docker run --rm --name "arraydiff-${tag}" \
+    -e PYTHONPATH=/hook -e ARRAYDIFF_COMPARE_FIX=1 \
+    --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+    --mount "src=D:/paper reproduction/arraydiff-l3/results/$tag,target=/target,type=bind" \
+    arraydiff-numpy-222-1264 -b 1800 -i 6 -m 16 -r /target \
+    > "results/${tag}_run.log" 2>&1
+  code=$?
+  echo "END $tag $(date --iso-8601=seconds) exit=$code" >> results/default_api_b1800_repeats_run_status.log
+done
+```
+- 状态日志实际内容（`results/default_api_b1800_repeats_run_status.log` 末尾 4 行）：
+```text
+START default_api_b1800_repeat5 2026-12-28T21:17:59+08:00
+END default_api_b1800_repeat5 2026-12-28T21:48:59+08:00 exit=0
+START default_api_b1800_repeat6 2026-12-28T21:48:59+08:00
+END default_api_b1800_repeat6 2026-12-28T22:19:41+08:00 exit=0
+```
+- 运行结果（均退出码 0；容器均 `--rm`，批次结束后 `docker ps -a` 为空）：
+  - repeat5 `ga_cJNpzrbr`：`round=39, time=1851.43, max_pop=16, budget=1800, test_count=679, invalid_test_count=55`；149.8 MiB / 8,347 文件（`du -sk` 计算）；12 条 raw candidates。
+  - repeat6 `ga_5z7ShD1a`：`round=33, time=1840.71, max_pop=16, budget=1800, test_count=577, invalid_test_count=46`；118.1 MiB / 7,075 文件；7 条 raw candidates。
+- repeat5 计数差异：`statistics.csv` 记 `test_count=679`，但磁盘实际 678 对 `ch_*` 结果（678 对均有 a/b `result.txt`；round 0 有 33 个、round 2 有 16 个、其余 37 轮各 17 个，合计 678），差 1。阅读官方 `artifact/extracted/array_diff_artifact/code/ga/base.py`：在检查 `len(c1.statements.statements) != 0` / `c2` 之前先执行 `self.test_count += 2`，可能计入被丢弃/未执行的空语句染色体；与差 1 现象一致，但具体被丢弃染色体未追踪，标“待确认/官方计数口径”。汇总沿用 `statistics.csv` 统计，同时报告磁盘 678 对，不改官方代码。
+- 6 次 b1800 汇总（原始 + repeat2–6；样本标准差 `ddof=1`）：测试 622.33 ± 78.76（492–713，合计 3,734）、墙钟 1894.32 ± 135.12 秒（1809.25–2168.30，合计 11,365.90）、轮次 35.67 ± 4.63（28–41）、invalid 50.17 ± 7.81（36–56，合计 301）、raw candidates 8.50 ± 4.59（4–16，合计 51）、测试速率 0.33167 ± 0.05797 tests/s（CV 17.5%，范围 0.22691–0.39409，合计口径 0.32853）。逐次速率 0.39409 / 0.33979 / 0.22691 / 0.34902 / 0.36674 / 0.31347 tests/s；逐次 invalid 占比 7.57% / 8.92% / 7.32% / 8.37% / 8.10% / 7.97%。
+- 结果对：原始 `(0,0)=54,(1,0)=3,(1,1)=656`；repeat2 `(0,0)=56,(1,1)=572`；repeat3 `(0,0)=36,(1,0)=1,(1,1)=455`；repeat4 `(0,0)=54,(1,0)=1,(1,1)=590`；repeat5 统计 679 但存储 678：`(0,0)=55,(1,0)=3,(1,1)=620`；repeat6 `(0,0)=46,(1,0)=1,(1,1)=530`。存储合计 `(1,1)=3423,(1,0)=9,(0,0)=301` = 3,733 对；加 repeat5 统计计数但未存储的 1 个测试为 3,734。
+- invalid 分布（仅 `(0,0)` 共 301 = 292 两侧同错 + 9 两侧不同错）：各次同/异错 52+2、54+2、36+0、51+3、54+1、45+1。292 条同错中 `Singular matrix` 221、`Series must have maximum degree of at least 1.` 52、`array must not contain infs or NaNs` 12、`All-NaN slice encountered` 4、负整数幂 1、`lcm` Int64/Float64 1、float64→int64 safe cast 1（逐次 Singular 40/46/30/44/28/33；Series 4/5/5/5/23/10；infs 4/2/1/0/3/2；All-NaN 3/0/0/1/0/0）。9 条异错含 `Singular matrix` 对 solve operand-1 not enough dimensions（2 条）、`Series...` 对 solve operand-1 not enough dimensions、`Singular matrix` 对 0 维数组、`Singular matrix` 对 trunc same_kind casting、`Singular matrix` 对 lcm Int64/Float64、`Singular matrix` 对 lcm Float64/Int64、`to_begin` dtype 对 `Singular matrix`、`Series...` 对 `right_shift` unsupported；repeat5 异错 1 条为 `Series...` 对 solve operand-1 not enough dimensions，repeat6 异错 1 条为 `Singular matrix` 对 trunc casting。两侧均报错，均不计候选。
+- 候选根因（6 次共 51 条，新确认 bug 0）：`np.delete` 24（逐次 5/4/2/2/6/5，#28824；repeat5 直接 shape `ch_0j43TeLi`/`ch_FtbISCjY`/`ch_93DayEQu`/`ch_KtwffhL6`/`ch_wh10XM3Z` + 下游 `ch_6hSpwO6P`：`a595=np.log(np.dot(...))` 为 `np.float64(-inf)` 标量，`a1147=np.delete(a595,0)` 在 2.2.2 为 `(0,)`、1.26.4 为 0 维标量，下游 `np.dstack` 维度错误；repeat6 `ch_QYcixDp5`/`ch_JT22LZoH`/`ch_ZPqQM0Ew`/`ch_Qf7TAMQf`/`ch_a38qH2NP`）；`np.diagflat` 16（逐次 7/1/2/1/4/1，#16477/#27783；repeat5 `ch_P4spEQ1U` k=1、`ch_46BZxY9Z` k=-3、`ch_c5Pa339W` k=-1、`ch_CCy63r2y` k=1；repeat6 `ch_O6x3f8kJ` k=-2）；`np.trunc`/`np.ceil` 6（trunc 5 + ceil 1；repeat6 `ch_mXkN46MT` 为 `np.diagonal` int64 `(2,1)` 后 `np.trunc` 2.2.2 int64 vs 1.26.4 float64，下游 `np.invert` int64 vs TypeError；repeat5 0；#26766）；`np.linalg.solve` 4（repeat4 2 + repeat5 `ch_CA8Oxk1h`/`ch_jgV1v6VR`：a `(1,1,1)`、b `(1,)`，2.2.2 返回 `(1,1)` vs 1.26.4 operand-1 not enough dimensions；repeat6 0；PR #25914）；`np.ldexp` 1（仅 repeat4 `ch_fqEwHQuB`，repeat5/6 无新增；NEP 50 类型提升设计差异，非缺陷；总计口径不变）。
+- Docker 探针（`--network none`，2.2.2 vs 1.26.4）：`np.delete(np.float64(-inf),0)` 返回 `(0,)` vs 0 维标量，下游 `np.dstack` 成功 vs 失败；`np.linalg.solve(ones((1,1,1),int64), array([0],int64))` 返回 `(1,1)` vs `ValueError` operand-1 not enough dimensions；`np.trunc(int64 数组)` 返回 int64 vs float64，`np.invert` int64 vs `TypeError`。
+- API 覆盖（宿主只读扫描 a-side `*/ch_*/a/test_*.py`，正则与既有口径一致）：6 次分别 202/214、203/214、202/214、202/214、203/214、203/214（均值 202.50 ± 0.55，94.6% ± 0.26 个百分点），并集 203/214（94.9%）；6 次均未覆盖 11 个：`bincount`、`corrcoef`、`divide`、`histogram`、`linalg.eig`、`linalg.svd`、`row_stack`、`sinc`、`split`、`swapaxes`、`tensordot`（`linalg.tensorinv` 在 repeat2、repeat5、repeat6 出现，3/6）；清单外名称每次均为 `amax`/`amin`/`conjugate`/`less_equal`/`tri`/`unique`。
+- 缩放对比更新：b600 3 次均值 288.00 tests、616.53 s、16.00 rounds、1.67 raw candidates/次、0.4671 tests/s；b1800 6 次均值 622.33 tests、1894.32 s、35.67 rounds、8.50 raw candidates/次、0.33167 ± 0.05797 tests/s；b36000 单次 10,199 tests、36,031.78 s、599 rounds、85 raw candidates、0.28305 tests/s。b36000 相对原始 b1800 耗时 19.915×、测试数 14.304×、轮次 14.61×、速率 -28.2%；相对 b1800 6 次均值耗时 19.021×、测试数 16.388×、轮次 16.794×、速率 -14.7%（按 6 次均值速率线性预测约 11,952 tests，实际 10,199 低 14.7%）；相对 b600 均值 -39.4%。b36000 速率仍位于 b1800 6 次范围 0.22691–0.39409 内（CV 17.5%），不宜解读为确定的长预算减速；raw candidate 率 b1800 6 次合计 1.366%（51/3,734）、b36000 0.833%，均高度重复于已知根因，不能当 bug 产出率或线性外推依据。
+- 文档与 triage 更新：`report/report.md` 修正缩放预测算术（约 11,952 tests / 低 14.7%）并同步 repeat5/6 全部统计；更新 `README.md`、`SUMMARY.md`、`notes/handoff.md`（修正此前 commit 状态措辞并追加本条）与本日志；在 `triage/20261225-numpy-222-1264-default-delete-diagflat.md`、`triage/20261225-numpy-222-1264-default-trunc-int-out.md`、`triage/20261228-numpy-222-1264-default-solve-broadcast.md`、`triage/20261228-numpy-222-1264-default-ldexp-promotion.md` 追加 repeat5/6 证据；triage 状态均不变（11 条：已确认 6、已提交 1、非缺陷 1、待确认 3），新确认 bug 0。
+- 校验（下一步执行）：重读 6 份 b1800 `statistics.csv`/`bugs.csv` 与文档数值；状态日志 START/END/exit；扫描文档过期 4 次/32 条/619.50/18.782/16.463/13.6% 等旧口径；`git diff --check`；`git status --short`。本次文档更新尚未提交/推送，未改代码/官方 artifact/37 次主统计，无 LLM/GPU 调用。
