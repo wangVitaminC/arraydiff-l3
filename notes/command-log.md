@@ -2138,3 +2138,32 @@ END default_api_b1800_repeat6 2026-12-28T22:19:41+08:00 exit=0
 - 提交：将上述 9 个文件加入暂存区并提交，提交 `80eba5c`（`Document two more b1800 repeats and six-run scaling stats`）；提交后 `git status --short` 为空。
 - 推送：`git push` 成功（`57c4343..80eba5c  main -> main`）；随后在 `notes/handoff.md` 将 repeat5/6 文档状态更新为已提交并推送 `80eba5c`，并在本日志追加本条记录（将另行提交并推送）。
 - 边界：未改代码、官方 artifact、实验数据或 37 次主统计；无 LLM/GPU 调用。
+
+
+## 2026-12-28 默认 216 API 池 b900 单次缩放运行
+
+- 依据：用户指示“跑一次 b900 吧”（此前说明 7200 秒时间不够、询问 30 分钟内可做什么）；在默认 216 API 池、无 FFT 扩展配置下执行单次 900 秒预算 CPU 差分运行，不计入既有 37 次主统计或 b1800 6 次重复统计，无 LLM/GPU 调用。
+- 实际执行命令（Git Bash）：
+  ```bash
+  cd "D:/paper reproduction/arraydiff-l3"
+  mkdir -p results/default_api_b900
+  echo "START default_api_b900 $(date --iso-8601=seconds)" >> results/default_api_b900_run_status.log
+  MSYS_NO_PATHCONV=1 docker run --rm --name arraydiff-default-api_b900 \
+    -e PYTHONPATH=/hook -e ARRAYDIFF_COMPARE_FIX=1 \
+    --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+    --mount 'src=D:/paper reproduction/arraydiff-l3/results/default_api_b900,target=/target,type=bind' \
+    arraydiff-numpy-222-1264 -b 900 -i 6 -m 16 -r /target \
+    > results/default_api_b900_run.log 2>&1
+  code=$?
+  echo "END default_api_b900 $(date --iso-8601=seconds) exit=$code" >> results/default_api_b900_run_status.log
+  ```
+- 状态日志 `results/default_api_b900_run_status.log` 实际内容：
+  ```text
+  START default_api_b900 2026-12-28T22:31:52+08:00
+  END default_api_b900 2026-12-28T22:48:00+08:00 exit=0
+  ```
+- 运行结果：`results/default_api_b900/ga_Qif3lo6w/reports/statistics.csv` 为 `round=14, time=958.7, max_pop=16, budget=900, test_count=254, invalid_test_count=5`；退出码 0，容器 `arraydiff-default-api_b900` 使用 `--rm`，运行后 `docker ps -a` 为空。磁盘 40.0 MiB（`du -sk` = 41,007 KiB）/3,059 文件；`reports/` 只有 `statistics.csv`，无 `reports/bugs/`（0 raw candidates）。
+- 测试与结果对：磁盘 254 个 `ch_*` 测试（round 0 有 33 个、round 1–13 各 17 个，合计 254 与 `test_count` 一致）；结果对 `(1,1)=249, (0,0)=5`，无单侧错误或候选。5 条 invalid 均两侧同错：4 条 `Singular matrix`（`5/ch_Pu79U1rD`、`10/ch_QGyQTCsE`、`11/ch_8Ct3HrEo`、`13/ch_9ALlSOr1`）+ 1 条 `Series must have maximum degree of at least 1.`（`13/ch_LHtoO10c`）。
+- API 覆盖（宿主只读扫描 a-side `*/ch_*/a/test_*.py`，口径同既有批次）：196/214（91.6%），未覆盖 18 个：`arcsin`、`bincount`、`corrcoef`、`cross`、`divide`、`dot`、`histogram`、`linalg.eig`、`linalg.svd`、`linalg.tensorinv`、`linalg.tensorsolve`、`mod`、`polynomial.polyutils.trimseq`、`row_stack`、`sinc`、`split`、`swapaxes`、`tensordot`；清单外仍为 `amax`/`amin`/`conjugate`/`less_equal`/`tri`/`unique`。
+- 速率与缩放对比：254/958.7 = 0.26494 tests/s；相对 b600 3 次均值（288.0 tests、616.53 s、0.4671 tests/s）耗时 1.555×、测试数 0.882×、速率 -43.3%；相对 b1800 6 次均值（622.33 tests、1894.32 s、0.33167 tests/s）耗时 0.506×、测试数 0.408×、速率 -20.1%；该速率位于 b1800 6 次范围 0.22691–0.39409 内，单次且 0 候选，仅作探索性中间预算对照，不宣称长预算减速或 bug 产出率。
+- 文档与 triage 更新：同步 `report/report.md`、`README.md`、`SUMMARY.md`、`notes/handoff.md` 与本日志；b900 无候选，未新增/修改 triage 条目（11 条状态不变，新确认 bug 0）。文档更新尚未提交/推送；未改代码、官方 artifact、实验数据或 37 次主统计，无 LLM/GPU 调用。
