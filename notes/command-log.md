@@ -2166,4 +2166,12 @@ END default_api_b1800_repeat6 2026-12-28T22:19:41+08:00 exit=0
 - 测试与结果对：磁盘 254 个 `ch_*` 测试（round 0 有 33 个、round 1–13 各 17 个，合计 254 与 `test_count` 一致）；结果对 `(1,1)=249, (0,0)=5`，无单侧错误或候选。5 条 invalid 均两侧同错：4 条 `Singular matrix`（`5/ch_Pu79U1rD`、`10/ch_QGyQTCsE`、`11/ch_8Ct3HrEo`、`13/ch_9ALlSOr1`）+ 1 条 `Series must have maximum degree of at least 1.`（`13/ch_LHtoO10c`）。
 - API 覆盖（宿主只读扫描 a-side `*/ch_*/a/test_*.py`，口径同既有批次）：196/214（91.6%），未覆盖 18 个：`arcsin`、`bincount`、`corrcoef`、`cross`、`divide`、`dot`、`histogram`、`linalg.eig`、`linalg.svd`、`linalg.tensorinv`、`linalg.tensorsolve`、`mod`、`polynomial.polyutils.trimseq`、`row_stack`、`sinc`、`split`、`swapaxes`、`tensordot`；清单外仍为 `amax`/`amin`/`conjugate`/`less_equal`/`tri`/`unique`。
 - 速率与缩放对比：254/958.7 = 0.26494 tests/s；相对 b600 3 次均值（288.0 tests、616.53 s、0.4671 tests/s）耗时 1.555×、测试数 0.882×、速率 -43.3%；相对 b1800 6 次均值（622.33 tests、1894.32 s、0.33167 tests/s）耗时 0.506×、测试数 0.408×、速率 -20.1%；该速率位于 b1800 6 次范围 0.22691–0.39409 内，单次且 0 候选，仅作探索性中间预算对照，不宣称长预算减速或 bug 产出率。
-- 文档与 triage 更新：同步 `report/report.md`、`README.md`、`SUMMARY.md`、`notes/handoff.md` 与本日志；b900 无候选，未新增/修改 triage 条目（11 条状态不变，新确认 bug 0）。文档更新尚未提交/推送；未改代码、官方 artifact、实验数据或 37 次主统计，无 LLM/GPU 调用。
+- 文档与 triage 更新：同步 `report/report.md`、`README.md`、`SUMMARY.md`、`notes/handoff.md` 与本日志；b900 无候选，未新增/修改 triage 条目（11 条状态不变，新确认 bug 0）。文档更新已提交并推送 `4e379a5`；未改代码、官方 artifact、实验数据或 37 次主统计，无 LLM/GPU 调用。
+
+
+## 2026-12-28 b900 文档更新提交并推送
+
+- 依据：用户指示“今天收尾，准备明天做”；将已校验的 b900 文档更新收尾。
+- 提交前检查：`git status --short` 为 5 个已修改文档（`README.md`、`SUMMARY.md`、`notes/command-log.md`、`notes/handoff.md`、`report/report.md`），`git diff --stat` 为 5 files changed, 80 insertions(+), 26 deletions(-)，`git diff --check` 退出码 0。
+- 提交与推送：提交 `4e379a5`（`Document b900 default-pool scaling run`），`git push` 成功（`757a745..4e379a5  main -> main`）；随后在 `notes/handoff.md`、本日志将 b900 文档状态更新为已提交并推送 `4e379a5`，该状态记录另行提交并推送。
+- 收尾状态：工作区干净，无运行中容器；未改代码、官方 artifact、实验数据或 37 次主统计，无 LLM/GPU 调用。
