@@ -2048,3 +2048,45 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-fft-static-au
 - 同步内容：主报告更新顶部状态/日期、§0 边界与结果口径、§0.1 汇总表、§1.2 L3+ 目标、§4.6 运行配置与容器时间线、§5.4 结果表与脚注、新增 §5.6.1 完整 10 小时结果（10,199 tests、1,871 invalid、结果对 8283/1871/44/1、85 条 raw candidates = shape 39/array_data 1/error_trigger 45、invalid 1,705 同错 + 166 异错/38 种错误对、5 类根因 `diagflat` 25/`delete` 16/`trunc` 12/`ceil` 2/`solve` 30、新确认 bug 0、覆盖 203/214=94.9%、b1800/b36000 缩放对比与 triage 链接、明确非论文原 5 框架对/5 模型 10 小时全量复现）、§6.1/§8.2/§8.3/§9/§10.2.8/§10.3/附录 A/附录 B；`README.md` 更新边界、一页总表、已完成内容、默认池缩放小节与 triage 计数（10 条）；`SUMMARY.md` 更新日期、正反结论、矩阵行、§2.1/§3.1/§4；`notes/handoff.md` 更新 §9 标题为 2026-12-28、追加 10 小时结果与缩放进度、更新下一步。
 - 关键数字口径核对：10 小时运行 ID `ga_D20FRsiD`（容器 `e49db7a7aa64`，2026-12-28 08:42:43–18:43:17 +08:00，退出码 0，`round=599, time=36031.78, max_pop=16, budget=36000, test_count=10199, invalid_test_count=1871`，126,857 文件/4,460.2 MiB）；b1800 运行 ID `ga_Wi0ZKd1G`（713 tests、41 rounds、54 invalid、16 raw candidates，8,797 文件/169 MiB）；b36000 相对 b1800 时间 19.915×、测试数 14.304×、轮次 14.61×、速率 -28.2%（相对 b600 均值 -39.4%）；上述数字与已提交的 `3fecd4f` 及本地结果一致。37 次有效运行主统计（9,483 tests、69 candidates）保持不变；默认 216 API 池 b600 三次均值仍为 288.0 tests/616.53s/1.67 candidates。
 - 校验：`git diff --check` 退出码 0；残留旧口径关键词扫描（`9 条 triage`、`Triage 记录共 9 条`、`Triage 共形成 9 条`、`仅 b100/b600/b1800`、`默认 216 API 池 3 次`、`共 9 条`、`9 条记录`）在 `README.md`、`SUMMARY.md`、`report/report.md`、`notes/handoff.md` 中无命中；`b36000|ga_D20FRsiD|e49db7a7aa64` 在四份文档共 42 处；`git diff --stat` 为 4 个文档 114 insertions(+), 44 deletions(-)（不含本日志追加）。本次同步尚未提交/推送。
+
+
+## 2026-12-28 默认 216 API 池 b1800 追加 3 次重复与结果汇总
+
+- 依据：用户指示“先做 3 次 b1800 重复吧”；在既有默认池 b1800 原始 1 次（`results/default_api_b1800`，`ga_Wi0ZKd1G`）之后，按相同配置顺序追加 repeat2–repeat4；无 LLM API/GPU 调用、无外部网络写操作，未改官方 artifact、未改 37 次有效运行主统计。
+- 运行命令（等价顺序循环；实际按 repeat2–4 逐个执行，状态日志记录 START/END/exit）：
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+for tag in default_api_b1800_repeat2 default_api_b1800_repeat3 default_api_b1800_repeat4; do
+  mkdir -p "results/$tag"
+  echo "START $tag $(date --iso-8601=seconds)" >> results/default_api_b1800_repeats_run_status.log
+  MSYS_NO_PATHCONV=1 docker run --rm --name "arraydiff-${tag}" \
+    -e PYTHONPATH=/hook -e ARRAYDIFF_COMPARE_FIX=1 \
+    --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+    --mount "src=D:/paper reproduction/arraydiff-l3/results/$tag,target=/target,type=bind" \
+    arraydiff-numpy-222-1264 -b 1800 -i 6 -m 16 -r /target \
+    > "results/${tag}_run.log" 2>&1
+  code=$?
+  echo "END $tag $(date --iso-8601=seconds) exit=$code" >> results/default_api_b1800_repeats_run_status.log
+done
+```
+- 状态日志实际内容（`results/default_api_b1800_repeats_run_status.log`）：
+```text
+START repeat2 2026-12-28T19:00:10+08:00
+END repeat2 2026-12-28T19:31:04+08:00 exit=0
+START repeat3 2026-12-28T19:31:04+08:00
+END repeat3 2026-12-28T20:07:14+08:00 exit=0
+START repeat4 2026-12-28T20:07:14+08:00
+END repeat4 2026-12-28T20:38:04+08:00 exit=0
+```
+- 运行结果（均退出码 0；容器均使用 `--rm`，批次结束后 `docker ps -a` 为空）：
+  - repeat2 `ga_yuAT26EZ`：`round=36, time=1848.18, max_pop=16, budget=1800, test_count=628, invalid_test_count=56`；7,690 个文件 / 133.1 MiB；5 条 raw candidates（delete `ch_C6U77LKi`、`ch_AR5t7i85`、`ch_VjgNKMQY`、`ch_p78k1y78`；diagflat `ch_n6rPhMma`，`k=-1`）。
+  - repeat3 `ga_9p2KQA3v`：`round=28, time=2168.30, max_pop=16, budget=1800, test_count=492, invalid_test_count=36`；6,011 个文件 / 81.7 MiB；4 条 raw candidates（delete `ch_1z8R1426`、下游 stack `error_trigger` `ch_33swfrO3`；diagflat `ch_t5737cL1`、`ch_Ym3r6B28`）。
+  - repeat4 `ga_zz2MSh11`：`round=37, time=1848.03, max_pop=16, budget=1800, test_count=645, invalid_test_count=54`；7,907 个文件 / 111.6 MiB；7 条 raw candidates（delete `ch_eX10J3EU`、`ch_S6hX09el`；diagflat `ch_N6OlYGvl`，`k=1`；trunc 下游 lcm `ch_7QlZw4Jq`；solve `ch_BeSntXR5`、`ch_M5dNjTj7`；ldexp `ch_fqEwHQuB`）。
+- 4 次 b1800 汇总（原始 1 次 + 3 次重复；样本标准差 `ddof=1`）：测试 619.50 ± 92.59（492–713）、墙钟 1918.44 ± 167.58 秒（1809.25–2168.30）、轮次 35.50 ± 5.45（28–41）、invalid 50.00 ± 9.38（36–56）、raw candidates 8.00 ± 5.48（4–16）、测试速率 0.32745 ± 0.07110 tests/s（CV 21.7%，范围 0.22691–0.39409）；合计 2,478 tests、142 rounds、200 invalid、32 raw candidates。逐次速率 0.39409 / 0.33979 / 0.22691 / 0.34902 tests/s；逐次 invalid 占比 7.57% / 8.92% / 7.32% / 8.37%。
+- 结果对：原始 `(0,0)=54, (1,0)=3, (1,1)=656`；repeat2 `(0,0)=56, (1,1)=572`；repeat3 `(0,0)=36, (1,0)=1, (1,1)=455`；repeat4 `(0,0)=54, (1,0)=1, (1,1)=590`。invalid 合计 200 = 193 两侧同错 + 7 两侧不同错（各次同/异错：54=52+2、56=54+2、36=36+0、54=51+3）；同错主要为 `Singular matrix`（40/46/30/44）、`Series must have maximum degree of at least 1.`（4/5/5/5）、`array must not contain infs or NaNs`（4/2/1/0）、`All-NaN slice encountered`（3/0/0/1）；异错含 `Singular matrix` 对 lcm intern loop、`to_begin` dtype 对 `Singular matrix`、`Singular matrix` 对 solve 0 维/维度不足、`Series...` 对 `right_shift` unsupported 等；两侧均报错，均不计候选。
+- 候选根因（4 次共 32 条，新确认 bug 0）：`np.delete` 13（5/4/2/2，#28824）、`np.diagflat` 11（7/1/2/1，#16477/#27783）、`np.trunc`/`np.ceil` 5（原始 4 = trunc 3 + ceil 1；repeat4 `ch_7QlZw4Jq` 为 trunc 下游 lcm；PR #26766 有意 API 变更）、`np.linalg.solve` 2（repeat4 `ch_BeSntXR5`：`a723=np.nanargmin(..., keepdims=True)`、`solve(a723,a237)`；`ch_M5dNjTj7`：`a724=np.invert(a723)`、`solve(a724,a2033)`；shape `(1,1,1)` vs `(1,1)`，PR #25914）、`np.ldexp` 1（repeat4 `ch_fqEwHQuB`，见下）。
+- `np.ldexp` 核实：最小测试位于 `results/default_api_b1800_repeat4/ga_zz2MSh11/reports/bugs/ch_fqEwHQuB_minimal/{a,b}/test_fqEwHQuB_minimal.py`，原始 `result_arrays.npz` 位于 `.../17/ch_fqEwHQuB/{a,b}/`，`bugs.csv` 行为 `ch_fqEwHQuB,array_data,"np.sin(a814)","",936.58`。最小路径为 `a383=np.require(np.full((),-1,dtype="int64"))`、`a808=np.argsort(np.conjugate(np.logaddexp2(a383,a45)),axis=-1,kind="stable")`（全 0 int64 `(1,4,1)`）、`a814=np.ldexp(a383,a808)`、`a1927=np.sin(a814)`：2.2.2 的 `a814` 为 float64 `-1`、`a1927` 为 float64 `-0.84147098`，1.26.4 的 `a814` 为 float16 `-1`、`a1927` 为 float16 `-0.8413`；直接探针 0 维+1 维分别 float64/float16，0 维+0 维两侧均 float64；宿主 NumPy 2.5.1 与 2.2.2 一致（float64）。Docker 最小复现命令见 `triage/20261228-numpy-222-1264-default-ldexp-promotion.md`（2.2.2/1.26.4 环境 `--network none`）。归类为 NumPy 2.0 NEP 50 类型提升设计差异、非缺陷；1.26.4 选择 float16 循环的底层原因未逐行核对（待确认）；检索到 `numpy/numpy#29182`（“BUG: incorrect promotion for Python integer inputs in `ldexp`”）与 PR `#29597`，但仅来自 WebSearch 摘要（未直接访问 GitHub API 核实状态），输入形态为 Python 整数、与本候选不同，未提交上游 issue。
+- API 覆盖（宿主只读扫描 a-side `* /ch_*/a/test_*.py`，正则 `\bnp\.([A-Za-z_][A-Za-z0-9_.]*)`，排除常量并对清单外点名回退首段）：逐次 202/214、203/214、202/214、202/214（均值 202.25 ± 0.50）；并集 203/214（94.9%），与 10 小时单次相同；4 次均未覆盖 11 个：`bincount`、`corrcoef`、`divide`、`histogram`、`linalg.eig`、`linalg.svd`、`row_stack`、`sinc`、`split`、`swapaxes`、`tensordot`（`linalg.tensorinv` 仅在 repeat2 出现）；清单外名称每次均为 `amax`/`amin`/`conjugate`/`less_equal`/`tri`/`unique`。
+- 缩放对比更新：b600 3 次均值 288.00 tests、616.53 s、16.00 rounds、1.67 raw candidates/次、0.4671 tests/s；b1800 4 次均值 619.50 tests、1918.44 s、35.50 rounds、8.00 raw candidates/次、0.32745 ± 0.07110 tests/s；b36000 单次 10,199 tests、36,031.78 s、599 rounds、85 raw candidates、0.28305 tests/s。b36000 相对原始 b1800 耗时 19.915×、测试数 14.304×、轮次 14.61×、速率 -28.2%；相对 b1800 4 次均值耗时 18.782×、测试数 16.463×、轮次 16.873×、速率 -13.6%；相对 b600 均值 -39.4%。b36000 速率位于 b1800 4 次范围 0.22691–0.39409 内，b1800 自身方差较大，不能把原始单次 -28.2% 直接解读为确定的长预算减速；raw candidate 率 b1800 合计 1.291%、b36000 0.833%，均高度重复于已知根因。
+- 文档与 triage 更新：新增 `triage/20261228-numpy-222-1264-default-ldexp-promotion.md`（11 条 triage 中已确认 6 条、已提交 1 条、非缺陷 1 条、待确认 3 条），更新 `triage/20261225-numpy-222-1264-default-delete-diagflat.md`、`triage/20261225-numpy-222-1264-default-trunc-int-out.md`、`triage/20261228-numpy-222-1264-default-solve-broadcast.md` 追加 b1800 重复证据；同步更新 `report/report.md`、`README.md`、`SUMMARY.md`、`notes/handoff.md` 与本日志（含 b1800 ×4 汇总、方差与缩放口径、32 条 raw candidates 根因、`np.ldexp` 记录）；未改动官方 artifact、代码或 37 次主统计。本次文档更新尚未提交/推送。
+- 校验：四份 b1800 `statistics.csv` 与 `bugs.csv` 逐次重读确认 `round/time/test_count/invalid_test_count` 与候选行 16/5/4/7 一致；状态日志 START/END/exit 与文档一致；新 triage 文件引用的最小测试与原始 `result_arrays.npz` 路径存在；`git diff --check` 退出码 0；`git status --short` 显示 `M README.md`、`M SUMMARY.md`、`M notes/command-log.md`、`M notes/handoff.md`、`M report/report.md`、3 个既有 triage 文件修改与 `?? triage/20261228-numpy-222-1264-default-ldexp-promotion.md`；均尚未提交/推送。无 LLM/GPU 调用，未改代码/官方 artifact/37 次主统计。

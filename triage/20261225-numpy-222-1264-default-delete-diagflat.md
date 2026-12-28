@@ -82,3 +82,5 @@ delete sum([1]): () int64 130561
 ## 是否已提交 issue
 
 - 否。两条均已检索到上游 issue 且已在 2.x 修复；记录为“已确认（已知上游问题）”。
+
+- 后续证据（2026-12-28，默认 216 API 池 b1800 追加 3 次重复）：3 次追加运行（repeat2–4）继续出现同类根因候选，分别为 repeat2 4 条 `np.delete` + 1 条 `np.diagflat`、repeat3 2 条 `np.delete`（含 1 条下游 `np.stack` 报错 `ch_33swfrO3`）+ 2 条 `np.diagflat`、repeat4 2 条 `np.delete` + 1 条 `np.diagflat`。连同原始 b1800（`np.delete` 5 + `np.diagflat` 7），4 次 b1800 合计 32 条 raw candidates 中 `np.delete` 13 条、`np.diagflat` 11 条；均与既有根因一致、不改变本条“已确认（已知上游问题）”状态，不重复提交 issue。
