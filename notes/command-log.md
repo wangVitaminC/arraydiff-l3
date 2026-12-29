@@ -2243,3 +2243,10 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-targeted11-pi
   结果：`START 2026-12-29T09:16:16+08:00`、`END 2026-12-29T09:20:18+08:00 exit=0`；`results/targeted11_pilot_b480_r4/ga_MV4pLd2E/reports/statistics.csv` 为 `round=4, time=240.27, max_pop=12, budget=480, test_count=64, invalid_test_count=2`；磁盘 9.6MB / 773 文件，128 个测试文件、128 个 `result.txt`、0 候选、`reports/` 仅有 `statistics.csv`；64 对结果 `(1,1)=62`、`(0,0)=2`（无单侧错误）。2 条 invalid 均两侧同错：`0/ch_lUv0X2ML` `np.histogram(a68, bins=2)[0]` 对 `[1.0, inf]` 报 `ValueError: autodetected range of [1.0, inf] is not finite`；`3/ch_ZD8XW35t` `np.histogram(a16, bins=4)[0]` 对 `[-1.0, inf]` 报同型错误（2.2.2 与 1.26.4 同错，不计候选，无需 triage）。
 - 覆盖扫描（宿主只读扫描 a-side `test_*.py`）：53/64 测试包含至少一个目标 API，共 169 次目标 API 调用；11/11 API 覆盖，按测试数：`bincount` 10、`corrcoef` 27、`divide` 5、`histogram` 28、`row_stack` 13、`sinc` 9、`split` 14、`swapaxes` 1、`tensordot` 10、`linalg.eig` 10、`linalg.svd` 19；按轮覆盖 round 0 9/11、round 1–3 各 11/11。无目标外下游 NumPy API（生成调用仅为创建器 + 11 API + `np.array`/常量）。
 - 成本与边界：两次 pilot 均 `--network none`、CPU、无 LLM API 调用（API 成本 0、GPU 0），不计入既有 37 次主统计；仅单次固定种子小预算验证，不能宣称全面语义覆盖、跨版本无差异或 bug 产出率；新确认 bug 0。结果目录与日志均 gitignored。当前工作区未提交：修改 `scripts/arraydiff_subset_hook/sitecustomize.py`、`notes/command-log.md`、`notes/handoff.md`，新增 `scripts/arraydiff_subset_hook/targeted_handlers.py`、`scripts/targeted11_probe.py`；未提交/推送，无运行中容器。
+
+
+## 2026-12-29 11-API 定向 pilot 提交与推送
+
+- 提交：`065bb55` `Add targeted handlers for 11 uncovered NumPy APIs`（5 files changed, 718 insertions(+), 1 deletion(-)）。
+- 推送：`git push` 成功（`ffc7a42..065bb55  main -> main`）。
+- 状态：推送后 `git status --short` 为空；无运行中容器；无 LLM/GPU 调用。本日志与交接文档的推送状态同步随后另行提交并推送（最新提交以 `git log` 为准）。
