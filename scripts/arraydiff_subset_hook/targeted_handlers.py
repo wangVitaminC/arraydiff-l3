@@ -7,6 +7,20 @@ from chromosome.basic import (
     get_known_shape_variables_from_sorted,
     get_size_of_array_variable,
 )
+from chromosome.create_array import (
+    Arange,
+    AtLeast1D,
+    AtLeast2D,
+    AtLeast3D,
+    CreateArray,
+    Eye,
+    Full,
+    Identity,
+    Linspace,
+    Ones,
+    Tri,
+    Zeros,
+)
 from chromosome.manipulation_array import (
     BinCount,
     ExecTransformManipulation,
@@ -33,9 +47,89 @@ def _known_nonempty_variables(vs):
     ]
 
 
+def _literal_nonnegative(value):
+    if callable(value):
+        try:
+            value = value("np")
+        except Exception:
+            return False
+    try:
+        return int(value) >= 0
+    except (TypeError, ValueError):
+        try:
+            return float(value) >= 0
+        except (TypeError, ValueError):
+            return False
+
+
+def _scalar_tree_nonnegative(value):
+    if isinstance(value, (list, tuple)):
+        return all(_scalar_tree_nonnegative(item) for item in value)
+    return _literal_nonnegative(value)
+
+
+def _is_known_nonnegative_creator(creator, depth=0):
+    if creator is None or depth > 8:
+        return False
+    if isinstance(creator, (Ones, Zeros, Identity, Eye, Tri, Arange)):
+        return True
+    if isinstance(creator, Full):
+        return _literal_nonnegative(creator.options.get("fill_value"))
+    if isinstance(creator, CreateArray):
+        value = creator.item if creator.zero_dim else creator.items
+        return _scalar_tree_nonnegative(value)
+    if isinstance(creator, Linspace):
+        return creator.start >= 0 and creator.stop >= 0
+    if isinstance(creator, (AtLeast1D, AtLeast2D, AtLeast3D)):
+        arrays = getattr(creator, "arrays", [])
+        return bool(arrays) and all(
+            a.dtype != DType.Int64
+            or _is_known_nonnegative_creator(a, depth + 1)
+            for a in arrays
+        )
+    if isinstance(creator, T11BinCount):
+        weights = getattr(creator, "opts", {}).get("weights")
+        return weights is None
+    if isinstance(creator, T11Histogram):
+        return creator.component == 0
+    if isinstance(creator, T11RowStack):
+        variables = getattr(creator, "chosen_variables", None) or []
+        return bool(variables) and all(
+            _is_known_nonnegative_variable(v, depth + 1) for v in variables
+        )
+    if isinstance(creator, (T11SwapAxes, T11Split)):
+        variable = getattr(creator, "chosen_variable", None)
+        return variable is not None and _is_known_nonnegative_variable(
+            variable, depth + 1
+        )
+    if isinstance(creator, T11TensorDot):
+        left = getattr(creator, "chosen_variable", None)
+        right = getattr(creator, "chosen_variable2", None)
+        return (
+            left is not None
+            and right is not None
+            and _is_known_nonnegative_variable(left, depth + 1)
+            and _is_known_nonnegative_variable(right, depth + 1)
+        )
+    return False
+
+
+def _is_known_nonnegative_variable(variable, depth=0):
+    creation = getattr(variable, "creation", None)
+    creator = getattr(creation, "o", None)
+    return _is_known_nonnegative_creator(creator, depth)
+
+
 class T11BinCount(BinCount):
     def __init__(self, array_variable_manager):
         super().__init__(array_variable_manager)
+
+    def semantic_filter(self, vs):
+        return [
+            v
+            for v in super().semantic_filter(vs)
+            if _is_known_nonnegative_variable(v)
+        ]
 
     def __copy__(self):
         v = T11BinCount(self.array_variable_manager.__copy__())
@@ -162,6 +256,11 @@ class T11RowStack(RowStack):
 class T11SinC(SinC):
     def __init__(self, array_variable_manager, from_copy=False):
         super().__init__(array_variable_manager, from_copy=from_copy)
+
+    def inner_handle(self):
+        # NumPy's sinc does not accept an out parameter.
+        self.support_out = False
+        super().inner_handle()
 
     def __copy__(self):
         v = T11SinC(self.array_variable_manager.__copy__(), from_copy=True)

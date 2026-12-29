@@ -2283,3 +2283,26 @@ done
 - 结果（4 次新重复）：磁盘均 64 对，`reports/` 只有 `statistics.csv`，0 候选、0 单侧错误；invalid 分别为 1/2/4/0，全部两侧同错。连同原始 seed20261229（64 tests、2 invalid、0 候选）合计 5 种子 320 tests：结果对 `(1,1)=311`、`(0,0)=9`；`time` 均值±样本标准差 151.04 ± 50.49 秒（范围 119.43–240.27；原始 seed20261229 为 240.27，4 个新种子为 119.43–138.89）。9 条 invalid：6 条 `np.histogram` 非有限范围（含原始 2 条：`[1.0, inf]`、`[-1.0, inf]`；新 seed20261225 `2/ch_ta5gNs9w` `[-53.98, inf]`、seed20261226 `2/ch_lwonW8vN` `[0.5772156649015329, inf]`、seed20261227 `2/ch_CtV5kGg0` `[-80.9, inf]` 与 `3/ch_Xaxy4FMq` `[-1.0, inf]`）、2 条 `np.bincount` 负输入 `'list' argument must have no negative elements`（seed20261226 `3/ch_Un3do0I4`、seed20261227 `3/ch_8vM4en9L`）、1 条 `np.sinc(..., out=...)` `sinc() got an unexpected keyword argument 'out'`（seed20261227 `1/ch_T3PG53qZ`）；全部 2.2.2 与 1.26.4 同错，不计候选、无需 triage。
 - 覆盖（按 seed20261229/25/26/27/28）：含目标 API 测试数 53/59/50/53/46，均值 52.2 ± 4.76，合计 261/320；目标 API 调用次数 169/160/134/122/97，均值 136.4 ± 29.09，合计 682；4/5 次覆盖 11/11 API，seed20261228 覆盖 10/11（缺 `bincount`），并集 11/11。按测试数均值±样本标准差：`bincount` 4.6±4.62（0–10，1 次缺）、`corrcoef` 13.8±8.76（4–27）、`divide` 6.6±4.16（2–11）、`histogram` 13.4±8.20（9–28）、`linalg.eig` 6.4±2.88（3–10）、`linalg.svd` 15.2±2.95（11–19）、`row_stack` 12.4±5.32（6–18）、`sinc` 10.6±7.23（2–22）、`split` 11.4±6.35（2–19）、`swapaxes` 14.0±9.59（1–23）、`tensordot` 7.0±2.83（4–10）。a-side 生成调用仅创建器、11 个目标 API、`np.array`/常量及 1 例 `np.empty`（SinC `out` 缓冲），无其他下游 NumPy 计算 API。
 - 边界与状态：5 种子下均 0 候选、无单侧错误；`bincount`/`divide`/`linalg.eig` 覆盖仍偏低，且 `T11SinC` 的 `out` 选项会生成两侧同错 invalid（`np.sinc` 不接受 `out`），属定向 handler 可清理项而非候选 bug；`time` 差异受 seed 路径影响，仅作描述统计。不计入既有 37 次主统计，新确认 bug 仍为 0。结果目录/日志/汇总 JSON 均 gitignored；本次仅修改 `notes/handoff.md` 与本日志，尚未提交/推送。
+
+
+## 2026-12-29 T11 handler 修复（T11SinC `out`、T11BinCount 负输入）与探针验证
+
+- 依据：用户指示“先修复这两个 handler 问题”；针对 5 种子 T11 pilot 暴露的两条两侧同错 invalid：`np.sinc(..., out=...)` 报 `TypeError: sinc() got an unexpected keyword argument 'out'`，以及 `np.bincount` 负整数输入报 `ValueError: 'list' argument must have no negative elements`。
+- 修复实现（`scripts/arraydiff_subset_hook/targeted_handlers.py`）：
+  - `T11SinC.inner_handle` 在调用父类前设置 `self.support_out = False`，确保 `T11SinC` 初始化及复制路径不生成 `out=`；官方 `SinC`/artifact 未修改。
+  - `T11BinCount.semantic_filter` 在官方 `super().semantic_filter(vs)`（已知形状 1D 整数变量）基础上，仅保留可静态证明非负的变量：`Ones`/`Zeros`/`Identity`/`Eye`/`Tri`/`Arange` 直接允许；`Full` 检查填充值；`CreateArray` 递归检查标量字面量；`Linspace` 要求起止非负；`AtLeast1D/2D/3D` 检查其整数子数组；并递归跟踪非负输出或保值变换的 `T11BinCount`（无 weights）、`T11Histogram`（component 0）、`T11RowStack`/`T11SwapAxes`/`T11Split`/`T11TensorDot`；未知或可能负值来源保守拒绝。官方 artifact 未修改。
+- 探针扩展（`scripts/targeted11_probe.py`）：新增负值 `CreateArray` 整数 fixture，验证仅负值 AVM 下 `T11BinCount` 不满足、负值与 `Ones` 混合 AVM 下只选择非负变量并可执行；新增 `T11SinC` 在种子 20261200–20261499 共 300 次构造中 `support_out=False`、`out is None` 且代码不含 `out=`。
+- 验证命令与结果：
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+git status --short
+python -m py_compile scripts/arraydiff_subset_hook/targeted_handlers.py scripts/arraydiff_subset_hook/sitecustomize.py scripts/targeted11_probe.py
+MSYS_NO_PATHCONV=1 docker run --rm --network none \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_TARGETED11=1 -e ARRAYDIFF_API_SUBSET=T11 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts,target=/scripts,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --entrypoint bash arraydiff-numpy-222-1264:latest -c \
+  'cd /run && /opt/conda/bin/python /scripts/targeted11_probe.py' \
+  > results/targeted11_probe.json 2> results/targeted11_probe.err
+```
+  结果：`PY_COMPILE_OK`；容器退出码 0，`TARGETED11_PROBE_RC=0`、`passed=true`、`failures=[]`；样例 `bincount_negative_excluded={"satisfied": false}`，`bincount_nonnegative_mixed` 生成 `np.bincount(a_pos, minlength=6, weights=np.array([0.09, 0.24, 0.91, 0.4]))`（未选 `a_neg`，可执行，runtime_shape `[6]`），`sinc_no_out` 检查 300 个种子通过、sample code `np.sinc(a_sinc)`；既有 11 个 API 样例及 hook 选择验证仍通过（工厂数 24、11 个 `T11*` 名称一致）。`git diff --check` 退出码 0；`git status --short` 仅显示 `scripts/arraydiff_subset_hook/targeted_handlers.py` 与 `scripts/targeted11_probe.py` 已修改。无 LLM/GPU 调用，未改官方 artifact/实验数据，新确认 bug 0；本次修改尚未提交/推送。

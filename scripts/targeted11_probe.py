@@ -9,11 +9,23 @@ import numpy as np
 
 import targeted_handlers as th
 from chromosome.basic import ArrayVariable, ArrayVariableManager, Creation, DType
-from chromosome.create_array import Ones
+from chromosome.create_array import CreateArray, Ones
 
 
 def make_var(name, dtype, *shape):
     return ArrayVariable(1, name, Creation(Ones(dtype, *shape)), dtype, *shape)
+
+
+def make_negative_int_var(name):
+    creator = CreateArray(DType.Int64, 4)
+    creator.zero_dim = False
+    creator.items = [
+        lambda lib_name, value="-3": value,
+        lambda lib_name, value="1": value,
+        lambda lib_name, value="2": value,
+        lambda lib_name, value="0": value,
+    ]
+    return ArrayVariable(1, name, Creation(creator), DType.Int64, 4)
 
 
 def make_avm(*variables):
@@ -180,6 +192,65 @@ def main():
             failures.append(f"{name}: evaluation failed: {type(exc).__name__}: {exc}")
             entry["error"] = f"{type(exc).__name__}: {exc}"
         samples[name] = entry
+
+    # bincount must reject variables that may contain negative integers.
+    random.seed(seed)
+    negative_only = th.T11BinCount(make_avm(make_negative_int_var("a_neg")))
+    samples["bincount_negative_excluded"] = {
+        "satisfied": negative_only.is_satisfied(),
+    }
+    if negative_only.is_satisfied():
+        failures.append("bincount_negative_excluded: negative input was accepted")
+
+    random.seed(seed)
+    negative_mixed = th.T11BinCount(
+        make_avm(
+            make_negative_int_var("a_neg"),
+            make_var("a_pos", DType.Int64, 4),
+        )
+    )
+    if not negative_mixed.is_satisfied():
+        failures.append("bincount_nonnegative_mixed: handler not satisfied")
+    else:
+        try:
+            code, runtime_shape = evaluate_shape(negative_mixed, {})
+            if "a_neg" in code:
+                failures.append(
+                    f"bincount_nonnegative_mixed: selected negative variable {code}"
+                )
+            samples["bincount_nonnegative_mixed"] = {
+                "satisfied": True,
+                "code": code,
+                "out_shapes": list(negative_mixed.out_shapes),
+                "runtime_shape": runtime_shape,
+            }
+        except Exception as exc:
+            failures.append(
+                f"bincount_nonnegative_mixed: evaluation failed: "
+                f"{type(exc).__name__}: {exc}"
+            )
+
+    # SinC must never enable the unsupported out= path.
+    sinc_out_runs = []
+    for probe_seed in range(20261200, 20261500):
+        random.seed(probe_seed)
+        sinc_handler = th.T11SinC(
+            make_avm(make_var("a_sinc", DType.Float64, 3))
+        )
+        if getattr(sinc_handler, "out", None) is not None or sinc_handler.support_out:
+            failures.append(f"sinc_no_out: out enabled at seed {probe_seed}")
+            break
+        code = sinc_handler.get_code("np")
+        if "out=" in code:
+            failures.append(f"sinc_no_out: out= generated at seed {probe_seed}")
+            break
+        if probe_seed == 20261200:
+            compile(code, "<targeted11-probe-sinc>", "exec")
+            sinc_out_runs.append(code)
+    samples["sinc_no_out"] = {
+        "seeds_checked": 300,
+        "sample_code": sinc_out_runs[0] if sinc_out_runs else None,
+    }
 
     # split with an odd-only shape still has a valid single-section path.
     random.seed(seed)
