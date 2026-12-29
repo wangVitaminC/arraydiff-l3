@@ -2250,3 +2250,36 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-targeted11-pi
 - 提交：`065bb55` `Add targeted handlers for 11 uncovered NumPy APIs`（5 files changed, 718 insertions(+), 1 deletion(-)）。
 - 推送：`git push` 成功（`ffc7a42..065bb55  main -> main`）。
 - 状态：推送后 `git status --short` 为空；无运行中容器；无 LLM/GPU 调用。本日志与交接文档的推送状态同步随后另行提交并推送（最新提交以 `git log` 为准）。
+
+
+## 2026-12-29 11-API 定向 pilot 追加 4 次固定种子重复
+
+- 依据：用户指示“先把 T11 定向 pilot 再跑 4 次重复”；在既有 b480/r4 seed 20261229 之外，顺序追加 4 次离线 CPU 重复，seed 20261225–20261228，`--network none`，0 LLM/GPU 调用；未改官方 artifact、代码或既有结果。
+- 运行命令：
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+status="results/targeted11_pilot_b480_r4_repeats_run_status.log"
+for seed in 20261225 20261226 20261227 20261228; do
+  tag="targeted11_pilot_b480_r4_seed${seed}"
+  mkdir -p "results/$tag"
+  echo "START $tag $(date --iso-8601=seconds)" >> "$status"
+  MSYS_NO_PATHCONV=1 docker run --rm --network none --name "arraydiff-${tag}" \
+    -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_TARGETED11=1 -e ARRAYDIFF_API_SUBSET=T11 \
+    -e ARRAYDIFF_COMPARE_FIX=1 -e ARRAYDIFF_MAX_ROUNDS=4 -e ARRAYDIFF_SEED="$seed" \
+    --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+    --mount "src=D:/paper reproduction/arraydiff-l3/results/$tag,target=/target,type=bind" \
+    arraydiff-numpy-222-1264 -b 480 -i 6 -m 12 -r /target \
+    > "results/${tag}_run.log" 2>&1
+  code=$?
+  echo "END $tag $(date --iso-8601=seconds) exit=$code" >> "$status"
+done
+```
+- 运行状态：`results/targeted11_pilot_b480_r4_repeats_run_status.log` 记录 4 次均 `exit=0`（2026-12-29T10:13:39–10:22:19 +08:00）；每次运行后 `docker ps -a --filter name=arraydiff-targeted11` 为空（`--rm`）。各次结果目录与 `statistics.csv`：
+  - seed20261225 `ga_259Ricc5`：`round=4, time=133.49, max_pop=12, budget=480, test_count=64, invalid_test_count=1`
+  - seed20261226 `ga_8KZWuV7t`：`round=4, time=119.43, max_pop=12, budget=480, test_count=64, invalid_test_count=2`
+  - seed20261227 `ga_83WO8F8W`：`round=4, time=138.89, max_pop=12, budget=480, test_count=64, invalid_test_count=4`
+  - seed20261228 `ga_tB6zy3aQ`：`round=4, time=123.13, max_pop=12, budget=480, test_count=64, invalid_test_count=0`
+- 只读分析命令：宿主 `python -I` 扫描 `results/targeted11_pilot_b480_r4/` 与 4 个新种子目录的 a/b `result.txt`、a-side `test_*.py`、`error.txt`/`traceback.txt` 与 `reports/`，汇总写入 `results/targeted11_pilot_b480_r4_repeats_summary.json`（gitignored）；未改官方 artifact 或实验数据。
+- 结果（4 次新重复）：磁盘均 64 对，`reports/` 只有 `statistics.csv`，0 候选、0 单侧错误；invalid 分别为 1/2/4/0，全部两侧同错。连同原始 seed20261229（64 tests、2 invalid、0 候选）合计 5 种子 320 tests：结果对 `(1,1)=311`、`(0,0)=9`；`time` 均值±样本标准差 151.04 ± 50.49 秒（范围 119.43–240.27；原始 seed20261229 为 240.27，4 个新种子为 119.43–138.89）。9 条 invalid：6 条 `np.histogram` 非有限范围（含原始 2 条：`[1.0, inf]`、`[-1.0, inf]`；新 seed20261225 `2/ch_ta5gNs9w` `[-53.98, inf]`、seed20261226 `2/ch_lwonW8vN` `[0.5772156649015329, inf]`、seed20261227 `2/ch_CtV5kGg0` `[-80.9, inf]` 与 `3/ch_Xaxy4FMq` `[-1.0, inf]`）、2 条 `np.bincount` 负输入 `'list' argument must have no negative elements`（seed20261226 `3/ch_Un3do0I4`、seed20261227 `3/ch_8vM4en9L`）、1 条 `np.sinc(..., out=...)` `sinc() got an unexpected keyword argument 'out'`（seed20261227 `1/ch_T3PG53qZ`）；全部 2.2.2 与 1.26.4 同错，不计候选、无需 triage。
+- 覆盖（按 seed20261229/25/26/27/28）：含目标 API 测试数 53/59/50/53/46，均值 52.2 ± 4.76，合计 261/320；目标 API 调用次数 169/160/134/122/97，均值 136.4 ± 29.09，合计 682；4/5 次覆盖 11/11 API，seed20261228 覆盖 10/11（缺 `bincount`），并集 11/11。按测试数均值±样本标准差：`bincount` 4.6±4.62（0–10，1 次缺）、`corrcoef` 13.8±8.76（4–27）、`divide` 6.6±4.16（2–11）、`histogram` 13.4±8.20（9–28）、`linalg.eig` 6.4±2.88（3–10）、`linalg.svd` 15.2±2.95（11–19）、`row_stack` 12.4±5.32（6–18）、`sinc` 10.6±7.23（2–22）、`split` 11.4±6.35（2–19）、`swapaxes` 14.0±9.59（1–23）、`tensordot` 7.0±2.83（4–10）。a-side 生成调用仅创建器、11 个目标 API、`np.array`/常量及 1 例 `np.empty`（SinC `out` 缓冲），无其他下游 NumPy 计算 API。
+- 边界与状态：5 种子下均 0 候选、无单侧错误；`bincount`/`divide`/`linalg.eig` 覆盖仍偏低，且 `T11SinC` 的 `out` 选项会生成两侧同错 invalid（`np.sinc` 不接受 `out`），属定向 handler 可清理项而非候选 bug；`time` 差异受 seed 路径影响，仅作描述统计。不计入既有 37 次主统计，新确认 bug 仍为 0。结果目录/日志/汇总 JSON 均 gitignored；本次仅修改 `notes/handoff.md` 与本日志，尚未提交/推送。
