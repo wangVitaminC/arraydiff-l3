@@ -2189,4 +2189,12 @@ END default_api_b1800_repeat6 2026-12-28T22:19:41+08:00 exit=0
 - triage 状态：11 条记录为已确认 6、已提交 1、非缺陷 1、待确认 3，与 `README.md` 和 `triage/README.md` 口径一致。
 - 文档链接：核心文档（`README.md`、`SUMMARY.md`、`report/report.md`、`notes/handoff.md`）本地链接 190 个 0 断链；全部跟踪 Markdown 221 个本地链接中 29 个报告为缺失，均位于 `notes/artifact-readme-notes.md`，是官方 artifact README 语境的相对路径（如 `INSTALL.md`、`./rq1/...`），非仓库交付断链。
 - 路径与过期措辞：核心文档内联仓库路径抽查 728 个，4 个提示缺项均为历史日志中的省略写法、容器内路径或已说明的旧路径纠正；核心文档未发现 `尚未提交|尚未推送|待校验|TODO|TBD|FIXME` 等过期占位措辞。
-- 环境备注：`docker info` 连接失败（Docker Desktop 守护进程未启动），因此冻结检查未重跑容器；`artifact/array_diff_artifact.zip`（约 3.4 GB）与 `artifact/extracted/array_diff_artifact/arraydiff.tar`（约 1.9 GB）在位。检查后工作区仅含本次速率统一与本条日志更新，尚未提交/推送。
+- 环境备注：`docker info` 连接失败（Docker Desktop 守护进程未启动），因此冻结检查未重跑容器；`artifact/array_diff_artifact.zip`（约 3.4 GB）与 `artifact/extracted/array_diff_artifact/arraydiff.tar`（约 1.9 GB）在位。检查后工作区仅含本次速率统一与本条日志更新；该批文档更新随后已提交并推送 `45d354a`（见下节）。
+
+
+## 2026-12-29 速率统一与冻结检查文档提交并推送
+
+- 依据：用户指示“提交并推送这些文档更新”。
+- 提交前检查：`git status --short` 为 5 个已修改文档（`README.md`、`SUMMARY.md`、`notes/command-log.md`、`notes/handoff.md`、`report/report.md`）；`git diff --stat` 为 5 files changed, 28 insertions(+), 13 deletions(-)；`git diff --check` 退出码 0；原舍入值命中 0 处，`0.28306` 命中 15 处（13 处为本次替换，另 2 处为冻结检查记录说明）。
+- 提交与推送：提交 `45d354a`（`Correct b36000 rate and record delivery freeze check`），`git push origin main` 成功（`04e54b9..45d354a  main -> main`）。
+- 收尾状态：随后将本次提交与冻结检查状态同步到 `notes/handoff.md` 和本日志并另行提交推送；未改代码、官方 artifact、实验数据或 37 次主统计，无 LLM/GPU 调用。
