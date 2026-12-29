@@ -300,6 +300,7 @@ def _install_hooks():
     tokens = _subset_tokens()
     spec_classes, spec_path = _llm_spec_classes()
     enable_fft = os.environ.get("ARRAYDIFF_ENABLE_FFT", "").strip() == "1"
+    enable_targeted11 = os.environ.get("ARRAYDIFF_ENABLE_TARGETED11", "").strip() == "1"
     fix_compare = os.environ.get("ARRAYDIFF_COMPARE_FIX", "").strip() == "1"
     req_semantics = os.environ.get("ARRAYDIFF_REQUIREMENT_SEMANTICS", "").strip() == "1"
     known_diff = os.environ.get("ARRAYDIFF_KNOWN_DIFF_SEMANTICS", "").strip() == "1"
@@ -308,6 +309,7 @@ def _install_hooks():
     if (
         tokens is None
         and not enable_fft
+        and not enable_targeted11
         and not fix_compare
         and not spec_path
         and not req_semantics
@@ -426,6 +428,31 @@ def _install_hooks():
                 raise
             _install_fft_static_audit(fft_static_audit)
 
+    T11BinCount = T11CorrCoef = T11Divide = T11Histogram = None
+    T11RowStack = T11SinC = T11Split = T11SwapAxes = None
+    T11TensorDot = T11Eig = T11Svd = None
+    if enable_targeted11:
+        try:
+            import targeted_handlers
+        except ImportError as exc:
+            print(
+                f"[arraydiff-hook] ERROR loading targeted handlers: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
+            raise
+        T11BinCount = targeted_handlers.T11BinCount
+        T11CorrCoef = targeted_handlers.T11CorrCoef
+        T11Divide = targeted_handlers.T11Divide
+        T11Histogram = targeted_handlers.T11Histogram
+        T11RowStack = targeted_handlers.T11RowStack
+        T11SinC = targeted_handlers.T11SinC
+        T11Split = targeted_handlers.T11Split
+        T11SwapAxes = targeted_handlers.T11SwapAxes
+        T11TensorDot = targeted_handlers.T11TensorDot
+        T11Eig = targeted_handlers.T11Eig
+        T11Svd = targeted_handlers.T11Svd
+
     original = base.AddHandlers
 
     def hook(dtype, shapes, avm, return_lambda=False):
@@ -448,6 +475,20 @@ def _install_hooks():
                 lambda: FftInverseShift(avm),
                 lambda: FftFreq(),
                 lambda: FftRealFreq(),
+            ])
+        if enable_targeted11:
+            handlers.extend([
+                lambda: T11BinCount(avm),
+                lambda: T11CorrCoef(avm),
+                lambda: T11Divide(avm),
+                lambda: T11Histogram(avm),
+                lambda: T11RowStack(avm),
+                lambda: T11SinC(avm),
+                lambda: T11Split(avm),
+                lambda: T11SwapAxes(avm),
+                lambda: T11TensorDot(avm),
+                lambda: T11Eig(avm),
+                lambda: T11Svd(avm),
             ])
         if spec_classes is not None:
             matched = []
@@ -489,6 +530,8 @@ def _install_hooks():
                 file=sys.stderr,
                 flush=True,
             )
+    if enable_targeted11:
+        print("[arraydiff-hook] targeted 11-API extension enabled (11 handlers)", file=sys.stderr, flush=True)
     if spec_classes is not None:
         print(
             f"[arraydiff-hook] LLM spec exact handler filter active: {sorted(spec_classes)}",

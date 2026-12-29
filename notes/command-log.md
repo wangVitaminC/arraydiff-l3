@@ -2198,3 +2198,48 @@ END default_api_b1800_repeat6 2026-12-28T22:19:41+08:00 exit=0
 - 提交前检查：`git status --short` 为 5 个已修改文档（`README.md`、`SUMMARY.md`、`notes/command-log.md`、`notes/handoff.md`、`report/report.md`）；`git diff --stat` 为 5 files changed, 28 insertions(+), 13 deletions(-)；`git diff --check` 退出码 0；原舍入值命中 0 处，`0.28306` 命中 15 处（13 处为本次替换，另 2 处为冻结检查记录说明）。
 - 提交与推送：提交 `45d354a`（`Correct b36000 rate and record delivery freeze check`），`git push origin main` 成功（`04e54b9..45d354a  main -> main`）。
 - 收尾状态：随后将本次提交与冻结检查状态同步到 `notes/handoff.md` 和本日志并另行提交推送；未改代码、官方 artifact、实验数据或 37 次主统计，无 LLM/GPU 调用。
+
+
+## 2026-12-29 11-API 定向 pilot 实现与离线验证（脱网、CPU、0 LLM 调用）
+
+- 背景与覆盖缺口：默认 216 API 池 b1800 6 次均未覆盖 11 个 API：`bincount`、`corrcoef`、`divide`、`histogram`、`linalg.eig`、`linalg.svd`、`row_stack`、`sinc`、`split`、`swapaxes`、`tensordot`。官方 artifact 只读核对：`BinCount(avm)` 在 active handler list 中被注释；`RowStack`、`SinC`、`SwapAxes` 类存在但未注册；`LDivide` 未注册且生成 `ldivide`/`minus` 而非 `divide`，`TrueDivide` 已注册但生成 `true_divide`；`corrcoef`、`histogram`、`linalg.eig`、`linalg.svd`、`split`、`tensordot` 无对应 handler 类。镜像 `arraydiff-numpy-222-1264:latest` 中主进程 NumPy 2.2.6、`py_310_numpy_222` 为 2.2.2、`py_310_numpy_1264` 为 1.26.4，三者均存在 `np.row_stack`。
+- 实现：新增 `scripts/arraydiff_subset_hook/targeted_handlers.py`（11 个 `T11*` targeted handler；对返回 tuple/list 的 API 选择单个 component 并静态计算输出形状，全部为 NumPy-only、`support_octave=False`；`T11BinCount`/`T11RowStack`/`T11SinC`/`T11SwapAxes` 复用官方类并修复复制/名称/形状生成问题；`T11Divide`/`T11TensorDot` 关闭官方 `forbid_too_large=True` 的 `ARRAY_2_UNION_MAX_SIZE=10` 过滤并改用 targeted 上限 64）。修改 `scripts/arraydiff_subset_hook/sitecustomize.py`：仅在 `ARRAYDIFF_ENABLE_TARGETED11=1` 时加载并追加 11 个 handler，配合 `ARRAYDIFF_API_SUBSET=T11` 只保留 13 个创建器 + 11 个 targeted handler；未设置该开关时行为不变。新增确定性探针 `scripts/targeted11_probe.py`，官方 artifact 未修改。
+- 探针命令与结果（容器 `/opt/conda/bin/python`，NumPy 2.2.6）：
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+python -m py_compile scripts/arraydiff_subset_hook/targeted_handlers.py scripts/targeted11_probe.py
+MSYS_NO_PATHCONV=1 docker run --rm --network none \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_TARGETED11=1 -e ARRAYDIFF_API_SUBSET=T11 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts,target=/scripts,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --entrypoint bash arraydiff-numpy-222-1264:latest -c \
+  'cd /run && /opt/conda/bin/python /scripts/targeted11_probe.py' \
+  > results/targeted11_probe.json 2> results/targeted11_probe.err
+```
+  结果：`TARGETED11_PROBE_RC=0`、`passed=true`、`failures=[]`；11 个目标 API 的样例生成代码均通过语法编译，除 `bincount`（官方语义 `shape_known=False`，仅验证代码/可执行）外均与运行时输出形状一致；额外验证 `split` 单段路径及 hook 选择结果 `handler_factory_count=24`（13 创建器 + 11 `T11*`）。首轮探针发现的参数/过滤问题（`TransformManipulation` 第二位置参数为 `opts` 不是 `name`；`T11TensorDot` 继承 `ARRAY_2_UNION_MAX_SIZE=10` 导致 (2,3)+(3,4) 被过滤；探针 `bincount` 输入 dtype 误用 float64）已修正并重测通过。
+- 离线 pilot 1（固定种子 `20261229`、`ARRAYDIFF_MAX_ROUNDS=1`、`--network none`、预算 240 秒）：
+```bash
+mkdir -p results/targeted11_pilot_b240
+MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-targeted11-pilot-b240 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_TARGETED11=1 -e ARRAYDIFF_API_SUBSET=T11 \
+  -e ARRAYDIFF_COMPARE_FIX=1 -e ARRAYDIFF_MAX_ROUNDS=1 -e ARRAYDIFF_SEED=20261229 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/targeted11_pilot_b240,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 240 -i 4 -m 8 -r /target \
+  > results/targeted11_pilot_b240_run.log 2>&1
+```
+  结果：`START 2026-12-29T09:14:42+08:00`、`END 2026-12-29T09:15:44+08:00 exit=0`；`results/targeted11_pilot_b240/ga_MV4pLd2E/reports/statistics.csv` 为 `round=1, time=60.79, max_pop=8, budget=240, test_count=16, invalid_test_count=0`；16 对测试全部 `(1,1)`，0 候选/error/traceback，磁盘约 2.4MB；仅 2/11 API 被实际触发（`bincount` 2 测试、`split` 1 测试，另 13 测试为纯创建语句），说明 1 轮/小种群不足以覆盖目标 API。
+- 离线 pilot 2（固定种子 `20261229`、`ARRAYDIFF_MAX_ROUNDS=4`、`--network none`、预算 480 秒）：
+```bash
+mkdir -p results/targeted11_pilot_b480_r4
+MSYS_NO_PATHCONV=1 docker run --rm --network none --name arraydiff-targeted11-pilot-b480-r4 \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_TARGETED11=1 -e ARRAYDIFF_API_SUBSET=T11 \
+  -e ARRAYDIFF_COMPARE_FIX=1 -e ARRAYDIFF_MAX_ROUNDS=4 -e ARRAYDIFF_SEED=20261229 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/results/targeted11_pilot_b480_r4,target=/target,type=bind' \
+  arraydiff-numpy-222-1264 -b 480 -i 6 -m 12 -r /target \
+  > results/targeted11_pilot_b480_r4_run.log 2>&1
+```
+  结果：`START 2026-12-29T09:16:16+08:00`、`END 2026-12-29T09:20:18+08:00 exit=0`；`results/targeted11_pilot_b480_r4/ga_MV4pLd2E/reports/statistics.csv` 为 `round=4, time=240.27, max_pop=12, budget=480, test_count=64, invalid_test_count=2`；磁盘 9.6MB / 773 文件，128 个测试文件、128 个 `result.txt`、0 候选、`reports/` 仅有 `statistics.csv`；64 对结果 `(1,1)=62`、`(0,0)=2`（无单侧错误）。2 条 invalid 均两侧同错：`0/ch_lUv0X2ML` `np.histogram(a68, bins=2)[0]` 对 `[1.0, inf]` 报 `ValueError: autodetected range of [1.0, inf] is not finite`；`3/ch_ZD8XW35t` `np.histogram(a16, bins=4)[0]` 对 `[-1.0, inf]` 报同型错误（2.2.2 与 1.26.4 同错，不计候选，无需 triage）。
+- 覆盖扫描（宿主只读扫描 a-side `test_*.py`）：53/64 测试包含至少一个目标 API，共 169 次目标 API 调用；11/11 API 覆盖，按测试数：`bincount` 10、`corrcoef` 27、`divide` 5、`histogram` 28、`row_stack` 13、`sinc` 9、`split` 14、`swapaxes` 1、`tensordot` 10、`linalg.eig` 10、`linalg.svd` 19；按轮覆盖 round 0 9/11、round 1–3 各 11/11。无目标外下游 NumPy API（生成调用仅为创建器 + 11 API + `np.array`/常量）。
+- 成本与边界：两次 pilot 均 `--network none`、CPU、无 LLM API 调用（API 成本 0、GPU 0），不计入既有 37 次主统计；仅单次固定种子小预算验证，不能宣称全面语义覆盖、跨版本无差异或 bug 产出率；新确认 bug 0。结果目录与日志均 gitignored。当前工作区未提交：修改 `scripts/arraydiff_subset_hook/sitecustomize.py`、`notes/command-log.md`、`notes/handoff.md`，新增 `scripts/arraydiff_subset_hook/targeted_handlers.py`、`scripts/targeted11_probe.py`；未提交/推送，无运行中容器。
