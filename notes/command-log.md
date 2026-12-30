@@ -2437,3 +2437,25 @@ git push origin main
 ```
   结果：`To https://github.com/wangVitaminC/arraydiff-l3.git`、`dff4571..5b6c255  main -> main`，`PUSH_EXIT=0`；本地 `HEAD` 与远端 `origin/main` 均为 `5b6c25557ab3b0d5acaadd82ebf86ab4cd6441c7`，工作区干净。此前积压的 `431a03d`、`e03e7f7`、`5b6c255` 均已推送到远端。
 - 文档状态同步：更新 `notes/handoff.md` 与 `notes/command-log.md` 中 T11 相关“待推送/尚未推送/网络恢复后推送”措辞为已推送 `5b6c255`，并在本日志追加本次收尾记录；未改代码、官方 artifact、实验结果或主统计，无 LLM/GPU 调用，新确认 bug 0。
+
+## 2026-12-30 T11 b1800 长预算单次验证（seed 20261226）
+
+- 配置：用户指示“先跑 1 次 b1800 的 T11 验证吧”；沿用 `e03e7f7` 后置校验 hook 及 b480/r4 配置，仅将预算提升至 1800 秒并移除 `ARRAYDIFF_MAX_ROUNDS` 上限（由 GA 时间预算停止），`--network none`、离线 CPU、0 LLM/GPU 调用：
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+tag="targeted11_b1800_seed20261226_postmutationfix"
+mkdir -p "results/$tag"
+MSYS_NO_PATHCONV=1 docker run --rm --network none --name "arraydiff-${tag}" \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_TARGETED11=1 -e ARRAYDIFF_API_SUBSET=T11 \
+  -e ARRAYDIFF_COMPARE_FIX=1 -e ARRAYDIFF_SEED=20261226 \
+  -e PYTHONDONTWRITEBYTECODE=1 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount "src=D:/paper reproduction/arraydiff-l3/results/$tag,target=/target,type=bind" \
+  arraydiff-numpy-222-1264 -b 1800 -i 6 -m 12 -r /target \
+  > "results/${tag}_run.log" 2>&1
+```
+- 运行状态：`results/targeted11_b1800_seed20261226_postmutationfix_run_status.log` 记录 `START targeted11_b1800_seed20261226_postmutationfix 2026-12-30T12:24:35+0800 seed=20261226 budget=1800 max_rounds=unset`、`END ... 2026-12-30T12:56:08+0800 exit=0`；容器已由 `--rm` 清理，`docker ps -a` 无残留。运行日志含 `[arraydiff-hook] targeted 11-API extension enabled (11 handlers)` 与 `API subset active: ['T11']`，未出现固定轮数上限日志。
+- 结果：`results/targeted11_b1800_seed20261226_postmutationfix/ga_8KZWuV7t/reports/statistics.csv` 为 `round=26, time=1890.77, max_pop=12, budget=1800, test_count=350, invalid_test_count=41`；目录 111,491 KiB（约 108.9 MiB）/3,583 文件，`reports/` 仅有 `statistics.csv`，无 `bugs` 候选、无单侧错误。磁盘实际 350 对（round 0 为 25 对，round 1–25 各 13 对）：`(1,1)=309`、`(0,0)=41`、0 `(1,0)`/`(0,1)`；41 条 invalid 全部两侧错误消息相同：36 条 `np.histogram` 非有限范围（`autodetected range of [...] is not finite`）、3 条 `np.linalg.eig` 非有限（`Array must not contain infs or NaNs`）、2 条 `np.linalg.svd` 不收敛（`SVD did not converge`）；全部 82 个 `error.txt` 中 0 条 `negative elements` 错误，0 个 `np.sinc(..., out=...)` 调用。
+- 覆盖与调用（a-side 测试代码正则统计）：覆盖 11/11；326/350 测试含目标 API（93.1%），目标 API 调用合计 39,448 次（后段交叉产生较长测试，a-side 测试行数中位 108、最大 2465）；按测试数/调用数：`bincount`213/3900、`corrcoef`227/2442、`divide`259/2957、`histogram`233/3301、`linalg.eig`240/4488、`linalg.svd`238/3341、`row_stack`245/3211、`sinc`263/3539、`split`236/3872、`swapaxes`252/4393、`tensordot`241/4004。213 个含 `bincount` 的测试中 39 个整体 invalid，但错误均为上述 histogram/eig/svd 两侧同错，不是 `bincount` 负输入错误。
+- 后置校验与轨迹对照：运行日志共 4 条 `[arraydiff-hook] T11BinCount post-mutation validation reverted ...`（manipulation statement 3、52、253；create statement 563）。与同 seed b480/r4 后置校验回归（`results/targeted11_pilot_b480_r4_seed20261226_postmutationfix/ga_8KZWuV7t`：4 轮、time 251.93、64 tests、invalid 0、`(1,1)=64`）对照，前 4 轮 64 个路径的 a-side 测试代码 64/64 完全一致（共同路径 64、旧/新独有 0），说明移除轮数上限后延续同一确定性轨迹；新增 round 4–25 共 286 tests（245 `(1,1)` + 41 `(0,0)`），invalid 全部在后续轮次。
+- 产物与边界：汇总写入 gitignored 的 `results/targeted11_b1800_seed20261226_postmutationfix_summary.json`；结果目录/日志/状态文件均 gitignored，未改代码、官方 artifact 或主统计；仅单次固定种子长预算离线验证，不证明全面语义覆盖、跨版本无差异或稳定候选/失败率；新确认 bug 0，无 LLM/GPU 调用。
