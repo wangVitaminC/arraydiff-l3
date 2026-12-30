@@ -2306,3 +2306,31 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none \
   > results/targeted11_probe.json 2> results/targeted11_probe.err
 ```
   结果：`PY_COMPILE_OK`；容器退出码 0，`TARGETED11_PROBE_RC=0`、`passed=true`、`failures=[]`；样例 `bincount_negative_excluded={"satisfied": false}`，`bincount_nonnegative_mixed` 生成 `np.bincount(a_pos, minlength=6, weights=np.array([0.09, 0.24, 0.91, 0.4]))`（未选 `a_neg`，可执行，runtime_shape `[6]`），`sinc_no_out` 检查 300 个种子通过、sample code `np.sinc(a_sinc)`；既有 11 个 API 样例及 hook 选择验证仍通过（工厂数 24、11 个 `T11*` 名称一致）。`git diff --check` 退出码 0；`git status --short` 仅显示 `scripts/arraydiff_subset_hook/targeted_handlers.py` 与 `scripts/targeted11_probe.py` 已修改。无 LLM/GPU 调用，未改官方 artifact/实验数据，新确认 bug 0；本次修改尚未提交/推送。
+
+
+## 2026-12-30 T11 handler 修复后 seed 20261227 离线回归（Docker 恢复与对比）
+
+- 依据：用户指示“开始吧”后要求重启继续，执行修复后与修复前同配置（`ARRAYDIFF_ENABLE_TARGETED11=1`、`ARRAYDIFF_API_SUBSET=T11`、`ARRAYDIFF_COMPARE_FIX=1`、`ARRAYDIFF_MAX_ROUNDS=4`、`ARRAYDIFF_SEED=20261227`、`-b 480 -i 6 -m 12`、`--network none`）的离线 CPU 回归；针对代码为已提交并推送的 `7072a8f`（`T11SinC` 禁用 `out`、`T11BinCount` 过滤负输入）。
+- Docker 故障与恢复：
+  - 2026-12-30T10:27:46 首次运行 `targeted11_pilot_b480_r4_seed20261227_postfix` 退出码 1，日志保留为 `results/targeted11_pilot_b480_r4_seed20261227_postfix_run_failed_docker.log`：`failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine...`。
+  - 诊断：WSL 启动 `docker-desktop` 报 `Wsl/Service/CreateInstance/CreateVm/HCS/HCS_E_HYPERV_NOT_INSTALLED`；`Get-CimInstance Win32_ComputerSystem` 显示 `HypervisorPresent=False`；管理员只读诊断（`results/docker_hypervisor_diag.txt`）显示 `bcdedit /enum {current}` 中 `hypervisorlaunchtype Off`，`VirtualMachinePlatform`/`HypervisorPlatform`/WSL 均为 Enabled。通过管理员 PowerShell 执行 `bcdedit /set {current} hypervisorlaunchtype auto`，输出“操作成功完成”，复查 `results/docker_hypervisor_fix.txt` 为 `hypervisorlaunchtype Auto`；用户再次重启后 `HypervisorPresent=True`，启动 Docker Desktop 后 `docker info` 返回 `ServerVersion=29.10.2`。
+- 回归命令：
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+tag="targeted11_pilot_b480_r4_seed20261227_postfix"
+if [ -f "results/${tag}_run.log" ]; then mv "results/${tag}_run.log" "results/${tag}_run_failed_docker.log"; fi
+echo "START $tag retry $(date --iso-8601=seconds)" >> "results/${tag}_run_status.log"
+MSYS_NO_PATHCONV=1 docker run --rm --network none --name "arraydiff-${tag}" \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_TARGETED11=1 -e ARRAYDIFF_API_SUBSET=T11 \
+  -e ARRAYDIFF_COMPARE_FIX=1 -e ARRAYDIFF_MAX_ROUNDS=4 -e ARRAYDIFF_SEED=20261227 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount "src=D:/paper reproduction/arraydiff-l3/results/$tag,target=/target,type=bind" \
+  arraydiff-numpy-222-1264 -b 480 -i 6 -m 12 -r /target \
+  > "results/${tag}_run.log" 2>&1
+code=$?
+echo "END $tag retry $(date --iso-8601=seconds) exit=$code" >> "results/${tag}_run_status.log"
+```
+- 结果：重试记录 `START 2026-12-30T10:53:27+08:00`、`END 2026-12-30T10:56:24+08:00 exit=0`；`results/targeted11_pilot_b480_r4_seed20261227_postfix/ga_83WO8F8W/reports/statistics.csv` 为 `round=4, time=175.74, max_pop=12, budget=480, test_count=64, invalid_test_count=1`；目录 9.7 MiB/771 文件，`reports/` 只有 `statistics.csv`（0 候选、无 `bugs/`）；64 对结果为 `(1,1)=63`、`(0,0)=1`，无单侧错误。唯一 invalid 为 `2/ch_416ZCXfm`：两侧同错 `np.linalg.eig(a56)[0]`，`a56` 为含 `np.inf` 的 4×4 float64 数组，2.2.2 与 1.26.4 均报 `numpy.linalg.LinAlgError: Array must not contain infs or NaNs`，不计候选。
+- 与修复前同 seed（`results/targeted11_pilot_b480_r4_seed20261227/ga_83WO8F8W`）对比：修复前 `time=138.89, test_count=64, invalid_test_count=4`，`(1,1)=60`、`(0,0)=4`，4 条 invalid 为 2 条 `np.histogram` 非有限范围、1 条 `np.bincount` 负输入、1 条 `np.sinc(..., out=...)`；修复后 invalid 1，0 条 bincount 负输入、0 条 sinc out。修复后 3 个 bincount 测试（3 次调用，均为 `np.bincount(a27, minlength=9, weights=np.array([0.04]))`）与 19 个含 sinc 测试（22 次 `np.sinc`，调用均无 `out=`）结果均为 `(1,1)`。修复后测试轨迹因 `T11BinCount.semantic_filter` 改变而完全不同（与修复前 0/64 相同 `ch` 相对路径、0 个相同 a-side `test_*.py` 内容），且修复后 10 个 histogram 测试均 `(1,1)`；因此不能将 4→1 直接归因为 histogram 问题已修复，仅说明本次未出现修复针对的两类 invalid，剩余 invalid 为 eig 非有限输入。
+- API 覆盖（宿主 `python -I` 扫描 a-side `test_*.py`；同一计数方法复现修复前 seed20261227 基线 53/64 测试、122 次调用）：修复后 11/11 API 覆盖，含目标 API 测试 50/64、目标 API 调用 163 次；按 API 测试数/调用数 pre→post：`bincount` 1/1→3/3、`corrcoef` 17/17→14/17、`divide` 4/7→8/9、`histogram` 11/12→10/10、`linalg.eig` 8/8→10/12、`linalg.svd` 16/18→16/18、`row_stack` 17/18→19/25、`sinc` 9/12→19/22、`split` 9/11→14/14、`swapaxes` 8/8→3/5、`tensordot` 10/10→25/28。
+- 边界与状态：仅单次固定种子 `b480/r4` 小预算回归，受随机轨迹影响，不证明全面语义覆盖、无差异或性能变化；不计入既有 37 次主统计，新确认 bug 0。`docker ps -a --filter name=arraydiff-targeted11` 为空；结果目录/日志/状态文件与诊断输出均 gitignored；本次仅更新 `notes/command-log.md` 与 `notes/handoff.md`，尚未提交/推送。
