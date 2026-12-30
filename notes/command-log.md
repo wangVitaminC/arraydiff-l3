@@ -2396,3 +2396,34 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none --name "arraydiff-${tag}" \
   结果：状态日志 `results/targeted11_pilot_b480_r4_seed20261226_postmutationfix_run_status.log` 记录 `START 2026-12-30T11:48:02+08:00`、`END 2026-12-30T11:52:15+08:00 exit=0`；`results/targeted11_pilot_b480_r4_seed20261226_postmutationfix/ga_8KZWuV7t/reports/statistics.csv` 为 `round=4, time=251.93, max_pop=12, budget=480, test_count=64, invalid_test_count=0`；0 候选、结果对 64 条全部 `(1,1)`、0 条 invalid。运行日志 round 0 出现 1 条 `[arraydiff-hook] T11BinCount post-mutation validation reverted manipulation mutation at statement 3`。a-side 扫描：含目标 API 测试 52/64、目标调用 122 次、并集覆盖 11/11（`bincount` 7 tests/7 calls、`corrcoef` 6/9、`divide` 12/12、`histogram` 2/2、`linalg.eig` 12/12、`linalg.svd` 11/11、`row_stack` 13/15、`sinc` 21/21、`split` 14/15、`swapaxes` 14/15、`tensordot` 3/3）。
 - 与同 seed 修复前最新重复对照（`results/targeted11_pilot_b480_r4_seed20261226_postfix/ga_8KZWuV7t`：`time=251.73, test_count=64, invalid_test_count=2, pairs 62 (1,1)/2 (0,0)`）：新旧 25 个共同 `ch` 路径中 24 个 a-side 测试代码完全相同，唯一变化为 `0/ch_3N51oqo4`：旧 `a22 = np.array([1, 1, -1, -11, 1, 1, -72, -51], dtype="int64", order="F")` 导致 `np.bincount` 负输入两侧同错 (0,0)；新 `a22 = np.swapaxes(a21, -1, -1)`（`a21 = np.arange(6, 14, 1, dtype="int64")`）后 (1,1)。旧另一条 invalid 路径 `2/ch_wN7mbph6` 在新运行轨迹中未出现；因 GA 适应度/轨迹在 round 0 后发生分歧，其余 API 计数差异不能全部归因于本修复。汇总写入 gitignored 的 `results/targeted11_pilot_b480_r4_seed20261226_postmutationfix_summary.json`。
 - 边界与状态：仅确定性探针 + 单个 seed 回归，不证明全面语义覆盖、跨版本无差异或性能变化；未改官方 artifact，不计入既有 37 次主统计，新确认 bug 0；结果与日志均 gitignored；修复涉及 `scripts/arraydiff_subset_hook/targeted_handlers.py`、`scripts/arraydiff_subset_hook/sitecustomize.py`、`scripts/targeted11_probe.py`、`notes/command-log.md`、`notes/handoff.md`，随本次修复一并本地提交；`431a03d` 与本次修复提交的远端推送仍待网络恢复后完成。
+
+## 2026-12-30 T11BinCount 后置校验 5 种子重复与汇总
+
+- 推送重试（未完成）：再次执行 `git push origin main` 仍因 GitHub 网络连接失败，远端本地引用 `origin/main` 保持 `dff457112ffb906efabdf3b25bd474f82122eaac`；修复已本地提交为 `e03e7f7`，尚未推送。
+- 补跑其余 4 个固定种子（20261225、20261227、20261228、20261229；离线 CPU、`--network none`、0 LLM/GPU 调用，沿用 b480/r4 配置）：
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+for seed in 20261225 20261227 20261228 20261229; do
+  tag="targeted11_pilot_b480_r4_seed${seed}_postmutationfix"
+  echo "START ${tag} $(date +%Y-%m-%dT%H:%M:%S%z)" >> "results/${tag}_run_status.log"
+  MSYS_NO_PATHCONV=1 docker run --rm --network none --name "arraydiff-${tag}" \
+    -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_TARGETED11=1 -e ARRAYDIFF_API_SUBSET=T11 \
+    -e ARRAYDIFF_COMPARE_FIX=1 -e ARRAYDIFF_MAX_ROUNDS=4 -e ARRAYDIFF_SEED="$seed" \
+    -e PYTHONDONTWRITEBYTECODE=1 \
+    --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+    --mount "src=D:/paper reproduction/arraydiff-l3/results/$tag,target=/target,type=bind" \
+    arraydiff-numpy-222-1264 -b 480 -i 6 -m 12 -r /target \
+    > "results/${tag}_run.log" 2>&1
+  rc=$?
+  echo "END ${tag} $(date +%Y-%m-%dT%H:%M:%S%z) exit=$rc" >> "results/${tag}_run_status.log"
+done
+```
+  结果：4 次状态日志分别记录 START/END 及 `exit=0`（11:57:05–12:01:11、12:01:15–12:05:42、12:05:45–12:09:53、12:09:56–12:14:26 +08:00），运行日志均含 `[arraydiff-hook] targeted 11-API extension enabled (11 handlers)` 与 `API subset active: ['T11']`；仅 seed20261226 运行日志出现 1 次 revert（manipulation statement 3），其余 4 次 0 次 revert。`docker ps -a --filter name=arraydiff-targeted11` 无残留容器；`git status --short` 为空。
+- 新增 4 次结果（`results/targeted11_pilot_b480_r4_seed<seed>_postmutationfix/ga_*/reports/statistics.csv`；均为 `round=4, max_pop=12, budget=480, test_count=64`、0 候选、0 单侧错误）：
+  - seed20261225 `ga_259Ricc5`：`time=243.85`，invalid 0，结果对 64 `(1,1)`，含目标 API 测试 59/64、目标调用 158、覆盖 11/11；按测试数：`bincount`2、`corrcoef`5、`divide`8、`histogram`5、`linalg.eig`6、`linalg.svd`15、`row_stack`25、`sinc`25、`split`18、`swapaxes`18、`tensordot`7。
+  - seed20261227 `ga_83WO8F8W`：`time=265.17`，invalid 1，结果对 63 `(1,1)`/1 `(0,0)`，含目标 API 测试 50/64、目标调用 163、覆盖 11/11；按测试数：`bincount`3、`corrcoef`14、`divide`8、`histogram`10、`linalg.eig`10、`linalg.svd`16、`row_stack`19、`sinc`19、`split`14、`swapaxes`3、`tensordot`25；唯一 invalid `2/ch_416ZCXfm` 两侧同错 `Array must not contain infs or NaNs`（`linalg.eig`）。
+  - seed20261228 `ga_tB6zy3aQ`：`time=247.07`，invalid 1，结果对 63 `(1,1)`/1 `(0,0)`，含目标 API 测试 47/64、目标调用 116、覆盖 10/11（缺 `bincount`）；按测试数：`bincount`0、`corrcoef`12、`divide`13、`histogram`13、`linalg.eig`4、`linalg.svd`10、`row_stack`14、`sinc`6、`split`11、`swapaxes`18、`tensordot`2；唯一 invalid `1/ch_td81ov5r` 两侧同错 `autodetected range of [-1.0, inf] is not finite`（`histogram`）。
+  - seed20261229 `ga_MV4pLd2E`：`time=268.60`，invalid 1，结果对 63 `(1,1)`/1 `(0,0)`，含目标 API 测试 53/64、目标调用 178、覆盖 11/11；按测试数：`bincount`11、`corrcoef`23、`divide`6、`histogram`28、`linalg.eig`8、`linalg.svd`18、`row_stack`15、`sinc`10、`split`12、`swapaxes`6、`tensordot`8；唯一 invalid `0/ch_lUv0X2ML` 两侧同错 `autodetected range of [1.0, inf] is not finite`（`histogram`）。
+- 连同既有 seed20261226 后置校验回归（`time=251.93`，invalid 0，64/64 `(1,1)`，含目标 API 52/64、调用 122、覆盖 11/11），后置校验 5 种子合计：320 tests、invalid 3（全部两侧同错：1 `linalg.eig` 非有限 + 2 `histogram` 非有限；0 条 `bincount` 负输入）、结果对 `(1,1)=317`、`(0,0)=3`、0 单侧错误/候选、0 条 `sinc out`；`time` 均值±样本标准差 255.32±11.01 秒（合计 1276.62，范围 243.85–268.60），含目标 API 测试 261/320（均值 52.2±4.44），目标调用 737 次（均值 147.4±27.03），覆盖 `[11,11,11,10,11]`，并集 11/11；按测试数/调用数：`bincount`23/24、`corrcoef`60/78、`divide`47/56、`histogram`58/67、`linalg.eig`40/45、`linalg.svd`70/82、`row_stack`86/101、`sinc`81/94、`split`69/76、`swapaxes`59/66、`tensordot`45/48；其中 23 个含 `bincount` 测试均 `(1,1)`。
+- 与同一 5 种子 `7072a8f` 后修复结果（`results/targeted11_pilot_b480_r4_postfix5_summary.json`）对照：invalid 5→3（2 条 `bincount` 负输入 + 2 `histogram` + 1 `linalg.eig` → 0 `bincount` + 2 `histogram` + 1 `linalg.eig`），结果对 `(1,1)/(0,0)` 315/5→317/3，覆盖 11/11 并集不变，覆盖次数 `[11,11,11,10,11]` 不变（seed20261228 仍缺 `bincount`）。seed20261225/27/28/29 与旧运行 a-side 测试代码 64/64 完全一致，说明后置校验在这 4 条轨迹上 0 次触发且未扰动 RNG/轨迹；仅 seed20261226 因 1 次回退后 GA 轨迹变化，与旧运行 25 个共同路径中 24 个代码相同（唯一变化为 `0/ch_3N51oqo4` 由负值 `CreateArray` 改为 `np.swapaxes(a21, -1, -1)`），旧另一条 invalid 路径 `2/ch_wN7mbph6` 在新轨迹未复现。新旧 5 种子墙钟均值/标准差 266.76±57.83→255.32±11.01 秒，但 4 条轨迹代码完全相同而墙钟仍明显波动，不能将差异解读为性能改善。汇总 JSON 写入 gitignored 的 `results/targeted11_pilot_b480_r4_postmutationfix5_summary.json`。
+- 边界与状态：仅固定 5 种子小预算离线 CPU 验证，不证明全面语义覆盖或跨版本无差异；未改官方 artifact，不计入既有 37 次主统计，新确认 bug 0；结果/日志/汇总 JSON 均 gitignored；`e03e7f7` 及后续笔记汇总提交仍待网络恢复后推送。
