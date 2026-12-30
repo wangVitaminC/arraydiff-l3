@@ -230,6 +230,124 @@ def main():
                 f"{type(exc).__name__}: {exc}"
             )
 
+    # Verify post-mutation validation reverts creators that would make a
+    # previously selected T11BinCount input potentially negative.
+    import chromosome.base as base
+    from chromosome.base import (
+        ArrayCreateStatement,
+        ArrayManipulationStatement,
+        ChangeOperator,
+        Statements,
+    )
+
+    random.seed(seed)
+    create_avm = make_avm(make_var("a_nonneg", DType.Int64, 4))
+    nonneg_var = create_avm.variables[0]
+    old_create = nonneg_var.creation.o
+    create_stmt = ArrayCreateStatement(1, nonneg_var, old_create)
+    create_bin = th.T11BinCount(create_avm)
+    if not create_bin.is_satisfied():
+        failures.append("bincount_mutation_create: handler not satisfied")
+    else:
+        statements = Statements()
+        statements.array_variable_manager = create_avm
+        statements.statements = [
+            create_stmt,
+            ArrayManipulationStatement(2, None, create_bin),
+        ]
+        negative_creator = make_negative_int_var("a_neg").creation.o
+        if th._is_known_nonnegative_creator(negative_creator):
+            failures.append(
+                "bincount_mutation_create: negative creator classified nonnegative"
+            )
+        original_get_create_handlers = base.get_create_handlers
+        try:
+            base.get_create_handlers = (
+                lambda dtype, shapes, return_lambda=False: [negative_creator]
+            )
+            ChangeOperator().mutate_array_create_once(statements, 0, create_stmt)
+        finally:
+            base.get_create_handlers = original_get_create_handlers
+        reverted = (
+            create_stmt.create_array is old_create
+            and create_stmt.rhs is old_create
+            and nonneg_var.creation.o is old_create
+            and create_bin.chosen_input_valid()
+        )
+        samples["bincount_mutation_create"] = {
+            "reverted": reverted,
+            "chosen_input_valid": create_bin.chosen_input_valid(),
+        }
+        if not reverted:
+            failures.append(
+                "bincount_mutation_create: negative creator mutation was not reverted"
+            )
+
+    random.seed(seed)
+    source_var = make_var("a_src", DType.Int64, 4)
+    source_avm = make_avm(source_var)
+    split_handler = th.T11Split(source_avm)
+    if not split_handler.is_satisfied():
+        failures.append("bincount_mutation_manipulation: split handler not satisfied")
+    else:
+        split_rt = split_handler.get_return_type()
+        split_output = ArrayVariable(
+            2,
+            "a_split",
+            Creation(split_handler),
+            split_rt.dtype,
+            *split_rt.shapes,
+        )
+        split_output.shape_known = True
+        bin_avm = make_avm(split_output)
+        bin_handler = th.T11BinCount(bin_avm)
+        if not bin_handler.is_satisfied():
+            failures.append(
+                "bincount_mutation_manipulation: handler not satisfied"
+            )
+        else:
+            combined_avm = make_avm(source_var, split_output)
+            split_stmt = ArrayManipulationStatement(2, split_output, split_handler)
+            statements2 = Statements()
+            statements2.array_variable_manager = combined_avm
+            statements2.statements = [
+                ArrayCreateStatement(1, source_var, source_var.creation.o),
+                split_stmt,
+                ArrayManipulationStatement(3, None, bin_handler),
+            ]
+            negative_creator_two = CreateArray(DType.Int64, 2)
+            negative_creator_two.zero_dim = False
+            negative_creator_two.items = [
+                lambda lib_name, value="-3": value,
+                lambda lib_name, value="1": value,
+            ]
+            original_get_add_handlers = base.get_add_handler_random_generator
+            try:
+                base.get_add_handler_random_generator = (
+                    lambda dtype, shapes, avm: [lambda: negative_creator_two]
+                )
+                ChangeOperator().mutate_array_manipulation_once(
+                    statements2, 1, split_stmt
+                )
+            finally:
+                base.get_add_handler_random_generator = original_get_add_handlers
+            reverted2 = (
+                statements2.statements[1] is split_stmt
+                and split_stmt.manipulation is split_handler
+                and split_stmt.rhs is split_handler
+                and split_output.creation.o is split_handler
+                and bin_handler.chosen_input_valid()
+            )
+            samples["bincount_mutation_manipulation"] = {
+                "reverted": reverted2,
+                "chosen_input_valid": bin_handler.chosen_input_valid(),
+            }
+            if not reverted2:
+                failures.append(
+                    "bincount_mutation_manipulation: negative creator mutation "
+                    "was not reverted"
+                )
+
     # SinC must never enable the unsupported out= path.
     sinc_out_runs = []
     for probe_seed in range(20261200, 20261500):

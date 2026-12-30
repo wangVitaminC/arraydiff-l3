@@ -131,6 +131,12 @@ class T11BinCount(BinCount):
             if _is_known_nonnegative_variable(v)
         ]
 
+    def chosen_input_valid(self):
+        return (
+            self.chosen_variable is not None
+            and _is_known_nonnegative_variable(self.chosen_variable)
+        )
+
     def __copy__(self):
         v = T11BinCount(self.array_variable_manager.__copy__())
         return self.copy_after(v)

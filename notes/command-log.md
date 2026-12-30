@@ -2357,3 +2357,42 @@ echo "END $tag retry $(date --iso-8601=seconds) exit=$code" >> "results/${tag}_r
   - 修复后按 API 测试数（均值±样本标准差，合计；括号内为修复前对应值）：`bincount` 4.2±4.21（21；4.6±4.62，23）、`corrcoef` 11.8±7.46（59；13.8±8.76，69）、`divide` 8.6±2.61（43；6.6±4.16，33）、`histogram` 12.2±9.47（61；13.4±8.20，67）、`linalg.eig` 8.6±4.22（43；6.4±2.88，32）、`linalg.svd` 14.6±2.97（73；15.2±2.95，76）、`row_stack` 18.6±4.39（93；12.4±5.32，62）、`sinc` 15.2±7.46（76；10.6±7.23，53）、`split` 15.2±4.21（76；11.4±6.35，57）、`swapaxes` 12.2±7.16（61；14.0±9.59，70）、`tensordot` 8.4±9.86（42；7.0±2.83，35）。
 - 残留 `bincount` invalid 的机制核对（代码检查推断，具体变异序列待确认）：两条测试最终 `a22` 均为负值 `CreateArray`（`np.array([...negative...], order="F")`），而 `scripts/targeted11_probe.py` 已验证 `T11BinCount.semantic_filter` 在选择时拒绝负值 `CreateArray`；官方 GA 在选定 handler 后仍可通过 `Chromosome.mutate` / `mutate_array_create_once` / `mutate_array_manipulation_once`（`artifact/extracted/array_diff_artifact/code/chromosome/base.py:1117-1204`、`1235-1265`；`ga/base.py:165-190`）替换上游变量的创建器，且不会重新校验下游 handler 的 `semantic_filter`。因此 `7072a8f` 的静态过滤只能覆盖选择时已知的负值，无法阻止后置变异改变输入；已落盘结果未保存逐代变异轨迹，具体触发变异步骤待确认。未在本轮修改代码；后续可参考 FFT 的生成后静态审计（或变异后重新校验）处理。
 - 产物与状态：只读分析用宿主 `python -I` 扫描 10 个结果目录（修复前后各 5 个）的 a/b `result.txt`、a-side `test_*.py`、`error.txt`/`traceback.txt` 与 `reports/`，汇总写入 gitignored 的 `results/targeted11_pilot_b480_r4_postfix5_summary.json`；结果目录、运行日志、状态日志和下载/诊断输出均 gitignored；未改官方 artifact 或实验数据；不计入既有 37 次主统计，新确认 bug 仍为 0。本次仅更新 `notes/command-log.md` 与 `notes/handoff.md`，尚未提交/推送。
+
+
+## 2026-12-30 T11BinCount 变异后置校验修复与 seed20261226 回归
+
+- 依据：用户指示“先推送 431a03d，再修复 T11BinCount 的后置校验”。
+- 推送状态（未完成）：`git status --short` 当时为空；`HEAD=431a03da9db94c232beb639f20ed1605dc9ce303`，本地 `origin/main` 仍为 `dff457112ffb906efabdf3b25bd474f82122eaac`。多次执行 `git push origin main`（含 `git -c http.version=HTTP/1.1 push origin main`）均因网络连接失败：`fatal: unable to access ... Connection was reset`、`curl 28 Failed to connect to github.com:443 after 21133 ms: Could not connect to server`、`send-pack: unexpected disconnect while reading sideband packet`；写笔记后再次 `git push origin main` 仍报 `Recv failure: Connection was reset`（退出码 128）。`431a03d` 尚未推送到远端。
+- 修复实现（修改工作区，未提交）：
+  - `scripts/arraydiff_subset_hook/targeted_handlers.py`：为 `T11BinCount` 增加 `chosen_input_valid()`，通过既有 `_is_known_nonnegative_variable` 校验已选输入。
+  - `scripts/arraydiff_subset_hook/sitecustomize.py`：新增 `_install_t11_bincount_postcheck`，仅在 `ARRAYDIFF_ENABLE_TARGETED11=1` 时安装；包装官方 `ChangeOperator.mutate_array_create_once` 与 `mutate_array_manipulation_once`，变异前保存 `create_array`/`manipulation`/`rhs` 及受影响变量的 `creation.o`，变异后若任一 `satisfied` 的 `T11BinCount` 的 `chosen_input_valid()` 为假，则恢复原字段并输出 `[arraydiff-hook] T11BinCount post-mutation validation reverted ... mutation at statement ...`。官方 artifact 未修改。
+  - `scripts/targeted11_probe.py`：新增两个确定性变异回归，分别强制 create 变异与 manipulation 变异把上游改为负值 `CreateArray`，验证回退且 `chosen_input_valid()` 为真。
+- 探针与语法验证：
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+python -m py_compile scripts/arraydiff_subset_hook/targeted_handlers.py scripts/arraydiff_subset_hook/sitecustomize.py scripts/targeted11_probe.py
+MSYS_NO_PATHCONV=1 docker run --rm --network none \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_TARGETED11=1 -e ARRAYDIFF_API_SUBSET=T11 \
+  -e PYTHONDONTWRITEBYTECODE=1 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts,target=/scripts,type=bind,readonly' \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --entrypoint bash arraydiff-numpy-222-1264:latest -c \
+  'cd /run && /opt/conda/bin/python /scripts/targeted11_probe.py' \
+  > results/targeted11_probe_postmutation.json 2> results/targeted11_probe_postmutation.err
+```
+  结果：`PY_COMPILE_OK`；容器退出码 0，`passed=true`、`failures=[]`、`TARGETED11_PROBE_RC=0`；`bincount_mutation_create={"reverted": true, "chosen_input_valid": true}`，`bincount_mutation_manipulation={"reverted": true, "chosen_input_valid": true}`；既有 bincount 负值排除、sinc 300-seed 无 out、11 API sample 与 hook 选择（24 个工厂、11 个 `T11*` 名称）均通过。stderr 记录两条 revert 日志。
+- 受影响 seed20261226 离线回归（同一 b480/r4 配置，仅换 tag/seed/结果目录；`--network none`、CPU、0 LLM/GPU 调用）：
+```bash
+tag="targeted11_pilot_b480_r4_seed20261226_postmutationfix"
+MSYS_NO_PATHCONV=1 docker run --rm --network none --name "arraydiff-${tag}" \
+  -e PYTHONPATH=/hook -e ARRAYDIFF_ENABLE_TARGETED11=1 -e ARRAYDIFF_API_SUBSET=T11 \
+  -e ARRAYDIFF_COMPARE_FIX=1 -e ARRAYDIFF_MAX_ROUNDS=4 -e ARRAYDIFF_SEED=20261226 \
+  -e PYTHONDONTWRITEBYTECODE=1 \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts/arraydiff_subset_hook,target=/hook,type=bind,readonly' \
+  --mount "src=D:/paper reproduction/arraydiff-l3/results/$tag,target=/target,type=bind" \
+  arraydiff-numpy-222-1264 -b 480 -i 6 -m 12 -r /target \
+  > "results/${tag}_run.log" 2>&1
+```
+  结果：状态日志 `results/targeted11_pilot_b480_r4_seed20261226_postmutationfix_run_status.log` 记录 `START 2026-12-30T11:48:02+08:00`、`END 2026-12-30T11:52:15+08:00 exit=0`；`results/targeted11_pilot_b480_r4_seed20261226_postmutationfix/ga_8KZWuV7t/reports/statistics.csv` 为 `round=4, time=251.93, max_pop=12, budget=480, test_count=64, invalid_test_count=0`；0 候选、结果对 64 条全部 `(1,1)`、0 条 invalid。运行日志 round 0 出现 1 条 `[arraydiff-hook] T11BinCount post-mutation validation reverted manipulation mutation at statement 3`。a-side 扫描：含目标 API 测试 52/64、目标调用 122 次、并集覆盖 11/11（`bincount` 7 tests/7 calls、`corrcoef` 6/9、`divide` 12/12、`histogram` 2/2、`linalg.eig` 12/12、`linalg.svd` 11/11、`row_stack` 13/15、`sinc` 21/21、`split` 14/15、`swapaxes` 14/15、`tensordot` 3/3）。
+- 与同 seed 修复前最新重复对照（`results/targeted11_pilot_b480_r4_seed20261226_postfix/ga_8KZWuV7t`：`time=251.73, test_count=64, invalid_test_count=2, pairs 62 (1,1)/2 (0,0)`）：新旧 25 个共同 `ch` 路径中 24 个 a-side 测试代码完全相同，唯一变化为 `0/ch_3N51oqo4`：旧 `a22 = np.array([1, 1, -1, -11, 1, 1, -72, -51], dtype="int64", order="F")` 导致 `np.bincount` 负输入两侧同错 (0,0)；新 `a22 = np.swapaxes(a21, -1, -1)`（`a21 = np.arange(6, 14, 1, dtype="int64")`）后 (1,1)。旧另一条 invalid 路径 `2/ch_wN7mbph6` 在新运行轨迹中未出现；因 GA 适应度/轨迹在 round 0 后发生分歧，其余 API 计数差异不能全部归因于本修复。汇总写入 gitignored 的 `results/targeted11_pilot_b480_r4_seed20261226_postmutationfix_summary.json`。
+- 边界与状态：仅确定性探针 + 单个 seed 回归，不证明全面语义覆盖、跨版本无差异或性能变化；未改官方 artifact，不计入既有 37 次主统计，新确认 bug 0；结果与日志均 gitignored；修复涉及 `scripts/arraydiff_subset_hook/targeted_handlers.py`、`scripts/arraydiff_subset_hook/sitecustomize.py`、`scripts/targeted11_probe.py`、`notes/command-log.md`、`notes/handoff.md`，随本次修复一并本地提交；`431a03d` 与本次修复提交的远端推送仍待网络恢复后完成。

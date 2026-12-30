@@ -296,6 +296,80 @@ def _install_fft_static_audit(fft_static_audit):
     runner_cls.run_batch = audited_run_batch
 
 
+def _install_t11_bincount_postcheck(targeted_handlers):
+    import chromosome.base as base
+
+    change_cls = base.ChangeOperator
+    if getattr(change_cls.mutate_array_create_once, "_arraydiff_t11_bincount_postcheck", False):
+        return
+    T11BinCount = targeted_handlers.T11BinCount
+
+    def has_invalid_chosen_input(statements):
+        for statement in getattr(statements, "statements", ()):
+            manipulation = getattr(statement, "manipulation", None)
+            if not isinstance(manipulation, T11BinCount):
+                continue
+            if not getattr(manipulation, "satisfied", False):
+                continue
+            if not manipulation.chosen_input_valid():
+                return True
+        return False
+
+    def report_revert(kind, index):
+        print(
+            f"[arraydiff-hook] T11BinCount post-mutation validation reverted "
+            f"{kind} mutation at statement {index}",
+            file=sys.stderr,
+            flush=True,
+        )
+
+    original_create = change_cls.mutate_array_create_once
+
+    def guarded_create(self, statements, i, statement):
+        old_create = getattr(statement, "create_array", None)
+        old_rhs = getattr(statement, "rhs", None)
+        av = getattr(statement, "array_variable", None)
+        creation = getattr(av, "creation", None)
+        old_creation_o = getattr(creation, "o", None)
+        result = original_create(self, statements, i, statement)
+        if has_invalid_chosen_input(statements):
+            statement.create_array = old_create
+            statement.rhs = old_rhs
+            if creation is not None:
+                creation.o = old_creation_o
+            report_revert("create", i)
+        return result
+
+    original_manipulation = change_cls.mutate_array_manipulation_once
+
+    def guarded_manipulation(self, statements, i, statement):
+        old_manipulation = getattr(statement, "manipulation", None)
+        old_rhs = getattr(statement, "rhs", None)
+        creation_targets = []
+        for candidate in (
+            getattr(statement, "lhs", None),
+            getattr(old_manipulation, "out_array_variable", None),
+        ):
+            creation = getattr(candidate, "creation", None)
+            if creation is not None and all(candidate is not seen for seen, _ in creation_targets):
+                creation_targets.append((candidate, creation.o))
+        result = original_manipulation(self, statements, i, statement)
+        if has_invalid_chosen_input(statements):
+            if getattr(statements, "statements", None) and i < len(statements.statements):
+                statements.statements[i] = statement
+            statement.manipulation = old_manipulation
+            statement.rhs = old_rhs
+            for candidate, old_o in creation_targets:
+                candidate.creation.o = old_o
+            report_revert("manipulation", i)
+        return result
+
+    guarded_create._arraydiff_t11_bincount_postcheck = True
+    guarded_manipulation._arraydiff_t11_bincount_postcheck = True
+    change_cls.mutate_array_create_once = guarded_create
+    change_cls.mutate_array_manipulation_once = guarded_manipulation
+
+
 def _install_hooks():
     tokens = _subset_tokens()
     spec_classes, spec_path = _llm_spec_classes()
@@ -452,6 +526,7 @@ def _install_hooks():
         T11TensorDot = targeted_handlers.T11TensorDot
         T11Eig = targeted_handlers.T11Eig
         T11Svd = targeted_handlers.T11Svd
+        _install_t11_bincount_postcheck(targeted_handlers)
 
     original = base.AddHandlers
 
