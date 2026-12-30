@@ -4,8 +4,8 @@
 
 - 记录 ID：20261224-numpy-222-1264-fft-out-parameter
 - 记录日期：2026-12-24
-- 状态：待确认
-- 分类：设计差异
+- 状态：已确认（有意 API 变更，非缺陷）
+- 分类：设计差异（NumPy 2.0 起全部 FFT 例程新增 `out=` 参数，非缺陷）
 - 框架对：NumPy 2.2.2（`py_310_numpy_222`） vs NumPy 1.26.4（`py_310_numpy_1264`）
 - API：`np.fft.fft`、`np.fft.ifft`、`np.fft.rfft`、`np.fft.irfft`、`np.fft.fft2`、`np.fft.ifft2`、`np.fft.rfft2`、`np.fft.irfft2`、`np.fft.fftn`、`np.fft.ifftn`、`np.fft.rfftn`、`np.fft.irfftn`
 - 来源：本次差分测试；脚本 `scripts/fft_param_diff_probe.py`；结果 `results/fft_param_diff/numpy_222.json`、`results/fft_param_diff/numpy_1264.json`
@@ -93,10 +93,15 @@ MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/envs/py_310_numpy_222
 - 最小化步骤：保留单个 `np.fft.fft` 调用；使用长度 3 的 float64 输入与形状/ dtype 匹配的 `complex128` 输出数组；分别切换到两个 conda 环境运行。
 - 复现稳定性（重复次数/是否稳定）：探测脚本在两个环境各运行 2 次，结果一致；12 个 API 的接受/拒绝行为稳定。
 
+## 2026-12-30 复核（最新版与上游证据）
+
+- 宿主 NumPy 2.5.1（Python 3.12.9）与隔离安装的 NumPy 2.6.0 均运行 `scripts/fft_param_diff_probe.py`（结果 `results/triage_fft_pending_recheck/fft_param_host_numpy_251.json`、`fft_param_numpy_260.json`，gitignored）：12 个 FFT API 均返回 `status=ok`，全部 `returned_is_out=True`、`shares_memory=True`、`out_changed=True`；与 2.2.2 不同，2.5.1/2.6.0 上 `ifft2`/`irfft2` 也已正确写入并返回 `out`（#30909 已在 2.5.0 修复）。错误形状 `out` 在 2.5.1/2.6.0 仍抛 `ValueError: output array has wrong shape.`。
+- NumPy 2.0.0 release notes 明确写明：“Furthermore, all FFT routines have gained an `out` argument that can be used for in-place calculations.”（`gh-25536` / PR #25536）；2.2.2/2.6.0 docstring 的 `out` 参数标注 `.. versionadded:: 2.0.0`。1.26.4 的 12 个函数均无 `out` 参数。
+
 ## 核实与提交
 
-- 最新版本是否仍可复现：待确认（目前仅核对固定镜像中的 2.2.2 与 1.26.4，未测试最新 NumPy 版本）
-- 已检索的相关 issue/PR：未检索（待确认）
-- 是否已提交 issue：否
-- 提交日期与编号：
-- 备注（待确认点、限制、后续动作）：状态按规则保持“待确认”；需核对 NumPy 最新版本及已有 issue/PR 后再判断是否属于正常版本演进。2.2.2 中 `ifft2`/`irfft2` 忽略 `out` 的行为另见独立记录。
+- 最新版本是否仍可复现：是（差异为有意 API 演进）：2.2.2、宿主 2.5.1、隔离 2.6.0 均接受 `out=`；2.5.1/2.6.0 上 12/12 API 均正确写入 `out`（2.2.2 的 `ifft2`/`irfft2` 忽略 `out` 已在 2.5.0 修复，见独立记录）；1.26.4 仍对全部 12 个 API 抛 `TypeError`，错误形状 `out` 亦是。
+- 已检索的相关 issue/PR：numpy/numpy#25536（NumPy 2.0 FFT 例程新增 `out` 参数并改用 C++ pocketfft；release notes `gh-25536`）；相关 `ifft2`/`irfft2` 忽略 `out` 的 #30909 / #30910 已在 2.5.0 修复。
+- 是否已提交 issue：否。该差异是 NumPy 2.0 起有意的 API 新增，不是缺陷，不重复提交。
+- 提交日期与编号：不适用
+- 备注（待确认点、限制、后续动作）：2026-12-30 复核后将状态由“待确认”更新为“已确认（有意 API 变更，非缺陷）”；不按 bug 计数。2.2.2 中 `ifft2`/`irfft2` 忽略 `out` 的行为另见独立记录 `triage/20261224-numpy-222-ifft2-irfft2-out-ignored.md`。

@@ -2552,3 +2552,31 @@ cd "D:/paper reproduction/arraydiff-l3" && python -m py_compile scripts/t11_eig_
 - 上游核实（只读检索）：PyPI 最新 NumPy 版本为 2.6.0（安装成功，`host_numpy_260.json` 实际运行）；`numpy.linalg.eig` 文档明确特征值不保证有序、重复特征值按重数返回；`numpy/numpy#12341`（closed completed，2018-11-06）已解释退化/重复奇异值下 SVD 基不唯一；`numpy/numpy#29000`（closed completed，2026-03-06）解释 2.5.1/2.6.0 `eig` 返回 `complex128`（虚部为 0）。未发现匹配的开放上游缺陷，未提交 issue。
 - 关键结果：2 条候选均为 `非缺陷`（`eig` 特征值顺序非保证 + 重复零特征值舍入）；`ch_6p5qAr37` 最小复现 `a118 = np.array([[1,-1,69,0,-7],[1,0,-1,1,-1]], dtype="int64", order="F"); a1272=np.corrcoef(a118); np.linalg.eig(a1272)[0]`，原始两侧输出 `[1.479664112956566, 0.520335887043434]` 与 `[0.520335887043434, 1.479664112956566]`，输入 `a1272` 差 1.1102230246251565e-16，原始 `eig` 差 0.9593282259131319，排序后差 0.0，特征方程残差 ≤2.22e-16；`ch_G3zk4gNg` 最小复现 `a104=np.tri(5, M=None, k=3, dtype="int64"); np.linalg.eig(a104)[0]`，原始两侧输出 `[0.20871215252207964, 4.7912878474779195, 5.551115123125782e-17, 6.162975822039155e-33, 0.0]` 与 `[4.791287847477918, 0.2087121525220804, -2.2204460492503091e-16, 0.0, 0.0]`，原始差 4.582575694955839，排序后差 1.7763568394002505e-15，残差 ≤1.55e-15；两条均 `result=1` 无错误。宿主 NumPy 2.5.1 与隔离 2.6.0 返回 `complex128`（虚部 0，与 numpy/numpy#29000 一致），排序后差 0.0 / ≤5.55e-17、残差 ≤3.89e-16。写入 `triage/20261230-numpy-222-1264-t11-eig-order.md`，并同步 `report/report.md`、`README.md`、`SUMMARY.md`、`notes/handoff.md` 与 `notes/command-log.md`；triage 总数 13 条（6 已确认/1 已提交/3 非缺陷/3 待确认），新确认 bug 0。
 - 工作区检查：`python -m py_compile scripts/t11_eig_order_probe.py`、`git diff --check`、`git status`。
+
+## 2026-12-30 复核 3 条待确认 FFT triage 记录（NumPy 2.5.1 / 2.6.0 与上游核实）
+
+- 目的：复核 `triage/20261224-numpy-222-1264-fft-freq-device-parameter.md`、`triage/20261224-numpy-222-1264-fft-out-parameter.md`、`triage/20261224-numpy-222-255-fft-empty-axes-out.md` 的“待确认”状态；离线 CPU，无 LLM/GPU 调用，官方 artifact 未修改，未新建上游 issue。
+- 探测命令（Git Bash，结果位于 gitignored `results/triage_fft_pending_recheck/`）：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3" && mkdir -p results/triage_fft_pending_recheck
+python -I scripts/fft_param_diff_probe.py > results/triage_fft_pending_recheck/fft_param_host_numpy_251.json
+python -I -c "import sys, runpy; sys.path.insert(0, r'D:/paper reproduction/arraydiff-l3/results/triage_t11_linalg_degenerate_probe/numpy_260'); runpy.run_path(r'D:/paper reproduction/arraydiff-l3/scripts/fft_param_diff_probe.py', run_name='__main__')" > results/triage_fft_pending_recheck/fft_param_numpy_260.json
+python -I scripts/fft_out_contract_probe.py > results/triage_fft_pending_recheck/fft_out_contract_host_numpy_251.json
+ARRAYDIFF_PROBE_NUMPY_PATH="D:/paper reproduction/arraydiff-l3/results/triage_t11_linalg_degenerate_probe/numpy_260" python -I scripts/fft_out_contract_probe.py > results/triage_fft_pending_recheck/fft_out_contract_numpy_260.json
+```
+
+- 结果摘要：宿主 NumPy 2.5.1 与隔离 NumPy 2.6.0 的 `fft_param_diff_probe.py` 均 15 用例，`device_fftfreq`/`device_rfftfreq` 均 `ok` 且返回值与 2.2.2 相同（`[0.0, 0.25, -0.5, -0.25]` / `[0.0, 0.25, 0.5]`），12 个 `out_*` 均 `returned_is_out=True`、`shares_memory=True`、`out_changed=True`（含 2.2.2 曾忽略 `out` 的 `ifft2`/`irfft2`，#30909 已 2.5.0 修复），`out_fft_wrong_shape` 仍抛 `ValueError: output array has wrong shape.`。`fft_out_contract_probe.py` 两版本各 178 用例：2.5.1 保留旧的空 axes 行为；2.6.0 上 `fft2/ifft2/rfft2/fftn/ifftn/rfftn` 三种空 axes 用例均 `ok` + `DeprecationWarning: N-D transforms with no axes to transform are deprecated and will raise a ValueError in a future version of NumPy. (Deprecated NumPy 2.6)`，仍 `returned_is_input=True`、`returned_is_out=False`、返回 dtype `float64`、带 `out` 时 `out_changed=False`；`irfft2/irfftn` 三种空 axes 用例均 `error`/`ValueError: N-D transforms need at least one axis to transform.`，无 warning。
+- 源码/发布说明证据：NumPy 2.0.0 release notes（保存于 `results/triage_fft_pending_recheck/numpy_200_release_notes.rst`）记录 `gh-25233`（`device`/`to_device` 等，仅 `device="cpu"`）与 `gh-25536`（全部 FFT 例程新增 `out`）；隔离 2.6.0 的 `numpy/fft/_helper.py` 中 `fftfreq`/`rfftfreq` 签名含 `device=None`，docstring 标注 `.. versionadded:: 2.0.0` 与仅 Array-API interoperability。
+- 上游核实命令（本地 shallow clone `results/triage_fft_pending_recheck/numpy_main_git`，`main` HEAD `552d2031`，2026-12-30；PyPI JSON 查询超时，2.6.0 以隔离已安装版本与 GitHub tag `v2.6.0` 为准）：
+
+```bash
+git clone --quiet --filter=blob:none --no-checkout --depth=200 https://github.com/numpy/numpy.git results/triage_fft_pending_recheck/numpy_main_git
+git -C results/triage_fft_pending_recheck/numpy_main_git log --all --grep='33654' --oneline
+git -C results/triage_fft_pending_recheck/numpy_main_git show -s --format='%H%n%cI%n%s' 9c81814df74626f0dd72cee360e391de1d2baa3b 3af239aae0a96ad94da114504d3235f853743ccb 58ae584403051dcd2056843dab10787c4647df74
+git -C results/triage_fft_pending_recheck/numpy_main_git diff 9c81814d 3af239aa -- numpy/fft/_pocketfft.py
+```
+
+- 上游结果：PR #33654 合并提交 `9c81814d`（2026-12-24T21:10:56-05:00，`BUG: fft: return a copy and honor out for empty axes (#33654)`）在 `main`；tag `v2.6.0` `58ae5844`（2026-12-28）通过 PR #33840 的回移植 `3af239aa`（合并 `847be6b8`，2026-12-25）包含同一 FFT diff（`git diff 9c81814d 3af239aa -- numpy/fft/_pocketfft.py` 无输出）；最终 diff 仅加 `allow_empty_axes=False`（弃用警告 / `irfft*` `ValueError`），未实现标题所称 copy/`out` 写入。
+- 状态与文档：`fft-freq-device-parameter`、`fft-out-parameter` 更新为 `已确认（有意 API 变更，非缺陷）`；`fft-empty-axes-out` 更新为 `已确认（已知上游问题...）`（2.6.0 弃用警告/`ValueError`，不重复提交）；triage 分布 13 条 = 9 已确认/1 已提交/3 非缺陷/0 待确认；同步 3 条记录、`report/report.md`、`README.md`、`SUMMARY.md`、`notes/fuzzer-mechanics.md`、`notes/fft-experiment-summary.md`、`notes/handoff.md` 与本日志。
+- 工作区检查：`git diff --check`、`git status`。

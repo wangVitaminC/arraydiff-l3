@@ -4,8 +4,8 @@
 
 - 记录 ID：20261224-numpy-222-1264-fft-freq-device-parameter
 - 记录日期：2026-12-24
-- 状态：待确认
-- 分类：设计差异
+- 状态：已确认（有意 API 变更，非缺陷）
+- 分类：设计差异（NumPy 2.0 起 Array API 兼容的 `device=` 参数，非缺陷）
 - 框架对：NumPy 2.2.2（`py_310_numpy_222`） vs NumPy 1.26.4（`py_310_numpy_1264`）
 - API：`np.fft.fftfreq`、`np.fft.rfftfreq`
 - 来源：本次差分测试；脚本 `scripts/fft_param_diff_probe.py`；结果 `results/fft_param_diff/numpy_222.json`、`results/fft_param_diff/numpy_1264.json`
@@ -63,10 +63,16 @@ MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/envs/py_310_numpy_126
 - 最小化步骤：保留单个 `np.fft.fftfreq(4, d=1.0, device="cpu")`；对 `np.fft.rfftfreq` 重复相同操作；分别切换到两个 conda 环境运行。
 - 复现稳定性（重复次数/是否稳定）：探测脚本在两个环境各运行 2 次，结果一致；两个函数的接受/拒绝行为稳定。
 
+## 2026-12-30 复核（最新版与上游证据）
+
+- 宿主 NumPy 2.5.1（Python 3.12.9）与隔离安装的 NumPy 2.6.0 均运行 `scripts/fft_param_diff_probe.py`（结果 `results/triage_fft_pending_recheck/fft_param_host_numpy_251.json`、`fft_param_numpy_260.json`，gitignored）：两版本均成功返回 `device_fftfreq shape=[4] dtype=float64 values=[0.0, 0.25, -0.5, -0.25]`、`device_rfftfreq shape=[3] dtype=float64 values=[0.0, 0.25, 0.5]`，与 2.2.2 侧一致；1.26.4 仍抛 `TypeError`。
+- 2.6.0 隔离安装的 `numpy/fft/_helper.py` 中 `fftfreq(n, d=1.0, device=None)` 与 `rfftfreq(n, d=1.0, device=None)` 的 docstring 均说明 `device` 仅用于 Array-API interoperability（传入时只支持 `"cpu"`），并标注 `.. versionadded:: 2.0.0`；1.26.4 无 `device` 参数。
+- 上游检索：NumPy 2.0.0 release notes（`gh-25233` / PR #25233）记录为 `ndarray.device`/`to_device` 及 `device=` 关键字增加 Array API 兼容支持，且仅支持 `device="cpu"`；检索结果显示 PR #25233 包含为 `fftfreq`/`rfftfreq` 增加 `device` 关键字的提交，Array API 标准侧对应 PR data-apis/array-api#506。
+
 ## 核实与提交
 
-- 最新版本是否仍可复现：待确认（目前仅核对固定镜像中的 2.2.2 与 1.26.4，未测试最新 NumPy 版本）
-- 已检索的相关 issue/PR：未检索（待确认）
-- 是否已提交 issue：否
-- 提交日期与编号：
-- 备注（待确认点、限制、后续动作）：状态按规则保持“待确认”；需核对 NumPy 最新版本和已有 issue/PR 后再判断是否属于正常版本演进。仅 `fftfreq`/`rfftfreq` 支持 `device`，其他 FFT 变换函数在 2.2.2 中签名同样没有 `device`。
+- 最新版本是否仍可复现：是（差异为有意 API 演进）：2.2.2、宿主 2.5.1、隔离 2.6.0 均接受 `device="cpu"` 并返回相同频率数组；1.26.4 仍无该参数并抛 `TypeError`。
+- 已检索的相关 issue/PR：numpy/numpy#25233（NumPy 2.0 Array API 兼容，合并 `device`/`to_device` 并含 `fftfreq`/`rfftfreq` 的 `device` 关键字）；data-apis/array-api#506（为 `fftfreq`/`rfftfreq` 增加 `device` 关键字）。
+- 是否已提交 issue：否。该差异是 NumPy 2.0 起有意的 Array API 兼容 API 新增，不是缺陷，不重复提交。
+- 提交日期与编号：不适用
+- 备注（待确认点、限制、后续动作）：2026-12-30 复核后将状态由“待确认”更新为“已确认（有意 API 变更，非缺陷）”；不按 bug 计数。仅 `fftfreq`/`rfftfreq` 支持 `device`，其他 FFT 变换函数在 2.2.2/2.6.0 中签名仍没有 `device`。
