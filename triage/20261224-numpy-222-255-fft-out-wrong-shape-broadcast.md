@@ -4,7 +4,7 @@
 
 - 记录 ID：20261224-numpy-222-255-fft-out-wrong-shape-broadcast
 - 记录日期：2026-12-24
-- 状态：已提交（numpy/numpy#33824，2026-12-24 创建，当前 open、截至 2026-12-27 发布回复后 comments=3，含 2026-12-27T06:51:24Z 本项目回复 comment 8114234529；尚无维护者后续回应，等待上游维护者确认）
+- 状态：已提交（numpy/numpy#33824，2026-12-24 创建，当前 open/Backlog，截至 2026-12-30 复核 comments=5、updated_at=2026-12-27T17:05:32Z；含 2026-12-27T06:51:24Z 本项目回复 comment 8114234529，以及 2026-12-27T13:01:49Z 维护者 ngoldbaum 新增反馈 “Don't copy/paste from an LLM. Use your own words.”（comment 8120933396）和第三方用户回应（comment 8125763432，非技术确认）；尚无新的技术结论或维护者确认，等待上游维护者确认）
 - 分类：API 契约/形状校验问题（待上游确认；2026-12-27 本地影响分析未观察到数值错误、越界写或内存破坏，不再表述为“疑似真实 bug”；不是已确认 bug）
 - 框架对：NumPy 2.2.2 / 2.5.5 / 2.6.0rc1 同版本契约对照（API 文档/签名约定 vs 实际运行；非跨版本差分），并只读核验 `main` 源码
 - API：全部 14 个支持 `out=` 的 FFT 函数：`fft`、`ifft`、`rfft`、`irfft`、`hfft`、`ihfft`、`fft2`、`ifft2`、`rfft2`、`irfft2`、`fftn`、`ifftn`、`rfftn`、`irfftn`
@@ -192,3 +192,11 @@ MSYS_NO_PATHCONV=1 docker run --rm --entrypoint /opt/conda/envs/py_310_numpy_222
   - 对照 `nontrivial_s_size1_axis_out_control`（`x` `(1,3)`、`s=(4,5), axes=(0,1)`、`out` `(4,5)`）：2.2.2 / 2.5.1 / 2.5.5 的 `max_abs_diff=18.0`，2.6.0rc1 已为 `0.0`；该数值错误属于 PR #32973 修复的旧稳定版路径，与本条主错误形状广播路径分开记录。
 - **影响结论与状态**：在本场景（`x` 形状 `(1,3)`、`out` 形状 `(4,3)`/`(2,4,3)` 等、含 dtype/非连续视图变体）中，主错误形状广播路径只产生正确 FFT 结果的广播副本，**未观察到数值错误、越界写、哨兵残留或内存破坏**。因此本条归类为 **API 契约/形状校验问题（静默接受并写入不符合“appropriate shape”契约的错误形状 `out`，可能掩盖调用方 shape 假设）**，而非已观察到的数值缺陷；待上游维护者判断是否属于有意 ufunc 广播/设计行为。状态保持“已提交、等待上游确认”，不宣称已确认 bug；第三方 PR #33826/#33827 仍不计入本项目贡献。
 - **上游状态口径**：2026-12-26 的 API 复查记录为 open、无 labels、comments=2、updated_at=2026-12-25T11:29:01Z；2026-12-27 发布前只读复查 HTML 确认仍为 open、无 labels、comments=2（维护者质疑文本与影响分析；第三方用户评论“Indeed, well spotted.”实为同意维护者上述批评，非维护者确认），关联 PR #33826/#33827 均关闭未合并。2026-12-27T06:51:24Z 本项目通过 GitHub API 发布回复（HTTP 201，id 8114234529，正文与本地草稿逐字一致；响应摘要 `results/issue_33824_comment_post_result.json`）；发布后 API 复核：open、无 labels、comments=3、updated_at=2026-12-27T06:51:24Z、locked=false，尚无维护者后续回应。本地影响分析仅按已执行可复核范围在回复中引用，仍不宣称已确认 bug；后续不自动发布其他回复。
+
+## 上游状态复查（2026-12-30）
+
+- 复查方式：GitHub issue HTML 页面内嵌 JSON（2026-12-30；当日 GitHub API 连接超时，未修改 issue 或发布评论）。
+- 当前状态：`OPEN` / `Backlog`，无 labels、assignees、milestone，`totalCommentsCount=5`，`updated_at=2026-12-27T17:05:32Z`，`locked=false`。
+- 此前 3 条：2026-12-24T14:21:52Z 维护者 `ngoldbaum` 评论“The issue text appears to be AI-generated and there is no analysis about real-world impact.”（comment 8036021243）；2026-12-25T11:27:50Z 第三方用户 `yassinox-uz` 评论“Indeed, well spotted.”（comment 8064687812，非维护者确认）；2026-12-27T06:51:24Z 本项目回复（comment 8114234529）。
+- 新增 2 条：2026-12-27T13:01:49Z 维护者 `ngoldbaum` 评论“Don't copy/paste from an LLM. Use your own words.”（comment 8120933396）；2026-12-27T17:05:32Z 第三方用户 `yassinox-uz` 回复同意该反馈（comment 8125763432，非技术确认）。
+- 结论：仍无新的技术结论、技术性确认/否认、标签、里程碑或修复 PR 进展；triage 状态保持 **已提交 / API 契约/形状校验问题（待上游确认）**，不宣称已确认新 bug，继续不主动发布评论或 PR。

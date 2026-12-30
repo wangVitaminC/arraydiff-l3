@@ -2580,3 +2580,16 @@ git -C results/triage_fft_pending_recheck/numpy_main_git diff 9c81814d 3af239aa 
 - 上游结果：PR #33654 合并提交 `9c81814d`（2026-12-24T21:10:56-05:00，`BUG: fft: return a copy and honor out for empty axes (#33654)`）在 `main`；tag `v2.6.0` `58ae5844`（2026-12-28）通过 PR #33840 的回移植 `3af239aa`（合并 `847be6b8`，2026-12-25）包含同一 FFT diff（`git diff 9c81814d 3af239aa -- numpy/fft/_pocketfft.py` 无输出）；最终 diff 仅加 `allow_empty_axes=False`（弃用警告 / `irfft*` `ValueError`），未实现标题所称 copy/`out` 写入。
 - 状态与文档：`fft-freq-device-parameter`、`fft-out-parameter` 更新为 `已确认（有意 API 变更，非缺陷）`；`fft-empty-axes-out` 更新为 `已确认（已知上游问题...）`（2.6.0 弃用警告/`ValueError`，不重复提交）；triage 分布 13 条 = 9 已确认/1 已提交/3 非缺陷/0 待确认；同步 3 条记录、`report/report.md`、`README.md`、`SUMMARY.md`、`notes/fuzzer-mechanics.md`、`notes/fft-experiment-summary.md`、`notes/handoff.md` 与本日志。
 - 工作区检查：`git diff --check`、`git status`。
+
+## 2026-12-30 复核 `#33824` 最新状态并清理临时文件 `ssS`
+
+- 目的：确认 `numpy/numpy#33824` 在 2026-12-27 本项目回复后的最新上游状态；检查并清理仓库根目录 untracked 临时文件 `ssS`。只读查询 GitHub，无 LLM/GPU/API 凭据写入，未修改官方 artifact 或实验数据。
+- 状态复核：`gh` 不可用；直接 `api.github.com` 连接超时，改用 GitHub issue HTML 页面内嵌 JSON 只读解析（未发布评论或修改 issue）。结果：`OPEN` / `Backlog`，无 labels、assignees、milestone，`totalCommentsCount=5`，`updated_at=2026-12-27T17:05:32Z`，`locked=false`；除此前 3 条评论外，新增 2026-12-27T13:01:49Z 维护者 `ngoldbaum` 评论 “Don't copy/paste from an LLM. Use your own words.”（comment 8120933396）及 2026-12-27T17:05:32Z 第三方用户 `yassinox-uz` 回复同意（comment 8125763432，非技术确认）；无新的技术结论、标签、里程碑或修复 PR 进展。
+- `ssS` 检查与删除：`git status --short` 显示 `?? ssS`；`ls -l ssS` 为 5,402 字节、mtime 2026-12-30 15:29:30 +0800；`sha256sum ssS` 为 `6919dd0edda03c9fe66291d87ee4136ef7cb2e856594c670fade77fd409bb5f2`；只读解析确认其为 PR #33654 的公开 GitHub API JSON 元数据（非 #33824；无 API 凭据/令牌；仓库内无 `ssS` 引用）。经用户确认后执行：
+
+```bash
+cd "D:/paper reproduction/arraydiff-l3" && git status --short && ls -l ssS && sha256sum ssS && rm -- ssS && git status --short
+```
+
+- 文档同步：`README.md`、`SUMMARY.md`、`report/report.md`、`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`、`notes/issue-draft-fft-out-wrong-shape-broadcast.md`、`notes/fft-experiment-summary.md`、`notes/fuzzer-mechanics.md`、`notes/handoff.md` 与本日志；triage 保持 13 条 = 9 已确认/1 已提交/3 非缺陷/0 待确认，新确认 bug 0。
+- 工作区检查：`git diff --check`、`git status --short`（`ssS` 已删除，仅剩上述 8 个文档修改，未提交/推送）。

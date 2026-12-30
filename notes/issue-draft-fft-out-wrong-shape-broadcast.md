@@ -1,6 +1,6 @@
 # Upstream issue draft: FFT `out` wrong shape broadcast
 
-- 状态：已于 2026-12-24 提交为 numpy/numpy#33824（当前 open、无 labels、comments=3：2026-12-24 维护者 `ngoldbaum` 质疑 issue 文本疑似 AI 生成且缺少真实影响分析，2026-12-25 第三方用户 `yassinox-uz` 评论“Indeed, well spotted.”，同意维护者上述批评（非维护者确认），2026-12-27T06:51:24Z 本项目已按用户确认发布英文回复（comment 8114234529，尚无维护者后续回应），未确认也未否认 bug；时间线中第三方 PR [numpy/numpy#33826](https://github.com/numpy/numpy/pull/33826) 因 NumPy AI policy 被关闭、[numpy/numpy#33827](https://github.com/numpy/numpy/pull/33827) 因维护者要求先等待维护者评论而被关闭，均未合并）。2026-12-27 本地影响探测未观察到数值错误/越界，triage 分类更新为 API 契约/形状校验问题（待上游确认）；回复已发布。
+- 状态：已于 2026-12-24 提交为 numpy/numpy#33824（截至 2026-12-30 复核为 open/Backlog、无 labels/assignees/milestone、comments=5、updated_at=2026-12-27T17:05:32Z：2026-12-24 维护者 `ngoldbaum` 质疑 issue 文本疑似 AI 生成且缺少真实影响分析，2026-12-25 第三方用户 `yassinox-uz` 评论“Indeed, well spotted.”同意该批评（非维护者确认），2026-12-27T06:51:24Z 本项目已按用户确认发布英文回复（comment 8114234529），2026-12-27T13:01:49Z 维护者 `ngoldbaum` 新增反馈 “Don't copy/paste from an LLM. Use your own words.”（comment 8120933396），2026-12-27T17:05:32Z 第三方用户 `yassinox-uz` 回复同意该反馈（comment 8125763432，非技术确认）；尚无新的技术结论或维护者确认，未确认也未否认 bug；时间线中第三方 PR [numpy/numpy#33826](https://github.com/numpy/numpy/pull/33826) 因 NumPy AI policy 被关闭、[numpy/numpy#33827](https://github.com/numpy/numpy/pull/33827) 因维护者要求先等待维护者评论而被关闭，均未合并）。2026-12-27 本地影响探测未观察到数值错误/越界，triage 分类更新为 API 契约/形状校验问题（待上游确认）；回复已发布。
 - Issue 链接：https://github.com/numpy/numpy/issues/33824
 - 目标仓库：`numpy/numpy`
 - 对应 triage：`triage/20261224-numpy-222-255-fft-out-wrong-shape-broadcast.md`
@@ -115,7 +115,7 @@ The validation does not check the untransformed axes against the expected result
 
 ## 已发布回复（修订版，2026-12-27 发布）
 
-> 状态：**已发布**。2026-12-27T06:51:24Z 由 `wangVitaminC` 通过 GitHub API 发布为 [comment 8114234529](https://github.com/numpy/numpy/issues/33824#issuecomment-8114234529)；发布前复核 issue 为 open、无 labels、comments=2，发布后为 open、无 labels、comments=3（尚无维护者后续回应）。以下正文与已发布内容逐字一致；API 响应摘要见 `results/issue_33824_comment_post_result.json`（gitignored）。
+> 状态：**已发布**。2026-12-27T06:51:24Z 由 `wangVitaminC` 通过 GitHub API 发布为 [comment 8114234529](https://github.com/numpy/numpy/issues/33824#issuecomment-8114234529)；发布前复核 issue 为 open、无 labels、comments=2，发布后当时为 open、无 labels、comments=3（尚无维护者后续回应）。截至 2026-12-30 复核为 open/Backlog、无 labels/assignees/milestone、comments=5：2026-12-27T13:01:49Z 维护者 `ngoldbaum` 新增反馈 “Don't copy/paste from an LLM. Use your own words.”（comment 8120933396），2026-12-27T17:05:32Z 第三方用户 `yassinox-uz` 回复同意该反馈（comment 8125763432，非技术确认），尚无新的技术结论或维护者确认。以下正文与已发布内容逐字一致；API 响应摘要见 `results/issue_33824_comment_post_result.json`（gitignored）。
 
 ```markdown
 Fair point about the original issue not explaining impact. I rechecked this on NumPy 2.5.5 and 2.6.0rc1 with the 178-case `out=` probe.
