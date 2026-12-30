@@ -2483,3 +2483,36 @@ done
 - seed20261225 结果：`results/targeted11_b1800_seed20261225_postmutationfix/ga_259Ricc5/reports/statistics.csv` 为 `round=31, time=1820.48, max_pop=12, budget=1800, test_count=415, invalid_test_count=16`；结果目录 67.36 MiB，磁盘实际 415 对（round 0 为 25 对，round 1–30 各 13 对）：`(1,1)=399`、`(0,0)=16`、0 单侧错误。16 条 invalid 全部两侧错误消息相同：14 条 `np.histogram` 非有限范围 + 2 条 `np.linalg.svd` 不收敛（`SVD did not converge`）；全部 `error.txt` 中 0 条 `negative elements`，0 个 `np.sinc(..., out=...)` 调用。覆盖 11/11；365/415 测试含目标 API（88.0%），目标 API 调用 6,755 次，测试行数中位 35/最大 367；按测试数/调用数：`bincount`113/283、`corrcoef`134/299、`divide`162/688、`histogram`148/370、`linalg.eig`148/662、`linalg.svd`191/789、`row_stack`269/954、`sinc`196/497、`split`232/974、`swapaxes`210/655、`tensordot`155/584。日志 1 条 revert：`T11BinCount post-mutation validation reverted manipulation mutation at statement 77`。`reports/bugs/bugs.csv` 2 条 raw candidates，均 `array_data`：`14/ch_bCeqCm6u` `np.linalg.svd(a190, compute_uv=True, full_matrices=False)[2]`、`15/ch_pW8SvQ0y` `np.linalg.svd(a548, compute_uv=True, full_matrices=True)[0]`；2 条原始测试两侧均 `result.txt=1`、无 `error.txt`，对应最小复现位于 `reports/bugs/<ch>_minimal/`。与同 seed b480/r4 后置校验结果（`results/targeted11_pilot_b480_r4_seed20261225_postmutationfix/ga_259Ricc5`）对照，前 4 轮 64/64 路径 a-side 测试代码完全一致（旧/新独有 0）。
 - 6 条 raw candidates 只读对照（宿主 NumPy 2.5.1 读取容器 `a/b/result_arrays.npz`）：差异均出现在 `linalg.svd`/`linalg.eig` 输出，最小复现分别为 `ones((6,5))`→SVD U（`ch_Cg5VWAYN`，max_abs 1.414）、`tri(5,k=3)`→SVD Vh（`ch_Di8D0m96`，1.600）、行向量 `[[0,1,-1,-1,1]]`→SVD Vh→`swapaxes`→`eig` 特征值（`ch_KP1U8M4B`，顺序/微小数值差异，max_abs 2.0）、`tri(8,k=6)`→SVD U（`ch_5A69dIEo`，1.304）、`ones((1,7))`→两次 SVD 的 Vh（`ch_bCeqCm6u`，1.174）、同一 Vh→`corrcoef`（差异 2.03e-17）→`divide`→SVD U（`ch_pW8SvQ0y`，1.252）。初步观察对应退化/重复奇异值矩阵的奇异向量/特征向量基选择非唯一或微小数值传播；**均为待确认**，尚未在 2.2.2/1.26.4 容器内重跑最小复现并完成上游版本/issue 核实，不计入已确认 bug，新确认 bug 0。
 - 3 seed 汇总（含 seed20261226）：1,193 tests、`(1,1)/(0,0)=1,116/77`、77 invalid 全部两侧同错（64 histogram + 9 eig + 4 svd）、6 条 raw candidates（均在新增 2 seed，seed20261226 为 0）、0 单侧错误；3 次均值±样本标准差：测试 397.67±41.79、墙钟 1847.22±38.04 秒、轮次 29.67±3.21、invalid 25.67±13.43、raw candidates 2.00±2.00、含目标 API 测试 360.33±32.25、目标调用 18,058.33±18,533.99（seed20261226 39,448 次受后段长测试膨胀影响，最大 2465 行；新增 2 seed 最大 272/367 行）、速率 0.21563±0.02660 tests/s，覆盖均 11/11；507 个含 `bincount` 测试中 68 个整体 invalid，均为 histogram/eig/svd 两侧同错，0 条 bincount 负输入错误。汇总 JSON 为 `results/targeted11_b1800_seed20261227_postmutationfix_summary.json` 与 `results/targeted11_b1800_seed20261225_postmutationfix_summary.json`（gitignored）；未改代码、官方 artifact 或主统计，无 LLM/GPU 调用。
+
+## 2026-12-30 T11 线性代数 6 条候选 triage（2.2.2/1.26.4 容器与宿主 2.5.1/2.6.0）
+
+- 配置：用户指示“按你说的做”；针对 T11 b1800 seed20261227（`ga_83WO8F8W`）4 条与 seed20261225（`ga_259Ricc5`）2 条 `array_data` raw candidates，新增 `scripts/t11_linalg_degenerate_probe.py`，在宿主与 Docker 镜像 `arraydiff-numpy-222-1264` 内重跑最小 NumPy 片段；容器运行均 `--rm --network none`、只读挂载 `scripts/`，0 LLM/GPU 调用，官方 artifact 未修改。
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+python -m py_compile scripts/t11_linalg_degenerate_probe.py
+mkdir -p results/triage_t11_linalg_degenerate_probe
+python -I scripts/t11_linalg_degenerate_probe.py > results/triage_t11_linalg_degenerate_probe/host_numpy_251.json
+MSYS_NO_PATHCONV=1 docker run --rm --network none \
+  --entrypoint /opt/conda/envs/py_310_numpy_222/bin/python \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts,target=/probe,type=bind,readonly' \
+  arraydiff-numpy-222-1264 /probe/t11_linalg_degenerate_probe.py \
+  > results/triage_t11_linalg_degenerate_probe/numpy_222.json
+MSYS_NO_PATHCONV=1 docker run --rm --network none \
+  --entrypoint /opt/conda/envs/py_310_numpy_1264/bin/python \
+  --mount 'src=D:/paper reproduction/arraydiff-l3/scripts,target=/probe,type=bind,readonly' \
+  arraydiff-numpy-222-1264 /probe/t11_linalg_degenerate_probe.py \
+  > results/triage_t11_linalg_degenerate_probe/numpy_1264.json
+```
+- 容器复核与重复性：重复运行分别写入 `numpy_222_repeat2.json`、`numpy_1264_repeat2.json`，两次 `cmp -s` 均与首次输出逐字节一致；`docker image inspect --format '{{.Id}}' arraydiff-numpy-222-1264` 为 `sha256:3c6611a3032d7ba0b3b0e26096a6c32332d8550a1c857a3c273f2c546037c338`；`--rm` 后无残留容器。宿主探针记录 NumPy 2.5.1 / Python 3.12.9 / win32 AMD64；容器记录 2.2.2（Python 3.10.16）与 1.26.4（Python 3.10.18），均 Linux x86_64。
+- 隔离安装最新版 NumPy 2.6.0 并运行宿主探针（结果 `host_numpy_260.json`，安装日志 `pip_numpy260.log`）：
+```bash
+cd "D:/paper reproduction/arraydiff-l3"
+python -m pip install --disable-pip-version-check --no-cache-dir \
+  --target results/triage_t11_linalg_degenerate_probe/numpy_260 numpy==2.6.0 \
+  > results/triage_t11_linalg_degenerate_probe/pip_numpy260.log 2>&1
+python -I -c "import sys, runpy; sys.path.insert(0, r'D:/paper reproduction/arraydiff-l3/results/triage_t11_linalg_degenerate_probe/numpy_260'); runpy.run_path(r'D:/paper reproduction/arraydiff-l3/scripts/t11_linalg_degenerate_probe.py', run_name='__main__')" \
+  > results/triage_t11_linalg_degenerate_probe/host_numpy_260.json
+```
+- 上游核实（只读检索）：PyPI 最新 NumPy 版本为 2.6.0（安装成功，`host_numpy_260.json` 实际运行）；`numpy.linalg.eig` 文档明确特征值不保证有序、重复特征值按重数返回；`numpy/numpy#12341`（closed completed，2018-11-06）已解释退化/重复奇异值下 SVD 基不唯一；`numpy/numpy#29000`（closed completed，2026-03-06）解释 2.5.1/2.6.0 `eig` 返回 `complex128`（虚部为 0）。未发现匹配的开放上游缺陷，未提交 issue。
+- 关键结果：6 条候选均为 `非缺陷`（SVD 零空间/重奇异值正交基选择非唯一或 `eig` 特征值顺序差异）；2.2.2 vs 1.26.4 输出最大绝对差分别为 `ch_Cg5VWAYN` 1.414、`ch_Di8D0m96` 1.600、`ch_KP1U8M4B` 原始 2.0（排序后特征值多重集差 ≤5.55e-16、残差 ≤6.66e-16）、`ch_5A69dIEo` 1.304、`ch_bCeqCm6u` 1.174、`ch_pW8SvQ0y` 1.252（中间量 `corrcoef` 差 2.03e-17）；重建/正交/特征方程残差 ≤ 约 `1e-15`；宿主 2.5.1/2.6.0 仍给不同等价 SVD 基（差约 1.19–1.73，重建 ≤1.32e-15、正交 ≤7.77e-16），`eig` 在 2.5.1/2.6.0 返回 `complex128`（排序后差 ≤6.66e-16、残差 ≤3.33e-16）。写入 `triage/20261230-numpy-222-1264-t11-svd-eig-degenerate-basis.md`，并同步 `report/report.md`、`README.md`、`SUMMARY.md`、`notes/handoff.md`；原始 `reports/bugs/bugs.csv` 未修改，结果目录 gitignored；新确认 bug 仍为 0。
+- 工作区检查：`python -m py_compile scripts/t11_linalg_degenerate_probe.py`、`git diff --check`、`git status`。
